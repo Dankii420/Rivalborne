@@ -202,7 +202,7 @@
       stealth: false, target: null, friend: null, flash: 0, selected: false, hover: false,
       stats: { dmg: 0, heal: 0, cc: 0, kills: 0 },
       dr: { stun: { n: 0, t: 0 }, incap: { n: 0, t: 0 }, root: { n: 0, t: 0 } },
-      move: { x: 0, y: 0 }, deadT: 0, scale: 1, z: 0, vz: 0, tp: 0, dashing: false, queued: null
+      move: { x: 0, y: 0 }, deadT: 0, scale: 1, z: 0, vz: 0, tp: 0, dashing: false, queued: null, stam: 100, stamT: 0, rollT: 0, rollDur: 0.42, rollYaw: 0
     };
   }
 
@@ -302,6 +302,8 @@
       u.auras = nw;
       u.cds = a[20];
       u.dr.stun.n = a[21][0]; u.dr.incap.n = a[21][1]; u.dr.root.n = a[21][2];
+      if (a[22] > 0 && !(u.rollT > 0)) u.rollT = a[22];
+      u.rollYaw = a[23]; if (a[24] != null) u.stam = a[24];
       E.recomputeCC(u);
       u.absorb = a[10];
     }
@@ -355,6 +357,7 @@
       if (u.flash > 0) u.flash = Math.max(0, u.flash - dt * 5);
       if (!u.alive) { u.deadT += dt; u.animT += dt; u.anim = 'dead'; u.x = u.sx; u.y = u.sy; u.z = 0; continue; }
       if (u.gcd > 0) u.gcd = Math.max(0, u.gcd - dt);
+      if (u.rollT > 0) u.rollT = Math.max(0, u.rollT - dt);
       for (k in u.cds) if (u.cds[k] > 0) u.cds[k] = Math.max(0, u.cds[k] - dt);
       for (k = 0; k < u.auras.length; k++) u.auras[k].t = Math.max(0, u.auras[k].t - dt);
       if (u.cast) u.cast.t = Math.min(u.cast.dur, u.cast.t + dt);

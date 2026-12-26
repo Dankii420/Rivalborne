@@ -146,6 +146,25 @@
   };
 
   C.stopCast = function (u) { stopCast(u, false); };
+  // Dodge roll: costs stamina, quick tumble in a direction; direct hits that land mid-roll are dodged.
+  C.DODGE_COST = 35;
+  C.canDodge = function (u) {
+    return !!(S && u && u.alive && S.sim !== 'over' && !u.dash && !(u.z > 0) && !u.ccs.stun && !u.ccs.incap && !u.ccs.fear && !u.ccs.root && u.stam >= C.DODGE_COST);
+  };
+  C.dodge = function (u, dx, dy) {
+    if (!C.canDodge(u)) return false;
+    var l = Math.sqrt(dx * dx + dy * dy);
+    if (!(l > 0.01)) { dx = -Math.cos(u.aim); dy = -Math.sin(u.aim); l = 1; }
+    dx /= l; dy /= l;
+    var p = findSpot(u, dx, dy, 195), d = G.dist2(u.x, u.y, p.x, p.y);
+    if (S.sim === 'prep') { if (u.team === 0) p.x = Math.min(p.x, -590); else p.x = Math.max(p.x, 590); d = G.dist2(u.x, u.y, p.x, p.y); }
+    u.stam -= C.DODGE_COST; u.stamT = 0.9;
+    u.rollDur = 0.42; u.rollT = u.rollDur; u.rollYaw = Math.atan2(dy, dx);
+    emit('blink', { u: u, ab: 'vault', x0: u.x, y0: u.y, x1: p.x, y1: p.y });
+    sfx('blink', u, 0.35);
+    startDash(u, p.x, p.y, Math.max(120, d / u.rollDur), 'roll', null);
+    return true;
+  };
   C.jump = function (u) {
     if (!u || !u.alive || u.dash || u.z > 0 || u.ccs.stun || u.ccs.incap || u.ccs.root) return false;
     u.vz = 340; u.z = 0.01;
@@ -323,6 +342,7 @@
   function damage(src, tgt, amt, school, abId, opts) {
     if (!tgt.alive) return;
     var dot = opts && opts.dot, i, a;
+    if (!dot && tgt.rollT > 0) { text(tgt, 'Dodge', 'immune', src.isPlayer || tgt.isPlayer, src); return; }
     for (i = 0; i < src.auras.length; i++) if (src.auras[i].def.dmgDone) amt *= src.auras[i].def.dmgDone;
     for (i = 0; i < tgt.auras.length; i++) if (tgt.auras[i].def.dmgTaken) amt *= tgt.auras[i].def.dmgTaken;
     amt *= 1.25;   // global damage tuning
@@ -483,7 +503,7 @@
       stats: { dmg: 0, heal: 0, cc: 0, kills: 0 },
       dr: { stun: { n: 0, t: 0 }, incap: { n: 0, t: 0 }, root: { n: 0, t: 0 } },
       move: { x: 0, y: 0 }, deadT: 0, scale: 1,
-      swingT: 0.6, animLock: 0, lockAnim: null, dash: null, z: 0, vz: 0, tp: 0, human: false, fearT: 0, fearA: 0,
+      swingT: 0.6, animLock: 0, lockAnim: null, dash: null, z: 0, vz: 0, tp: 0, human: false, stam: 100, stamT: 0, rollT: 0, rollDur: 0.42, rollYaw: 0, fearT: 0, fearA: 0,
       brain: null, lastHitBy: null, lastHurt: -99, lastAct: null, queued: null
     };
   }
@@ -586,6 +606,8 @@
     if (u.gcd > 0) u.gcd = Math.max(0, u.gcd - dt);
     for (var k in u.cds) if (u.cds[k] > 0) u.cds[k] = Math.max(0, u.cds[k] - dt);
     if (u.flash > 0) u.flash = Math.max(0, u.flash - dt * 5);
+    if (u.rollT > 0) u.rollT = Math.max(0, u.rollT - dt);
+    if (u.stamT > 0) u.stamT -= dt; else if (u.stam < 100) u.stam = Math.min(100, u.stam + 24 * dt);
     for (k in u.dr) { var d = u.dr[k]; if (d.n > 0) { d.t -= dt; if (d.t <= 0) d.n = 0; } }
     // auras
     for (i = u.auras.length - 1; i >= 0; i--) {

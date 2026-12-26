@@ -563,6 +563,7 @@
     [
       [['W', 'A', 'S', 'D'], 'Move'],
       [['Space'], 'Jump'],
+      [['Shift'], 'Dodge roll (uses stamina)'],
       [['Drag mouse'], 'Turn the camera · scroll to zoom'],
       [['Click', 'Tab'], 'Target an enemy'],
       [['F1', 'F2', 'F3'], 'Select a friendly (heals)'],

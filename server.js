@@ -141,7 +141,7 @@ function snapshot(room) {
     const cds = {}; for (const k in u.cds) if (u.cds[k] > 0) cds[k] = r1(u.cds[k]);
     return [u.id, r1(u.x), r1(u.y), r1(u.z || 0), Math.round(u.vx), Math.round(u.vy), r2(u.aim), u.dir, Math.round(u.hp), r1(u.res), Math.round(u.absorb),
       (u.alive ? 1 : 0) | (u.stealth ? 2 : 0) | (u.dash ? 4 : 0), ANIMS.indexOf(u.anim), r2(u.animT), u.attackDur, u.target ? u.target.id : 0, r2(u.gcd), u.tp,
-      u.cast ? [u.cast.ab, r2(u.cast.t), u.cast.dur, u.cast.target ? u.cast.target.id : 0] : 0, auras, cds, [u.dr.stun.n, u.dr.incap.n, u.dr.root.n]];
+      u.cast ? [u.cast.ab, r2(u.cast.t), u.cast.dur, u.cast.target ? u.cast.target.id : 0] : 0, auras, cds, [u.dr.stun.n, u.dr.incap.n, u.dr.root.n], r2(u.rollT), r2(u.rollYaw), Math.round(u.stam)];
   });
   S.projectiles.forEach(p => { if (!p.pid) p.pid = room.pidn++; });
   S.zones.forEach(z => { if (!z.zid) z.zid = room.zid++; });
@@ -260,6 +260,7 @@ wss.on('connection', ws => {
         break;
       }
       case 'stop': { const u = p.unit; if (u && room && room.G) room.G.Combat.stopCast(u); break; }
+      case 'dodge': { const u = p.unit; if (u && room && room.G) room.G.Combat.dodge(u, +m.dx || 0, +m.dy || 0); break; }
       case 'jump': { const u = p.unit; if (u && room && room.G) room.G.Combat.jump(u); break; }
     }
   });

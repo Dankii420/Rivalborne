@@ -9,7 +9,7 @@
   gfx = 2;
   try { var sg = parseInt(localStorage.getItem('aca_gfx2'), 10); if (sg >= 0 && sg <= 3) gfx = sg; } catch (e) { }
   quality = GFX[gfx].q; maxPx = GFX[gfx].px; pixelScale = GFX[gfx].sc;
-  var warned = {}, gfxNote = null, lowFpsT = 0;
+  var warned = {}, gfxNote = null, lowFpsT = 0, stamEl = null, stamFill = null, stamLast = -1, stamShown = false;
   var models = new Map();           // Unit → Chars3D model (or fallback mesh)
   var PROFILE_KEY = 'ashen-crown-arena-profile-v1';
 
@@ -77,6 +77,18 @@
       } else {
         charOpts.alpha = u.stealth ? 0.38 : 1;
         safe('chars.update', function () { G.Chars3D.update(m, u, dt, t, charOpts); });
+        // dodge roll: a forward somersault in the roll direction, pivoting around the body's middle
+        if (u.rollT > 0 && u.alive) {
+          var k = 1 - u.rollT / (u.rollDur || 0.42), a = Math.PI * 2 * (k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2), hh = 36;
+          m.rotation.order = 'YXZ';
+          m.rotation.y = Math.PI / 2 - u.rollYaw;
+          m.rotation.x = a;
+          m.position.y += hh * (1 - Math.cos(a)) * 0.55;
+          m.position.x -= Math.cos(u.rollYaw) * hh * Math.sin(a) * 0.55;
+          m.position.z -= Math.sin(u.rollYaw) * hh * Math.sin(a) * 0.55;
+          m.scale.setScalar(1 - 0.14 * Math.sin(Math.PI * k));
+          m.userData.rolling = true;
+        } else if (m.userData.rolling) { m.rotation.x = 0; m.scale.setScalar(1); m.userData.rolling = false; }
       }
     }
   }
@@ -190,6 +202,13 @@
     keys[code] = true;
     if (e.repeat || !p) return;
     if (SLOT_CODES[code] != null) { G.Input.useSlot(SLOT_CODES[code]); return; }
+    if (code === 'ShiftLeft' || code === 'ShiftRight') {
+      var ddx = p.move.x, ddy = p.move.y;
+      if (!ddx && !ddy) { ddx = -Math.cos(cam.yaw); ddy = -Math.sin(cam.yaw); }   // no direction held: roll backwards
+      if (G.Net && G.Net.active) { if (C.canDodge(p)) { G.Net.send({ t: 'dodge', dx: +ddx.toFixed(2), dy: +ddy.toFixed(2) }); p.stam -= C.DODGE_COST; } }
+      else C.dodge(p, ddx, ddy);
+      return;
+    }
     if (code === 'Space') { if (C.jump(p) && G.Net && G.Net.active) G.Net.send({ t: 'jump' }); return; }
     if (code === 'Tab') {
       var es = C.enemies(p).sort(function (a, b) { return G.dist(p, a) - G.dist(p, b); });
@@ -442,6 +461,13 @@
     gfxBtn.title = 'Click to change graphics quality';
     gfxBtn.addEventListener('click', function () { setGfx((gfx + 1) % 4, true); slowT = 0; graceT = 6; gfxBtn.blur(); });
     document.body.appendChild(gfxBtn);
+    // stamina bar (dodge rolls), bottom centre under the action bar
+    var sb = document.createElement('div');
+    sb.style.cssText = 'position:fixed;left:50%;bottom:5px;transform:translateX(-50%);width:min(30vw,420px);height:7px;z-index:40;pointer-events:none;background:rgba(10,8,12,.85);border:1px solid #6d5a2c;border-radius:4px;overflow:hidden;display:none';
+    var sf = document.createElement('div');
+    sf.style.cssText = 'height:100%;width:100%;transform-origin:left center;background:linear-gradient(90deg,#c9d13a,#f2e85a);transition:background .15s';
+    sb.appendChild(sf); document.body.appendChild(sb);
+    stamEl = sb; stamFill = sf;
     // which graphics chip is the browser really using? Software rendering is the usual cause of single-digit fps.
     try {
       var gl = renderer.getContext(), ext = gl.getExtension('WEBGL_debug_renderer_info');
@@ -476,6 +502,14 @@
     renderer.render(scene, camera);
     drawOverlay(S, t);
     if (S.phase !== 'menu' && G.UI) safe('ui.update', function () { G.UI.update(S, dt, t); });
+    if (stamEl) {
+      var sp = S.player, showS = !!(sp && S.phase !== 'menu' && sp.alive);
+      if (showS !== stamShown) { stamShown = showS; stamEl.style.display = showS ? '' : 'none'; }
+      if (showS) {
+        var sv = Math.round(G.clamp(sp.stam, 0, 100));
+        if (sv !== stamLast) { stamLast = sv; stamFill.style.transform = 'scaleX(' + (sv / 100) + ')'; stamFill.style.background = sv < C.DODGE_COST ? 'linear-gradient(90deg,#8a4a2a,#c9662e)' : 'linear-gradient(90deg,#c9d13a,#f2e85a)'; }
+      }
+    }
     if (S.demo && S.sim === 'over' && S.phaseT > 5) startDemo();
     if (!S.demo && S.sim === 'over' && !S.resultShown && S.phaseT > 2.8) finishMatch(S);
 
