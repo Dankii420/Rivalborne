@@ -12,8 +12,8 @@ const PORT = process.env.PORT || 3000;
 const ROOT = __dirname;
 const TICK_MS = 33, SNAP_EVERY = 2;          // 30 Hz simulation, 15 Hz snapshots
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css', '.png': 'image/png', '.json': 'application/json', '.ico': 'image/x-icon' };
-const CLASSES = ['vanguard', 'arcanist', 'shade', 'lightwarden', 'ranger'];
-const DPS = ['vanguard', 'arcanist', 'shade', 'ranger'];
+const CLASSES = ['vanguard', 'arcanist', 'shade', 'lightwarden', 'ranger', 'blightcaller'];
+const DPS = ['vanguard', 'arcanist', 'shade', 'ranger', 'blightcaller'];
 const ANIMS = ['idle', 'run', 'cast', 'attack', 'hit', 'stun', 'dead'];
 
 /* ---------- static files ---------- */

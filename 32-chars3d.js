@@ -881,7 +881,176 @@
     return finalize(D);
   }
 
-  var BUILD = { vanguard: buildVanguard, arcanist: buildArcanist, shade: buildShade, lightwarden: buildLightwarden, ranger: buildRanger };
+  /* ═════════════════════════════ BLIGHTCALLER ═════════════════════════════ */
+  function buildBlightcaller(team) {
+    var TC = teamHex(team);
+    var BK = 0x2a2238, BKD = 0x0d0a14, PU = 0x55308c, PUD = 0x2c1754, GN = 0x9be24a, GND = 0x5f9a2c, BN = 0xddd3b6, BND = 0x8f8263,
+      IR = 0x6a6c7a, IRD = 0x34353f, SK = 0xb9b4a6, SKD = 0x7d7770, WD = 0x45302a, WDD = 0x1e1512, LE = 0x3a2830, LED = 0x1c1418, PG = 0xcfc39a, FL = 0x63c61e;
+    var D = newDef({ ul: 20, ll: 18, fh: 4, spine: 8, chest: 15, neck: 2, shW: 8.4, legX: 3.4, ua: 13.5, fa: 12.5 });
+    var B = skeleton(D), d = D.dims, i, sx, S, b, k, a, h, gm;
+    D.sty = { stride: 0.5, knee: 0.9, lean: 0.2, bounce: 0.8, arm: 0.3, back: 8, run: 1, robe: 1, head: 1.1 };
+    b = B.hips;
+    put(b, cyl(7.0, 7.4, 6.5, 10), BKD, { s: [1, 1, 0.82] });
+    put(b, cyl(7.8, 7.8, 2.2, 12), LE, { p: [0, 3.5, 0], s: [1, 1, 0.82] });
+    put(b, ring(7.9, 0.45, 12, 4), IR, { p: [0, 2.2, 0], s: [1, 1, 0.82], m: 0.9 });
+    // skull buckle
+    put(b, sph(2.1, 7, 5), BN, { p: [0, 3.4, 6.5], s: [1, 1.1, 0.7], c2: BND });
+    put(b, box(1.7, 1.2, 1.0), BN, { p: [0, 1.7, 6.6] });
+    for (sx = -1; sx <= 1; sx += 2) put(b, sph(0.55, 5, 4), GN, { p: [sx * 0.8, 3.6, 7.75], s: [1, 1, 0.5], g: 1.4 });
+    // chained grimoire on the left hip
+    gm = mat4([10.3, -4.6, -0.6], [0.1, 0.2, 0.2]);
+    put(b, box(2.8, 8.6, 6.6), PUD, { par: gm, c2: 0x1c0e36 });
+    put(b, box(2.1, 7.8, 6.0), PG, { p: [0, 0, 0.5], par: gm });
+    put(b, box(3.0, 8.8, 0.9), PU, { p: [0, 0, -3.2], par: gm });
+    put(b, box(3.2, 0.7, 7.0), IR, { p: [0, 1.6, 0], par: gm, m: 1 });
+    put(b, box(3.2, 0.7, 7.0), IR, { p: [0, -2.2, 0], par: gm, m: 1 });
+    put(b, octa(1.5), GN, { p: [1.5, -0.3, -0.2], s: [0.35, 1.3, 1], par: gm, g: 1.2 });
+    put(b, octa(1.5), GN, { p: [-1.5, -0.3, -0.2], s: [0.35, 1.3, 1], par: gm, g: 0.8 });
+    for (i = 0; i < 4; i++) put(b, box(3.3, 1.5, 1.5), IR, { p: [0, (i & 1 ? 1 : -1) * 3.7, (i & 2 ? 1 : -1) * 2.7], par: gm, m: 1 });
+    for (i = 0; i < 4; i++) put(b, tor(1.15, 0.36, 4, 7), IR, { p: [8.3 + i * 0.55, 1.9 - i * 1.5, -0.5], r: [0, i % 2 ? HP : 0.3, 0.3], m: 1 });
+    put(b, tor(8.6, 0.4, 4, 10, PI * 0.42), IRD, { p: [1.5, 1.6, -0.6], r: [HP + 0.42, 0, 0.15], s: [1, 0.86, 1], m: 0.9 });   // chain slung low across the back
+    // back of the belt: bone charms, a vial and the team gem
+    put(b, cyl(2.3, 2.3, 0.8, 8), IR, { p: [0, 3.5, -6.6], r: [HP, 0, 0], m: 1 });
+    put(b, octa(1.7), TC, { p: [0, 3.5, -7.1], s: [1, 1.2, 0.45], g: 0.7 });
+    for (i = 0; i < 4; i++) { k = i < 2 ? -1 : 1; a = (i % 2 ? 5.9 : 3.6) * k; put(b, cone(0.75, 4.4 - (i % 2), 5), BN, { p: [a, 0.0, -6.9 + abs(a) * 0.2], r: [PI + 0.12, 0, 0], c2: BND }); }
+    put(b, cyl(1.0, 1.25, 3.4, 6), GN, { p: [-7.4, 0.4, -2.8], g: 0.9 });
+    put(b, cyl(0.6, 0.6, 1.1, 5), LED, { p: [-7.4, 2.6, -2.8] });
+    // robe skirt: 3 swaying rings, violet inner front, green embroidery, ragged hem
+    var sk = chain(D, 'sk', 'hips', 0, 1.2, 0, [13, 13, 12.5], 'skirt');
+    var sr = [7.4, 10.0, 12.6, 14.8], sc = [BK, 0x2b1e42, 0x201535, BKD];
+    for (i = 0; i < 3; i++) {
+      put(sk[i], cylO(sr[i], sr[i + 1], 13.2, 14), sc[i], { c2: sc[i + 1], s: [1, 1, 0.9] });
+      put(sk[i], cylO(sr[i] + 0.2, sr[i + 1] + 0.2, 13.2, 3, -0.26, 0.52), PU, { c2: PUD, s: [1, 1, 0.9] });
+      for (sx = -1; sx <= 1; sx += 2) put(sk[i], cylO(sr[i] + 0.3, sr[i + 1] + 0.3, 13.2, 1, sx * 0.3 - 0.035, 0.07), GN, { s: [1, 1, 0.9], g: 0.45 });
+    }
+    put(sk[1], cylO(12.45, 12.75, 1.1, 14), GND, { p: [0, -11.2, 0], s: [1, 1, 0.9], g: 0.35 });
+    for (i = 0; i < 10; i++) { a = (i + 0.5) / 10 * TAU; put(sk[2], box(1.5, 1.5, 0.4), GN, { p: [sin(a) * 13.9, -6.8, cos(a) * 13.9 * 0.9], r: [0, a, PI / 4], g: 0.7 }); }
+    for (i = 0; i < 14; i++) {
+      a = (i + 0.5) / 14 * TAU; h = 3.2 + ((i * 7) % 5) * 0.8;
+      put(sk[2], cone(2.9, h, 4), i % 3 ? BKD : PUD, { r: [PI, PI / 4, 0], s: [1, 1, 0.22], par: mat4([sin(a) * 14.7, -12.3 - h / 2, cos(a) * 14.7 * 0.9], [0, a, 0]) });
+    }
+    // ragged cloak tails down the back (split, tattered ends)
+    for (i = 0; i < 2; i++) {
+      S = i ? 'R' : 'L'; sx = i ? -1 : 1;
+      var ct = chain(D, 'ct' + S, 'chest', sx * 4.9, 12.6, -8.6, [22, 20], 'back', { rest: 0.22, amp: 1.3, stream: 0.42 });
+      put(ct[0], panel(8.6, 9.6, 22.4, 3, 2, 1.3), PU, { r: [0, sx * 0.24, 0], c2: PUD });
+      put(ct[0], box(0.7, 21, 0.3), GN, { p: [-sx * 3.6, -11, -0.35], r: [0, sx * 0.24, sx * 0.02], g: 0.4 });
+      put(ct[1], panel(9.6, 8.2, 20, 4, 2, 1.1, 5.5), PUD, { r: [0, sx * 0.24, 0], c2: 0x180c30 });
+      put(ct[1], box(0.7, 15, 0.3), GN, { p: [-sx * 3.9, -7.5, -0.3], r: [0, sx * 0.24, -sx * 0.03], g: 0.4 });
+      put(ct[1], octa(1.6), GN, { p: [sx * 0.6, -10, -0.5], s: [1, 1.5, 0.25], g: 0.6 });
+    }
+    // team tabard strip at the front
+    var sa = chain(D, 'sash', 'hips', -2.6, 2.4, 7.0, [11, 10.5], 'front', { amp: 1.0 });
+    put(sa[0], panel(4.2, 4.6, 11.4, 2, 1, -0.4), TC, { g: 0.22 });
+    put(sa[0], octa(1.2), BN, { p: [0, -6, 0.25], s: [1, 1.5, 0.3] });
+    put(sa[1], panel(4.6, 3.6, 10.5, 4, 1, -0.4, 3.2), TC, { g: 0.22 });
+    b = B.spine;
+    put(b, cyl(6.2, 6.9, 9.4, 10), BK, { p: [0, 4, 0], s: [1, 1, 0.82], c2: BKD });
+    for (i = 0; i < 2; i++) put(b, arcRing(6.6 - i * 0.15, 0.55, 8, HP - 1.0, 2.0), BN, { p: [0, 3.2 + i * 3.4, 0.2], s: [1, 1, 0.84] });
+    b = B.chest;
+    put(b, cyl(7.8, 6.3, 13.4, 10), BK, { p: [0, 6.6, 0], s: [1, 1, 0.8], c2: 0x1b1528 });
+    put(b, arcRing(7.0, 0.55, 8, HP - 1.0, 2.0), BN, { p: [0, 2.4, 0.2], s: [1, 1, 0.82] });
+    put(b, box(1.1, 9.5, 0.9), BN, { p: [0, 4.6, 5.9], r: [0.1, 0, 0], c2: BND });
+    put(b, sph(6.6, 9, 6), PUD, { p: [0, 9.2, -3.6], s: [1.12, 1, 0.92], c2: BKD });   // hunched back
+    put(b, cyl(4.4, 11.4, 6.4, 14), PU, { p: [0, 12.5, 0], s: [1, 1, 0.88], c2: PUD });   // ragged mantle
+    put(b, ring(11.3, 0.5, 16, 4), GN, { p: [0, 9.7, 0], s: [1, 1, 0.88], g: 0.4 });
+    for (i = 0; i < 11; i++) { a = (i + 0.5) / 11 * TAU; h = 3.4 + ((i * 5) % 4) * 0.9; put(b, cone(2.2, h, 4), i % 2 ? PUD : 0x1b1030, { r: [PI, PI / 4, 0], s: [1, 1, 0.3], par: mat4([sin(a) * 11.0, 9.4 - h / 2, cos(a) * 11.0 * 0.88], [0, a, 0]) }); }
+    put(b, cyl(2.2, 2.2, 0.8, 8), IR, { p: [0, 11.6, 9.3], r: [HP - 0.55, 0, 0], m: 1 });
+    put(b, octa(1.5), GN, { p: [0, 11.7, 9.9], s: [1, 1.2, 0.5], g: 1.2 });
+    put(b, cyl(3.0, 3.0, 0.9, 6), IR, { p: [0, 12.2, -9.9], r: [HP + 0.5, 0, 0], m: 1 });   // cloak clasp (team colour) between the tails
+    put(b, octa(2.3), TC, { p: [0, 12.2, -10.5], r: [0.5, 0, 0], s: [1, 1.25, 0.4], g: 0.7 });
+    for (sx = -1; sx <= 1; sx += 2) {
+      put(b, cone(1.5, 7.5, 5), BN, { p: [sx * 10.2, 16.0, -0.8], r: [-0.15, 0, -sx * 0.7], c2: BND });
+      put(b, cone(1.1, 5.0, 5), BN, { p: [sx * 8.6, 15.4, -4.2], r: [-0.6, 0, -sx * 0.5], c2: BND });
+      put(b, cone(1.0, 4.2, 5), BN, { p: [sx * 10.6, 13.4, 2.6], r: [0.4, 0, -sx * 1.0], c2: BND });
+    }
+    // tall spiked collar (double sided)
+    b = bone(D, 'collar', 'chest', 0, 14.2, 0, 1); b.shadow = false;
+    put(b, new THREE.CylinderGeometry(9.6, 5.0, 11.5, 10, 1, true, PI * 0.34, PI * 1.32), PUD, { p: [0, 5.6, -0.6], c2: BKD });
+    put(b, new THREE.CylinderGeometry(9.8, 9.6, 0.9, 10, 1, true, PI * 0.34, PI * 1.32), GN, { p: [0, 11.3, -0.6], g: 0.45 });
+    for (i = 0; i < 7; i++) {
+      a = PI * (0.38 + 1.24 * i / 6); h = i % 2 ? 5.0 : 8.0;
+      put(b, cone(1.9, h, 4), i % 2 ? PUD : 0x1b1030, { r: [0.42, PI / 4, 0], s: [1, 1, 0.3], par: mat4([sin(a) * 9.7, 11.3 + h * 0.45, cos(a) * 9.7 - 0.6], [0, a, 0]) });
+    }
+    // head: cowl, horned bone half-mask, glowing eyes
+    b = B.head;
+    face(b, SK, SKD);
+    put(b, box(2.6, 0.35, 0.4), 0x2a1f24, { p: [0, 3.5, 4.55] });
+    hood(b, 6.5, 7.3, -0.3, 0.8, BK, BKD, 0x07050b);
+    hoodTrim(b, 6.6, 7.3, -0.3, 0.8, GND, 0.5);
+    put(b, tor(6.62, 0.38, 4, 10, PI * 0.62), GN, { p: [0, 7.3, -0.3], r: [0, HP, 0], s: [1.08, 1.08, 1], g: 0.4 });   // embroidered spine of the cowl
+    put(b, sph(4.95, 10, 5, HP - 1.02, 2.04, PI * 0.2, PI * 0.38), BN, { p: [0, 6.6, 0.9], s: [0.9, 1.08, 0.98], c2: BND });
+    put(b, taper(1.2, 3.4, 1.0, 0.45, 0.6), BN, { p: [0, 7.0, 5.55], r: [-0.1, 0, 0] });
+    for (sx = -1; sx <= 1; sx += 2) {
+      put(b, sph(1.15, 6, 4), 0x050408, { p: [sx * 1.75, 7.35, 5.05], s: [1.15, 0.8, 0.5] });
+      put(b, sph(0.66, 6, 4), 0x6cf01e, { p: [sx * 1.72, 7.3, 5.4], s: [1.3, 0.75, 0.6], g: 1.5 });
+      put(b, box(2.5, 0.6, 0.7), BN, { p: [sx * 1.9, 8.55, 5.1], r: [0, sx * 0.3, -sx * 0.32] });
+      put(b, cone(0.42, 1.7, 4), BN, { p: [sx * 0.85, 4.7, 5.05], r: [PI, 0, 0] });
+      put(b, cone(0.42, 1.4, 4), BN, { p: [sx * 2.3, 4.9, 4.55], r: [PI, 0, 0] });
+      put(b, horn([[sx * 4.0, 10.4, 2.8], [sx * 7.8, 11.8, 2.0], [sx * 10.6, 16.0, 0.6], [sx * 9.4, 21.5, -1.4]], 2.0, 0.2, 8, 6), BN, { c2: BND });
+      put(b, sph(2.3, 6, 4), BND, { p: [sx * 4.4, 10.5, 2.6] });
+      put(b, cone(0.9, 3.4, 5), BN, { p: [sx * 2.4, 12.6, 4.0], r: [0.5, 0, -sx * 0.3], c2: BND });
+    }
+    for (i = 0; i < 2; i++) {
+      S = i ? 'R' : 'L'; sx = i ? -1 : 1;
+      b = B['arm' + S];
+      put(b, sph(3.2, 8, 6), PU, { p: [0, -0.4, 0], c2: PUD });
+      put(b, cyl(2.7, 2.4, d.ua, 8), BK, { p: [0, -d.ua / 2, 0], c2: BKD });
+      b = B['fore' + S];
+      put(b, cyl(2.6, 4.6, d.fa, 10), BK, { p: [0, -d.fa / 2, 0], c2: PUD });
+      put(b, cyl(4.7, 4.8, 0.9, 10), GN, { p: [0, -d.fa + 2.2, 0], g: 0.4 });
+      for (k = 0; k < 6; k++) { a = (k + 0.5) / 6 * TAU; put(b, cone(2.3, 3.2 + (k % 3), 4), PUD, { r: [PI, PI / 4, 0], s: [1, 1, 0.3], par: mat4([sin(a) * 4.5, -d.fa - 1.0 - (k % 3) * 0.5, cos(a) * 4.5], [0, a, 0]) }); }
+      put(b, cyl(4.1, 4.1, 0.3, 10), BKD, { p: [0, -d.fa - 0.3, 0] });
+      put(b, cyl(1.7, 1.7, 3, 6), SK, { p: [0, -d.fa - 0.4, 0] });
+      b = B['hand' + S]; b.mat = 2; b.shadow = false;
+      put(b, sph(2.3, 8, 6), 0x9d86c8, { p: [0, -2.4, 0], s: [0.85, 1.15, 0.7], g: 0.4 });
+      put(b, cone(0.6, 3.0, 4), GN, { p: [-sx * 1.7, -2.6, 1.7], r: [PI - 0.5, 0, sx * 0.3], g: 0.8 });
+      for (k = -1; k <= 1; k++) put(b, cone(0.55, 3.6, 4), GN, { p: [k * 1.25, -5.6, 0.6], r: [PI - 0.45, 0, k * 0.16], g: 0.8 });
+      b = B['leg' + S]; put(b, cyl(3.0, 2.6, d.ul, 6), 0x15121c, { p: [0, -d.ul / 2, 0] });
+      b = B['shin' + S];
+      put(b, cyl(2.6, 2.2, d.ll, 6), 0x15121c, { p: [0, -d.ll / 2, 0] });
+      put(b, cyl(3.1, 2.7, 9, 7), LE, { p: [0, -d.ll + 4.5, 0], c2: LED });
+      put(b, ring(3.1, 0.4, 8, 4), BN, { p: [0, -d.ll + 8.6, 0] });
+      b = B['foot' + S];
+      put(b, box(4.2, 3.2, 6.4), LE, { p: [0, -2.1, 0.6], c2: LED });
+      put(b, cone(2.0, 5.6, 6), LE, { p: [0, -2.7, 5.8], r: [HP - 0.2, 0, 0], s: [1, 1, 0.75] });
+      put(b, box(4.4, 0.8, 8), LED, { p: [0, -3.7, 1.4] });
+    }
+    // gnarled staff with a caged soul-flame
+    b = bone(D, 'weapon', 'handR', 0, -2.7, 0.4); b.rot = [HP, 0, 0];
+    put(b, horn([[0.7, -31, 0.3], [-1.0, -15, 0.8], [0.3, 0, 0], [1.9, 14, -1.0], [-1.7, 27, 0.9], [0.9, 39, -0.5], [0, 47.5, 0]], 1.35, 0.95, 14, 6), WD, { c2: WDD });
+    put(b, cyl(1.6, 1.6, 7, 6), LE, { p: [0.3, 0, 0] });
+    put(b, sph(1.9, 6, 4), WD, { p: [1.9, 14, -1.0], s: [1, 0.8, 1] });
+    put(b, sph(1.8, 6, 4), WD, { p: [-1.7, 27, 0.9], s: [1, 0.8, 1] });
+    put(b, horn([[-1.2, 29, 0.8], [-4.8, 32.5, 1.6], [-6.2, 37.5, 0.6], [-5.0, 41, -0.4]], 0.9, 0.12, 5, 5), WD, { c2: WDD });
+    put(b, cone(1.4, 4.2, 6), IR, { p: [0.75, -32.5, 0.3], r: [PI, 0, 0], m: 1 });
+    put(b, box(0.35, 9.5, 2.8), TC, { p: [1.6, 41.6, 0.6], r: [0, 0.5, -0.16], g: 0.3 });   // team rag knotted under the cage
+    put(b, box(0.35, 6.5, 2.2), TC, { p: [1.3, 42.6, -1.0], r: [0, -0.7, 0.2], g: 0.3 });
+    put(b, ring(1.5, 0.6, 6, 4), TC, { p: [0.3, 46.2, 0], g: 0.3 });
+    put(b, cyl(3.0, 1.5, 2.4, 6), IR, { p: [0, 48.2, 0], m: 1, c2: IRD });
+    for (i = 0; i < 5; i++) put(b, horn([[2.4, 48.6, 0], [5.4, 52, 0], [5.6, 57.5, 0], [2.6, 62.5, 0], [0.2, 65, 0]], 0.6, 0.38, 7, 4), IR, { par: mat4([0, 0, 0], [0, i / 5 * TAU, 0]), m: 1 });
+    put(b, ring(5.75, 0.42, 10, 4), IR, { p: [0, 54.8, 0], m: 1 });
+    put(b, cone(1.0, 6, 5), IR, { p: [0, 67.4, 0], m: 1 });
+    put(b, horn([[-1.6, 48, 0], [-7.0, 49, 0.4], [-9.6, 55, 0.2], [-7.4, 61.5, -0.4]], 1.25, 0.15, 7, 5), BN, { c2: BND });   // one bone talon: crooked silhouette
+    put(b, horn([[1.6, 48, 0], [5.6, 46.6, -0.3], [8.2, 49.5, -0.2]], 0.9, 0.15, 4, 5), BN, { c2: BND });
+    for (i = 0; i < 3; i++) put(b, tor(0.85, 0.28, 4, 6), IR, { p: [5.0, 44.6 - i * 1.3, -0.3], r: [0, i % 2 ? HP : 0, 0], m: 1 });
+    put(b, cone(0.8, 3.6, 5), BN, { p: [5.0, 39.6, -0.3], r: [PI, 0, 0], c2: BND });
+    b = bone(D, 'flame', 'weapon', 0, 54.6, 0, 2); b.shadow = false;
+    put(b, sph(2.7, 8, 6), FL, { p: [0, -0.9, 0], s: [1, 1.15, 1], g: 0.95 });
+    put(b, cone(2.45, 6.4, 7), 0x4fae18, { p: [0.3, 3.4, 0], r: [0, 0, 0.08], g: 0.9 });
+    put(b, octa(1.9), 0xd9ff9a, { p: [0, 0.2, 2.0], s: [0.6, 1.5, 0.3], g: 1.3 });
+    put(b, octa(1.9), 0xd9ff9a, { p: [0, 0.2, -2.0], s: [0.6, 1.5, 0.3], g: 1.3 });
+    put(b, octa(0.8), 0xc6ff7a, { p: [2.9, 2.2, 0.8], s: [0.7, 1.6, 0.7], g: 1.4 });
+    put(b, octa(0.7), 0xc6ff7a, { p: [-2.4, 3.6, -1.4], s: [0.7, 1.6, 0.7], g: 1.4 });
+    put(b, octa(0.6), 0xc6ff7a, { p: [-0.6, 6.6, 2.0], s: [0.7, 1.6, 0.7], g: 1.4 });
+    D.drops.push({ bone: 'weapon', hand: 'handR', x: -22, z: -6, yaw: -0.5, y: 1.6 });
+    D.sprites.push({ bone: 'flame', p: [0, 0.6, 0], s: 27, col: 0x62e02a, op: 0.42, fx: 1 });
+    D.sprites.push({ bone: 'handL', p: [0, -3.4, 0.6], s: 13, col: 0xa27dff, op: 0.34, fx: 1 });
+    D.fxBase = 0x9be24a;
+    return finalize(D);
+  }
+
+  var BUILD = { vanguard: buildVanguard, arcanist: buildArcanist, shade: buildShade, lightwarden: buildLightwarden, ranger: buildRanger, blightcaller: buildBlightcaller };
   var DEFS = {};
   function getDef(cls, team) {
     if (!BUILD[cls]) cls = 'vanguard';
@@ -930,6 +1099,13 @@
         A[ARML] = -0.3 + 0.04 * sw; A[ARML + 2] = 0.24; A[FOREL] = -0.85 + 0.06 * br; A[HANDL] = -0.3; A[HANDL + 2] = 0.2;
         A[HEAD] += 0.04; A[EX2] = 0.25;
         break;
+      case 'blightcaller':   // hunched over a planted crooked staff, off-hand curled like a claw
+        A[SPINE] += 0.24; A[CHEST] += 0.2; A[HEAD] -= 0.3; A[HEAD + 2] = 0.07; crouch(A, 0.13);
+        A[HIPS + 1] = 0.12; A[LEGR] -= 0.08; A[LEGL] += 0.06;
+        A[ARMR] = -0.72; A[ARMR + 2] = -0.26; A[FORER] = -1.05 + 0.02 * br; A[WPN] = -0.22; A[WPN + 2] = 0.12;
+        A[ARML] = -0.5 + 0.05 * sw; A[ARML + 2] = 0.2; A[FOREL] = -1.25 + 0.08 * sin(t * 2.3 + sd); A[HANDL] = -0.55 + 0.2 * sin(t * 3.1 + sd); A[HANDL + 2] = 0.25;
+        A[EX2] = 0.3; A[EX + 1] = 0.08 + 0.08 * sin(t * 2.9 + sd);
+        break;
       case 'shade':
         crouch(A, 0.42); A[SPINE] += 0.3; A[CHEST] += 0.14; A[HEAD] -= 0.4;
         A[LEGL] -= 0.26; A[LEGR] += 0.3; A[LEGL + 1] = 0.25; A[LEGR + 1] = -0.4; A[LEGL + 2] = 0.14; A[LEGR + 2] = -0.14; A[FOOTR] += 0.25;
@@ -975,6 +1151,11 @@
       case 'arcanist':
         A[ARMR] = -0.42; A[ARMR + 2] = -0.22; A[FORER] = -1.08 + 0.06 * c2; A[WPN] = 0.22; A[WPN + 2] = 0.08;
         A[ARML] = 0.3 * s * mf - 0.05; A[ARML + 2] = 0.3; A[FOREL] = -0.8; A[EX2] = 0.5;
+        break;
+      case 'blightcaller':   // hunched scuttle, staff carried upright, claw trailing
+        A[SPINE] += 0.2; A[CHEST] += 0.14; A[HEAD] -= 0.24;
+        A[ARMR] = -0.7; A[ARMR + 2] = -0.24; A[FORER] = -1.0 + 0.06 * c2; A[WPN] = -0.18; A[WPN + 2] = 0.1;
+        A[ARML] = 0.35 + 0.22 * s * mf; A[ARML + 2] = 0.34; A[FOREL] = -0.75; A[HANDL] = -0.5; A[EX2] = 0.6;
         break;
       case 'shade':
         A[ARML] = 0.95 + 0.07 * s; A[ARML + 2] = 0.42; A[FOREL] = -0.35; A[HANDL] = -0.9; A[ARMR] = -0.25 - 0.1 * s; A[ARMR + 2] = 0.1; A[FORER] = -1.75; A[HANDR] = 0.5; A[WPN + 2] = -0.5;
@@ -1045,6 +1226,11 @@
         break;
       case 'ranger':
         rangerShot(A, p, legW, ud); break;
+      case 'blightcaller':   // lunging jab with the caged flame
+        KA.set(A); casterThrust('arcanist', KA, legW);
+        KA[SPINE] = 0.3; KA[CHEST] = 0.08; KA[HEAD] = -0.26; KA[HANDR] = 0.8; KA[ARML] = 0.6; KA[ARML + 2] = 0.55; KA[FOREL] = -0.9; KA[HANDL] = -0.6; crouch(KA, 0.12, legW);
+        w = p < 0.3 ? eOut(p / 0.3) : 1 - smooth((p - 0.38) / 0.62);
+        mix(A, KA, w); break;
       default:   // arcanist / lightwarden: weapon thrust
         KA.set(A); casterThrust(cls, KA, legW);
         w = p < 0.3 ? eOut(p / 0.3) : 1 - smooth((p - 0.38) / 0.62);
@@ -1061,6 +1247,14 @@
         KA[SPINE] = -0.12; KA[HEAD] = -0.12; KA[ROOT] *= 0.4; KA[ROOTP + 1] += 1.5 + sin(t * 5) * 0.4; KA[CHEST + 1] = -0.1;
         KA[EX + 1] = 0.35 + 0.65 * k; KA[EX2] = 1;
         if (k > 0.86) { KB.set(KA); casterThrust(cls, KB, legW); mix(KA, KB, smooth((k - 0.86) / 0.14) * 0.85); }
+        mix(A, KA, up); break;
+      case 'blightcaller':   // staff thrust high with the soul-flame flaring; off-hand claws forward at the victim
+        KA.set(A);
+        KA[ARMR] = -2.55; KA[ARMR + 2] = -0.42; KA[FORER] = -0.35 + tr; KA[HANDR] = 0.9; KA[WPN] = 0; KA[WPN + 2] = 0.12;
+        KA[ARML] = -1.25 + 0.06 * sin(t * 7); KA[ARML + 2] = -0.12 + tr; KA[FOREL] = -0.45 + 0.1 * sin(t * 9.5); KA[HANDL] = -0.75 + 0.25 * sin(t * 13); KA[HANDL + 1] = 0.3; KA[HANDL + 2] = 0;
+        KA[SPINE] = 0.2; KA[CHEST] = 0.1; KA[CHEST + 1] = -0.22; KA[HEAD] = -0.22; KA[HEAD + 1] = 0.18; KA[ROOT] *= 0.4; crouch(KA, 0.16, legW);
+        KA[EX + 1] = 0.4 + 0.6 * k + 0.08 * sin(t * 19); KA[EX2] = 1;
+        if (k > 0.88) { KB.set(KA); casterThrust('arcanist', KB, legW); KB[SPINE] = 0.3; mix(KA, KB, smooth((k - 0.88) / 0.12) * 0.8); }
         mix(A, KA, up); break;
       case 'lightwarden':
         KA.set(A);
@@ -1098,6 +1292,12 @@
         KA.set(A); KA[ARMR] = -1.95; KA[ARMR + 2] = -0.25; KA[FORER] = -0.4; KA[HANDR] = 0.75; KA[WPN] = 0; KA[WPN + 2] = 0;
         KA[ARML] = -0.8; KA[FOREL] = -1.05; KA[HANDL] = 0.3; KA[SPINE] = -0.06; KA[HEAD] = -0.12; KA[CHEST + 1] = 0.15; KA[EX + 1] = 1; KA[EX2] = 0.8;
         mix(A, KA, w); break;
+      case 'blightcaller': // hex: off-hand rakes forward like a claw, staff snapped upright
+        KA.set(A); KA[ARML] = -1.55; KA[ARML + 2] = -0.2; KA[FOREL] = -0.35; KA[HANDL] = -0.9; KA[HANDL + 1] = 0.3; KA[HANDL + 2] = 0;
+        KA[ARMR] = -1.0; KA[ARMR + 2] = -0.4; KA[FORER] = -1.2; KA[HANDR] = 0.5; KA[WPN] = 0;
+        KA[CHEST + 1] = -0.4; KA[SPINE + 1] = -0.12; KA[HEAD + 1] = 0.42; KA[SPINE] = 0.26; KA[HEAD] = -0.2;
+        KA[ROOTP + 2] += 2.5 * legW; crouch(KA, 0.14, legW); KA[EX + 1] = 1; KA[EX2] = 0.8;
+        mix(A, KA, w); break;
       default:            // arcanist: sharp off-hand flick + staff snap
         KA.set(A); KA[ARML] = -1.5; KA[ARML + 2] = -0.05; KA[FOREL] = -0.15; KA[HANDL] = -0.7;
         KA[ARMR] = -0.7; KA[ARMR + 2] = -0.35; KA[FORER] = -1.25; KA[HANDR] = 0.35; KA[CHEST + 1] = -0.32; KA[SPINE + 1] = -0.1; KA[HEAD + 1] = 0.35; KA[SPINE] = 0.1;
@@ -1121,6 +1321,7 @@
     if (cls === 'ranger') { KA[FOREL] = -0.2; KA[HANDL + 1] = 0.4; }
     if (cls === 'lightwarden') { KA[FOREL] = -0.7; }
     if (cls === 'shade') { KA[HANDL] = -0.6; }
+    if (cls === 'blightcaller') { KA[SPINE] = 0.48; KA[HANDL] = -0.5; KA[FOREL] = -0.5; }
     A.set(KA);
   }
   function actDead(cls, A, at, ud) {
@@ -1213,7 +1414,7 @@
   var COLS = {}, _tc = new THREE.Color();
   function colOf(str) { var c = COLS[str]; if (!c) { c = COLS[str] = new THREE.Color(str || '#ffffff'); c.convertSRGBToLinear(); } return c; }
   var SOCK = {
-    vanguard: [0, 42, 0], arcanist: [0, 55.5, 0], shade: [0, 16, 0], lightwarden: [0, 33, 0], ranger: [0.9, 0.4, 26]
+    vanguard: [0, 42, 0], arcanist: [0, 55.5, 0], shade: [0, 16, 0], lightwarden: [0, 33, 0], ranger: [0.9, 0.4, 26], blightcaller: [0, 54.6, 0]
   };
   var seedN = 0;
 
@@ -1377,6 +1578,12 @@
     if (n.crystal) {
       ud.spin += dt * (0.9 + glow * 5);
       n.crystal.rotation.y = ud.spin; n.crystal.position.y = 55.5 + sin(t * 2.2 + ud.seed) * 1.1 * life + glow * 1.5; k = 1 + glow * 0.28; n.crystal.scale.set(k, k, k);
+    }
+    if (n.flame) {   // caged soul-flame: flickers, bobs, flares with casts, gutters out on death
+      ud.spin += dt * (1.6 + glow * 6);
+      k = (1 + 0.1 * sin(t * 13 + ud.seed) + 0.07 * sin(t * 23.7 + ud.seed * 2)) * (1 + glow * 0.45) * (0.3 + 0.7 * life);
+      n.flame.rotation.y = ud.spin; n.flame.position.y = def.by.flame.pos[1] + sin(t * 3.1 + ud.seed) * 0.8 * life + glow * 1.2;
+      n.flame.scale.set(k, k * (1 + 0.14 * sin(t * 17.3 + ud.seed) + glow * 0.35), k);
     }
     if (n.halo) {
       ud.spin += dt * (0.35 + glow * 2.2) * life;

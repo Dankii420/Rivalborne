@@ -14,7 +14,7 @@
     { id: 3, tag: '3v3', name: 'Warband', sub: 'A full three-fighter team.' }
   ];
   var DIFFS = ['easy', 'normal', 'hard'];
-  var CC_LABEL = { stun: 'STUNNED', incap: 'INCAPACITATED', fear: 'BLINDED', root: 'ROOTED', silence: 'SILENCED' };
+  var CC_LABEL = { stun: 'STUNNED', incap: 'INCAPACITATED', fear: 'FEARED', root: 'ROOTED', silence: 'SILENCED' };
   var CC_PRIO = { stun: 5, incap: 4, fear: 3, silence: 2, root: 1 };
   var STORE_KEY = 'ashen_crown_ui_v1';
 

@@ -452,7 +452,7 @@
     if (hardCC && def.cc !== 'root') stopCast(tgt, true);
     if (def.cc) {
       if (hardCC) { src.stats.cc++; sfx('stun', tgt, 0.8); }
-      if (id !== 'interrupted') text(tgt, CC_TEXT[def.cc] || def.name, 'cc', src.isPlayer || tgt.isPlayer, src);
+      if (id !== 'interrupted') text(tgt, def.cc === 'fear' ? def.name : (CC_TEXT[def.cc] || def.name), 'cc', src.isPlayer || tgt.isPlayer, src);
     }
     if (def.stealth) {
       tgt.stealth = true; sfx('stealth', tgt);
@@ -515,7 +515,7 @@
     };
   }
 
-  var DPS = ['vanguard', 'arcanist', 'shade', 'ranger'];
+  var DPS = ['vanguard', 'arcanist', 'shade', 'ranger', 'blightcaller'];
   function compose(n, lead, picks) {
     // lead = fixed first class (player) or null. picks = optional explicit classes for the other slots.
     var out = lead ? [lead] : [], i;

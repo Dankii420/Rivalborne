@@ -70,7 +70,7 @@
     auto: null,
     abilities: ['withering_curse', 'cinder_brand', 'lifeleech', 'unravel', 'terrify', 'umbral_ward']
   };
-  G.CLASS_ORDER = ['vanguard', 'arcanist', 'shade', 'lightwarden', 'ranger'];
+  G.CLASS_ORDER = ['vanguard', 'arcanist', 'shade', 'lightwarden', 'ranger', 'blightcaller'];
 
   /* ---- Auras (buffs / debuffs). Referenced by abilities via fx:{t:'aura', id} ----
      kind: 'buff'|'debuff'

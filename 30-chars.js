@@ -1106,7 +1106,7 @@
   var off = null, offCtx = null;
   function draw(ctx, u, t, opts) {
     if (!u) return;
-    var cls = CFG[u.cls] ? u.cls : 'vanguard', s = u.scale > 0 ? u.scale : 1, dir = u.dir === -1 ? -1 : 1;
+    var cls = CFG[u.cls] ? u.cls : (u.cls === 'blightcaller' ? 'arcanist' : 'vanguard'), s = u.scale > 0 ? u.scale : 1, dir = u.dir === -1 ? -1 : 1;   // blightcaller has no 2D body rig: robed-caster stand-in
     var alpha = opts && typeof opts.alpha === 'number' ? clamp(opts.alpha, 0, 1) : 1;
     if (alpha <= 0.003) return;
     t = t || 0;
@@ -1138,7 +1138,79 @@
     ctx.beginPath(); ctx.moveTo(x + r, y); ctx.lineTo(x + w - r, y); ctx.quadraticCurveTo(x + w, y, x + w, y + r); ctx.lineTo(x + w, y + h - r);
     ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h); ctx.lineTo(x + r, y + h); ctx.quadraticCurveTo(x, y + h, x, y + h - r); ctx.lineTo(x, y + r); ctx.quadraticCurveTo(x, y, x + r, y); ctx.closePath();
   }
+  // dedicated bust for the Blightcaller (3D-only class): drawn in a 100×100 box
+  function bustBlightcaller(ctx, t) {
+    var c = ctx, i, sx, fl = 0.5 + 0.5 * sin(t * 5.3), bob = sin(t * 1.7) * 0.6, OLC = '#07050c';
+    function poly(pts, fill, lw) {
+      c.beginPath(); c.moveTo(pts[0], pts[1]); for (var j = 2; j < pts.length; j += 2) c.lineTo(pts[j], pts[j + 1]); c.closePath();
+      c.fillStyle = fill; c.fill(); if (lw !== 0) { c.lineWidth = lw || 1.6; c.strokeStyle = OLC; c.stroke(); }
+    }
+    c.lineJoin = 'round'; c.lineCap = 'round';
+    // soul-flame staff behind the shoulder
+    c.save(); c.translate(84, 30);
+    var gr = c.createRadialGradient(0, 0, 1, 0, 0, 20 + fl * 3);
+    gr.addColorStop(0, 'rgba(170,255,90,0.75)'); gr.addColorStop(0.4, 'rgba(120,230,60,0.28)'); gr.addColorStop(1, 'rgba(120,230,60,0)');
+    c.fillStyle = gr; c.fillRect(-26, -26, 52, 52);
+    c.strokeStyle = '#2a1c18'; c.lineWidth = 3.6; c.beginPath(); c.moveTo(0, 11); c.quadraticCurveTo(-4, 40, 3, 75); c.stroke();
+    c.beginPath(); c.moveTo(0, -13 - fl * 3); c.quadraticCurveTo(7, -3, 4.5, 4); c.quadraticCurveTo(0, 9, -4.5, 4); c.quadraticCurveTo(-7, -3, 0, -13 - fl * 3); c.fillStyle = '#7fe33a'; c.fill();
+    c.beginPath(); c.moveTo(0, -6 - fl * 2); c.quadraticCurveTo(3.4, 0, 2, 3.5); c.quadraticCurveTo(0, 6, -2, 3.5); c.quadraticCurveTo(-3.4, 0, 0, -6 - fl * 2); c.fillStyle = '#e4ffc0'; c.fill();
+    c.strokeStyle = '#565866'; c.lineWidth = 1.5;
+    for (i = -1; i <= 1; i++) { c.beginPath(); c.moveTo(i * 2, 10); c.quadraticCurveTo(i * 12, 0, 0, -17); c.stroke(); }
+    c.beginPath(); c.ellipse(0, 0, 8.2, 2.2, 0, 0, TAU); c.stroke();
+    c.strokeStyle = '#cfc5a6'; c.lineWidth = 2.2; c.beginPath(); c.moveTo(-3, 11); c.quadraticCurveTo(-15, 8, -12, -6); c.stroke();
+    c.restore();
+    c.translate(0, bob);
+    // spiked collar
+    poly([14, 78, 13, 34, 20, 44, 24, 24, 30, 40, 36, 20, 41, 38, 59, 38, 64, 20, 70, 40, 76, 24, 80, 44, 87, 34, 86, 78], '#241341');
+    c.strokeStyle = '#8fd645'; c.lineWidth = 1.3; c.beginPath(); c.moveTo(17, 46); c.lineTo(17, 76); c.moveTo(83, 46); c.lineTo(83, 76); c.stroke();
+    // shoulders / mantle
+    poly([2, 104, 6, 84, 20, 74, 38, 70, 62, 70, 80, 74, 94, 84, 98, 104], '#1b1626');
+    poly([10, 88, 22, 76, 38, 71, 50, 80, 62, 71, 78, 76, 90, 88, 84, 96, 78, 90, 72, 97, 64, 90, 57, 96, 50, 90, 43, 96, 36, 90, 28, 97, 22, 90, 16, 96], '#4a2a7c');
+    c.strokeStyle = '#9be24a'; c.lineWidth = 1.5; c.beginPath(); c.moveTo(14, 86); c.lineTo(24, 78.5); c.lineTo(38, 74); c.lineTo(50, 83); c.lineTo(62, 74); c.lineTo(76, 78.5); c.lineTo(86, 86); c.stroke();
+    poly([50, 83.5, 54, 89, 50, 95, 46, 89], '#9be24a', 1.2);
+    for (sx = -1; sx <= 1; sx += 2) poly([50 + sx * 40, 84, 50 + sx * 47, 66, 50 + sx * 34, 79], '#d8ceb0', 1.3);
+    // cowl
+    poly([27, 74, 24, 50, 29, 30, 40, 19, 50, 16, 60, 19, 71, 30, 76, 50, 73, 74, 62, 80, 38, 80], '#15111d');
+    poly([33, 72, 31, 50, 35, 34, 43, 26, 50, 24, 57, 26, 65, 34, 69, 50, 67, 72, 58, 77, 42, 77], '#050308', 0);
+    c.strokeStyle = '#5f9a2c'; c.lineWidth = 1.4; c.beginPath(); c.moveTo(33, 72); c.lineTo(31, 50); c.lineTo(35, 34); c.lineTo(43, 26); c.lineTo(50, 24); c.lineTo(57, 26); c.lineTo(65, 34); c.lineTo(69, 50); c.lineTo(67, 72); c.stroke();
+    // gaunt jaw under the mask
+    poly([40, 58, 60, 58, 58, 70, 53, 76, 47, 76, 42, 70], '#a8a396', 1.3);
+    c.strokeStyle = '#3a2c30'; c.lineWidth = 1.2; c.beginPath(); c.moveTo(45.5, 69.5); c.lineTo(54.5, 69.5); c.stroke();
+    // horns
+    for (sx = -1; sx <= 1; sx += 2) {
+      c.beginPath(); c.moveTo(50 + sx * 12, 36); c.quadraticCurveTo(50 + sx * 30, 36, 50 + sx * 33, 6);
+      c.quadraticCurveTo(50 + sx * 24, 24, 50 + sx * 13, 28); c.closePath();
+      c.fillStyle = '#d8ceb0'; c.fill(); c.lineWidth = 1.6; c.strokeStyle = OLC; c.stroke();
+      c.strokeStyle = '#8f8263'; c.lineWidth = 1; c.beginPath(); c.moveTo(50 + sx * 20, 33); c.lineTo(50 + sx * 21, 28); c.moveTo(50 + sx * 26, 28); c.lineTo(50 + sx * 26.5, 22); c.stroke();
+    }
+    // bone half-mask
+    poly([36, 36, 42, 30, 50, 28, 58, 30, 64, 36, 65, 50, 61, 60, 56, 62, 54, 67, 52, 62, 50, 66, 48, 62, 46, 67, 44, 62, 39, 60, 35, 50], '#ddd3b6');
+    poly([58, 30, 64, 36, 65, 50, 61, 60, 58, 61, 60, 46], '#b3a887', 0);
+    poly([50, 47, 52.4, 57, 47.6, 57], '#3a3028', 0);
+    for (sx = -1; sx <= 1; sx += 2) {
+      poly([50 + sx * 4, 44, 50 + sx * 13, 40, 50 + sx * 13.5, 48, 50 + sx * 6, 51], '#07050a', 0);
+      c.save(); c.translate(50 + sx * 9, 45.6);
+      gr = c.createRadialGradient(0, 0, 0.3, 0, 0, 7 + fl);
+      gr.addColorStop(0, 'rgba(190,255,110,0.95)'); gr.addColorStop(0.35, 'rgba(130,240,60,0.5)'); gr.addColorStop(1, 'rgba(130,240,60,0)');
+      c.fillStyle = gr; c.fillRect(-9, -9, 18, 18);
+      c.fillStyle = '#eaffc8'; c.beginPath(); c.ellipse(0, 0, 2.6, 1.5, -sx * 0.25, 0, TAU); c.fill();
+      c.restore();
+      c.strokeStyle = OLC; c.lineWidth = 1.5; c.beginPath(); c.moveTo(50 + sx * 3, 41.5); c.lineTo(50 + sx * 14, 37); c.stroke();
+    }
+    c.strokeStyle = '#8f8263'; c.lineWidth = 1; c.beginPath(); c.moveTo(50, 29); c.lineTo(50, 40); c.stroke();
+  }
   function drawPortrait(ctx, cls, x, y, size, t) {
+    if (cls === 'blightcaller') {
+      t = t || 0;
+      ctx.save();
+      rrect(ctx, x, y, size, size, size * 0.12); ctx.clip();
+      ctx.drawImage(getBackdrop(cls), x, y, size, size);
+      ctx.translate(x, y); ctx.scale(size / 100, size / 100);
+      bustBlightcaller(ctx, t);
+      ctx.restore();
+      portraitFrame(ctx, cls, x, y, size);
+      return;
+    }
     cls = CFG[cls] ? cls : 'vanguard'; t = t || 0;
     var cfg = CFG[cls], u = PU[cls] || (PU[cls] = { cls: cls, team: -1, x: 0, y: 0, dir: 1, anim: 'idle', animT: 0, vx: 0, vy: 0, flash: 0, alive: true, id: 3 });
     var k = size / cfg.pk, r = size * 0.12;
@@ -1150,6 +1222,10 @@
     ctx.translate(x + size * cfg.px - headX * k, y + size * cfg.py - headY * k); ctx.scale(k, k);
     render(ctx, u, cls, t, k, ga, true);
     ctx.restore();
+    portraitFrame(ctx, cls, x, y, size);
+  }
+  function portraitFrame(ctx, cls, x, y, size) {
+    var r = size * 0.12;
     ctx.save();
     var cc = G.CLASSES && G.CLASSES[cls] ? G.CLASSES[cls].color : '#888';
     var lw = max(1, size * 0.03);

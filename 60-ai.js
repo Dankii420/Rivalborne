@@ -7,7 +7,7 @@
      - positioning : melee "stick & orbit" chase; ranged/healer score candidate spots (range band, line of
                      sight, distance from melee, hiding from casters, traps) and walk to the best one
      - steering    : tangent avoidance of pillars and enemy traps, arena-edge sliding, smoothed output
-     - class brains: thinkVanguard / thinkArcanist / thinkShade / thinkWarden / thinkRanger            */
+     - class brains: thinkVanguard / thinkArcanist / thinkShade / thinkWarden / thinkRanger / thinkBlight */
 (function () {
   'use strict';
   var G = window.G = window.G || {};
@@ -17,7 +17,7 @@
   var MELEE_RANGE = G.MELEE || 100;
   var MELEE_CLS = { vanguard: true, shade: true };
   // how much an enemy cast is worth interrupting (probability scale)
-  var CAST_VALUE = { mending_light: 0.92, stasis_prism: 0.96, ember_lance: 0.78, piercing_shot: 0.42 };
+  var CAST_VALUE = { mending_light: 0.92, stasis_prism: 0.96, terrify: 0.94, ember_lance: 0.78, lifeleech: 0.6, piercing_shot: 0.42 };
 
   /* ---------- scratch state (one unit is processed at a time, so module-level scratch is safe) ---------- */
   var E = [], A = [], TH = [], THW = [], THS = [], ER = [];
@@ -70,7 +70,7 @@
     for (i = 0; i < a.length; i++) if (a[i].id === id) return a[i];
     return null;
   }
-  // longest remaining damage-breakable CC (stasis prism / amber / blind) on u
+  // longest remaining damage-breakable CC (stasis prism / amber / blind / terrified) on u
   function breakableT(u) {
     var a = u.auras, i, d, t = 0;
     if (!a) return 0;
@@ -99,7 +99,7 @@
     }
     return best;
   }
-  function dotT(u) {   // longest remaining damage-over-time on u (it would break a prism / amber)
+  function dotT(u) {   // longest remaining damage-over-time on u (DoT ticks do NOT break breakable CC; they do reveal stealth plans)
     var a = u.auras, i, d, t = 0;
     if (!a) return 0;
     for (i = 0; i < a.length; i++) {
@@ -266,6 +266,7 @@
           if (!MELEE_CLS[A[j].cls] && A[j].cls !== 'lightwarden' && !losPad(A[j].x, A[j].y, e.x, e.y, 0)) s += 450;
         }
         if (e.cls === 'lightwarden') s *= 0.82;
+        else if (e.cls === 'blightcaller') s *= 0.9;   // squishy caster whose damage keeps ticking while it lives
         if (hpP(e) < 0.35) s *= 0.7;
         bt = breakableT(e);
         if (bt > 0.8) s = s * 2.2 + 3000;
@@ -644,7 +645,6 @@
     if (!valid(unit, ct) || ccImmune(ct)) return null;
     if (breakableT(ct) > 1.5 || ccT(ct) > 1.7) return null;      // already controlled: don't overlap
     if (dr(ct, 'incap') > (solo ? 0 : 1)) return null;
-    if (dotT(ct) > 1.4) return null;                              // a DoT would shatter it
     d = dist(unit, ct);
     if (d > 590) return null;
     if (solo && (!MELEE_CLS[ct.cls] || (d < 180 && !rooted(ct)))) return null;   // 1v1: only to shake off a melee
@@ -700,16 +700,19 @@
      ===================================================================================== */
   function reach(unit, a) { return a === unit || (dist(unit, a) <= 630 && los(unit, a)); }
   function findPurify(unit, minPrio) {
-    var i, j, a, au, x, d, pr, best = null, bp = minPrio - 0.01;
+    var i, j, a, au, x, d, pr, nd, best = null, bp = minPrio - 0.01;
     PUR_AURA = null;
     for (i = 0; i < nA; i++) {
       a = A[i]; au = a.auras;
       if (!au || !reach(unit, a)) continue;
+      nd = 0;      // magic DoTs (withering curse / cinder brand) on this ally
+      for (j = 0; j < au.length; j++) { d = G.AURAS[au[j].id]; if (d && d.magic && d.dot && d.kind === 'debuff' && au[j].t >= 2) nd++; }
       for (j = 0; j < au.length; j++) {
         x = au[j]; d = G.AURAS[x.id];
         if (!d || !d.magic || d.kind !== 'debuff' || x.t < 1) continue;
         if (d.cc === 'incap' || d.cc === 'fear') pr = 3;
         else if (d.cc === 'root') pr = (MELEE_CLS[a.cls] || a === unit) ? 2 : 1.5;
+        else if (d.dot) pr = x.t < 2 ? 0 : ((nd >= 2 || hpP(a) < 0.5) ? 2 : 1.3);
         else if (d.speed && d.speed < 1) pr = MELEE_CLS[a.cls] ? 1 : 0;
         else pr = 0;
         if (pr > bp) { bp = pr; best = a; PUR_AURA = x; }
@@ -759,7 +762,7 @@
           n++;
           if (e.target === unit || (MELEE_CLS[e.cls] && d < 130)) {
             mine++;
-            if (dr(e, 'incap') <= 1 && dotT(e) <= 0) good++;     // a ticking DoT would end the blind at once
+            if (dr(e, 'incap') <= 1) good++;
           }
         }
         wantBlind = mine >= 1 && (p < 0.85 || mine >= 2);
@@ -822,9 +825,9 @@
       // Amber Trap: in the path of a melee coming for us, or under the enemy healer / off-target
       if (ready(unit, 'amber_trap')) {
         ct = null;
-        if (thr && thrD < 380 && (thr !== K || solo) && dr(thr, 'incap') <= 1 && !ccImmune(thr) && breakableT(thr) <= 0 && dotT(thr) < 1) ct = thr;
+        if (thr && thrD < 380 && (thr !== K || solo) && dr(thr, 'incap') <= 1 && !ccImmune(thr) && breakableT(thr) <= 0) ct = thr;
         else if (!solo && valid(unit, td.cc) && td.cc !== K && dr(td.cc, 'incap') <= 1 && !hardCC(td.cc) && !ccImmune(td.cc) &&
-                 dotT(td.cc) < 1 && (speedOf(td.cc) < 80 || td.cc.cast) && dist(unit, td.cc) < 515) ct = td.cc;
+                 (speedOf(td.cc) < 80 || td.cc.cast) && dist(unit, td.cc) < 515) ct = td.cc;
         if (ct && gate(b, 'cc', ct, 1 - b.mistake, 4)) {
           sp = (hardCC(ct) || rooted(ct)) ? 0 : 0.75;
           px = ct.x + (ct.vx || 0) * sp; py = ct.y + (ct.vy || 0) * sp;
@@ -851,20 +854,107 @@
     }
   }
 
+  /* =====================================================================================
+     BLIGHTCALLER
+     ===================================================================================== */
+  // remaining time of DoT `id` on e, counted as "up" for us.  Auras are unique per id, so a team-mate's
+  // copy also counts as up (re-casting would only overwrite it); only our own feed Unravel (ownDots).
+  function dotUp(e, id) { var a = aura(e, id); return a ? a.t : 0; }
+  function ownDots(unit, e) {
+    var a = e.auras, i, d, n = 0;
+    if (!a) return 0;
+    for (i = 0; i < a.length; i++) { d = G.AURAS[a[i].id]; if (d && d.dot && a[i].src === unit && a[i].t > 0.2) n++; }
+    return n;
+  }
+  function needDot(unit, e, id) {
+    var a = aura(e, id);
+    if (!a) return true;
+    return a.t <= (a.src === unit ? 1.5 : 0.6);
+  }
+  function blightWard(b, unit) {
+    var p = hpP(unit);
+    if (cdOf(unit, 'umbral_ward') > 0 || aura(unit, 'umbral_ward') || !ready(unit, 'umbral_ward')) return false;
+    if (!(focused(b, unit) || (p < 0.7 && (attackers > 0 || b.pressure > unit.maxHp * 0.01)))) return false;
+    if (!gate(b, 'def', 1, 1 - b.mistake, 3)) return false;
+    return cast(b, unit, 'umbral_ward', unit);
+  }
+  // who to fear: a melee sitting on us, else the off-target / enemy healer.  Never something already controlled.
+  function terrifyTarget(b, unit, td, solo) {
+    var K = td.K, ct = null, d;
+    if (thr && thrD < 230 && !ccImmune(thr) && dr(thr, 'incap') <= 1 && breakableT(thr) <= 0 && (thr !== K || solo || hpP(unit) < 0.6)) ct = thr;
+    else if (!solo && valid(unit, td.cc) && td.cc !== K) ct = td.cc;
+    else if (solo && valid(unit, K) && !MELEE_CLS[K.cls] && ownDots(unit, K) >= 2 && dotUp(K, 'cinder_brand') > 3.5) ct = K;   // let the rot tick for free
+    if (!ct || ccImmune(ct) || hardCC(ct) || breakableT(ct) > 0.3) return null;
+    if (dr(ct, 'incap') > 1) return null;
+    d = dist(unit, ct);
+    if (d > 590 || !los(unit, ct)) return null;
+    return ct;
+  }
+  function thinkBlight(b, unit, td, hes) {
+    var K = td.K, solo = td.nE <= 1, p = hpP(unit), d, ct, safe, hideW, ref, tgt, free, i, e, sp = null, spD = 1e9, n, inR;
+    b.win = 1.45;                         // a Lifeleech begun now lands after the fear / prism has run out
+    tgt = attackTarget(unit, td, b.win);
+    unit.target = tgt;
+    blightWard(b, unit);
+
+    hideW = p < 0.35 ? (alliedHealer(unit) ? 300 : 150) : 0;
+    ref = valid(unit, K) ? K : null;
+    if (!ref) { rally(b, unit); return; }
+    pickSpot(b, unit, ref, tgt ? 430 : 500, 600, 260, hideW, false);
+    safe = safeToCast(b, unit, 1.5) && !(hideW > 0 && b.urgent);
+
+    if (unit.gcd > 0 || hes) return;
+    d = dist(unit, ref);
+    inR = d <= 640 && los(unit, ref);
+    free = breakableT(ref) <= 0;          // direct damage allowed (it would break a fear / prism / trap / blind)
+    n = ownDots(unit, ref);
+
+    // finisher
+    if (inR && free && hpP(ref) < 0.14 && cast(b, unit, 'unravel', ref)) return;
+    // Terrify: peel the melee on us (cast it even under pressure: it is our only escape), else the off-target
+    if (ready(unit, 'terrify')) {
+      ct = terrifyTarget(b, unit, td, solo);
+      if (ct && (ct === thr || safe) && gate(b, 'cc', ct, 1 - b.mistake, 5) && cast(b, unit, 'terrify', ct)) return;
+    }
+    if (inR) {
+      // Withering Curse has no direct hit: it is safe to (re)apply on a feared / encased target
+      if (needDot(unit, ref, 'withering_curse') && cast(b, unit, 'withering_curse', ref)) return;
+      if (free) {
+        if (needDot(unit, ref, 'cinder_brand') && cast(b, unit, 'cinder_brand', ref)) return;
+        if (p < 0.4 && safe && cast(b, unit, 'lifeleech', ref)) return;
+        if (n >= 2 && cast(b, unit, 'unravel', ref)) return;
+      }
+    }
+    // spread the curse to whoever else is in reach (curses never break crowd control)
+    if (unit.res >= 22) {
+      for (i = 0; i < nE; i++) {
+        e = E[i];
+        if (e === ref || !needDot(unit, e, 'withering_curse')) continue;
+        d = dist(unit, e);
+        if (d < spD && d <= 640 && los(unit, e)) { spD = d; sp = e; }
+      }
+      if (sp && (p >= 0.5 || !safe || !inR || !tgt) && cast(b, unit, 'withering_curse', sp)) return;
+    }
+    // filler / self-heal: only when we may plant our feet, never into a breakable CC that outlasts the cast
+    if (inR && tgt && safe && cast(b, unit, 'lifeleech', tgt)) return;
+    if (sp) cast(b, unit, 'withering_curse', sp);
+  }
+
   /* ---------- while a cast is in progress: should we drop it? ---------- */
   function thinkCasting(b, unit, td) {
     var c = unit.cast, t = c.target, rem = c.dur - c.t, stop = false, cb = G.Combat;
     if (c.ab === 'mending_light') {
       if (!t || !t.alive || hpP(t) > 0.965) stop = true;
-    } else if (c.ab === 'ember_lance' || c.ab === 'piercing_shot') {
+    } else if (c.ab === 'ember_lance' || c.ab === 'piercing_shot' || c.ab === 'lifeleech') {
       if (!t || !t.alive || !vis(unit, t)) stop = true;
       else if (breakableT(t) > rem + 0.35) stop = true;          // someone encased it mid-cast
-    } else if (c.ab === 'stasis_prism') {
+    } else if (c.ab === 'stasis_prism' || c.ab === 'terrify') {
       if (!t || !t.alive || !vis(unit, t)) stop = true;
       else if (ccT(t) > rem + 1.2 || dr(t, 'incap') >= 3 || ccImmune(t)) stop = true;
     }
     if (stop && cb && cb.stopCast) { cb.stopCast(unit); return; }
     if (unit.cls === 'arcanist') tryInterrupt(b, unit, 'spell_rift', 640);
+    else if (unit.cls === 'blightcaller') blightWard(b, unit);
   }
 
   /* =====================================================================================
@@ -912,6 +1002,7 @@
       case 'shade': thinkShade(b, unit, td, hes); break;
       case 'lightwarden': thinkWarden(b, unit, td, hes); break;
       case 'ranger': thinkRanger(b, unit, td, hes); break;
+      case 'blightcaller': thinkBlight(b, unit, td, hes); break;
       default: thinkVanguard(b, unit, td, hes);
     }
     if (b.sloppy) b.win = 99;

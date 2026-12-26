@@ -33,11 +33,13 @@
     FROST = rgb(0.5, 0.83, 1), ICEW = rgb(0.8, 0.94, 1), ARCANE = rgb(0.72, 0.42, 1), HOLY = rgb(1, 0.86, 0.42),
     SHADOW = rgb(0.5, 0.36, 1), NATURE = rgb(0.45, 0.9, 0.36), VENOM = rgb(0.5, 1, 0.2), YELLOW = rgb(1, 0.9, 0.25),
     AMBER = rgb(1, 0.66, 0.12), TAN = rgb(0.85, 0.78, 0.64), GOLD = rgb(1, 0.8, 0.3), DARK = rgb(0.02, 0.015, 0.01),
-    DUSTC = rgb(0.5, 0.41, 0.3), SOUL = rgb(0.75, 0.9, 1), LILAC = rgb(0.8, 0.6, 1), LIME = rgb(0.6, 1, 0.45);
+    DUSTC = rgb(0.5, 0.41, 0.3), SOUL = rgb(0.75, 0.9, 1), LILAC = rgb(0.8, 0.6, 1), LIME = rgb(0.6, 1, 0.45),
+    VIOLET = rgb(0.553, 0.42, 1), FEL = rgb(0.608, 0.886, 0.29), UMBRA = rgb(0.07, 0.03, 0.16), FELHOT = rgb(0.85, 1, 0.6);
+  var SCHOOL_FALLBACK = { fel: '#9be24a', shadow: '#8d6bff' };
   function teamCol(team) { return col((G.TEAM_COLORS && G.TEAM_COLORS[team]) || (team ? '#ff5a4a' : '#4aa3ff')); }
   function abCol(ab) {
     var a = G.ABILITIES && G.ABILITIES[ab];
-    if (a) return col(a.color || (G.SCHOOLS && G.SCHOOLS[a.school]) || '#ffffff');
+    if (a) return col(a.color || (G.SCHOOLS && G.SCHOOLS[a.school]) || SCHOOL_FALLBACK[a.school] || '#ffffff');
     return TAN;
   }
   function abSchool(ab) { var a = G.ABILITIES && G.ABILITIES[ab]; return (a && a.school) || 'physical'; }
@@ -467,6 +469,10 @@
     fireworkTw: PP({ spr: 1, sp0: 60, sp1: 520, l0: 0.9, l1: 1.7, z0: 26, z1: 48, zf: 0.4, g: 60, dr: 1.9, fade: 1, rv: 3, wh: 0.5 }),
     confetti: PP({ add: 0, spr: 15, sp0: 30, sp1: 200, rad: 30, l0: 2.2, l1: 3.6, z0: 9, z1: 15, zf: 1, g: 70, dr: 1.6, fade: 3, rv: 9, a: 1 }),
     soul: PP({ dir: 5, sp0: 60, sp1: 130, rad: 12, l0: 0.9, l1: 1.6, z0: 8, z1: 16, zf: 0.2, fade: 1, sw: 4, wh: 0.5 }),
+    shadowTrail: PP({ add: 0, spr: 2, sp0: 2, sp1: 20, rad: 4, l0: 0.4, l1: 0.8, z0: 20, z1: 30, zf: 2.2, g: -14, a: 0.6, fade: 3, rv: 0.9, c0: [0.16, 0.09, 0.34], c1: [0.04, 0.02, 0.09] }),
+    curseSmoke: PP({ add: 0, spr: 2, dir: 5, sp0: 6, sp1: 18, rad: 24, rin: 0.7, l0: 0.9, l1: 1.5, z0: 16, z1: 26, zf: 1.7, a: 0.55, fade: 3, rv: 0.8, sw: 1.6, c0: [0.2, 0.11, 0.42], c1: [0.05, 0.02, 0.12] }),
+    felFlame: PP({ spr: 10, dir: 5, sp0: 34, sp1: 86, rad: 19, rin: 0.7, l0: 0.4, l1: 0.75, z0: 13, z1: 22, zf: 0.3, fade: 2, rot: 0, c0: [0.8, 1, 0.45], c1: [0.1, 0.55, 0.05] }),
+    felEmber: PP({ dir: 1, sp0: 40, sp1: 200, rad: 8, l0: 0.5, l1: 1.2, z0: 3, z1: 6.5, zf: 0.3, g: 90, dr: 1.1, c0: [0.85, 1, 0.5], c1: [0.15, 0.6, 0.05], fade: 2 }),
     hasteDot: PP({ dir: 5, sp0: 0, sp1: 4, rad: 20, rin: 0.8, l0: 0.3, l1: 0.5, z0: 12, z1: 17, zf: 0.2, fade: 0, wh: 0.2 }),
     splinter: PP({ add: 0, spr: 3, dir: 3, sp0: 80, sp1: 240, rad: 3, l0: 0.3, l1: 0.6, z0: 3, z1: 6, zf: 0.8, g: 560, dr: 1, fade: 2, rv: 14, c0: [0.62, 0.5, 0.33], c1: [0.4, 0.3, 0.2], spread: 0.9 })
   };
@@ -950,6 +956,8 @@
     var x = e.x, y = e.y, z = e.z, r, a;
     if (e.u) { x += e.u.x; z += e.u.y; y += (e.u.z || 0); }
     if (e.f === 1) { r = e.a + (e.b2 - e.a) * outBack(min(1, k * 1.6)); a = min(1, k * 5) * (1 - smooth(0.55, 1, k)); }
+    else if (e.f === 2) { r = e.a + (e.b2 - e.a) * outCubic(min(1, k * 1.5)); a = min(1, k * 3) * (1 - smooth(0.7, 1, k)); }
+    else if (e.f === 3) { r = e.a + (e.b2 - e.a) * k * k; a = min(1, k * 4); }
     else { r = e.a + (e.b2 - e.a) * outCubic(k); a = (1 - k) * (1 - k); }
     B.sphere.add(x, y, z, 0, e.seed + e.t, 0, r, r, r, e.r, e.g, e.b, a * e.al, e.d, e.c, e.e, e.seed);
   }
@@ -1044,6 +1052,53 @@
     if (e.a) B.blob.add(x, y + 46, z, 0, e.seed + k * 2, 0, 34 + g * 40, 56 + g * 50, 34 + g * 40, e.r, e.g, e.b, (1 - k) * 0.9, 1.2, e.seed, 0, 1);
     else B.crystal.add(x, y - 10 - g * 20, z, 0, e.seed + k * 3, 0, 36 + g * 46, 130 + g * 90, 36 + g * 46, e.r, e.g, e.b, (1 - k) * 0.9, 1.4, e.seed, 0, 1);
   }
+
+  // spectral dread face (camera-facing, built from atlas sprites): s = size, al = alpha, jit = jitter amount
+  function dreadFace(x, y, z, s, al, t, jit, vio) {
+    var vx = x - camera.position.x, vz = z - camera.position.z, l = sqrt(vx * vx + vz * vz) || 1, rx = -vz / l, rz = vx / l;
+    if (jit) { var q = Math.floor(t * 17); x += (hash(q) - 0.5) * jit; y += (hash(q + 5.3) - 0.5) * jit; z += (hash(q + 9.1) - 0.5) * jit; }
+    var fx_ = -vx / l * s * 0.06, fz_ = -vz / l * s * 0.06, e = s * 0.2, gp = 0.75 + 0.25 * sin(t * 29);
+    if (s > 30) {
+      PN.spr(x, y + s * 0.08, z, s * 1.3, 0.1, 0.05, 0.24, 0.95 * al, t * 0.6, SPR.smoke);
+      PN.spr(x, y - s * 0.3, z, s * 0.95, 0.07, 0.03, 0.17, 0.95 * al, -t * 0.5, SPR.smoke);
+      PA.spr(x, y, z, s * 1.7, 0.4, 0.26, 0.9, 0.3 * al, 0, SPR.glow);
+    } else PN.spr(x, y, z, s * 1.5, 0.08, 0.04, 0.2, 0.9 * al, 0, SPR.glow);
+    x += fx_; z += fz_;
+    var er = vio ? 0.75 : 0.6, eg = vio ? 0.55 : 1, eb = vio ? 1 : 0.3, ey = y + s * 0.14;
+    PA.spr(x - rx * e, ey, z - rz * e, s * 0.36, er, eg, eb, al * gp, EYE_ROT, SPR.flame);
+    PA.spr(x + rx * e, ey, z + rz * e, s * 0.36, er, eg, eb, al * gp, -EYE_ROT, SPR.flame);
+    PA.spr(x - rx * e, ey, z - rz * e, s * 0.34, er, eg, eb, al * 0.6, 0, SPR.glow);
+    PA.spr(x + rx * e, ey, z + rz * e, s * 0.34, er, eg, eb, al * 0.6, 0, SPR.glow);
+    PA.spr(x - rx * e, ey, z - rz * e, s * 0.13, 1, 1, 0.9, al, 0, SPR.glow);
+    PA.spr(x + rx * e, ey, z + rz * e, s * 0.13, 1, 1, 0.9, al, 0, SPR.glow);
+    if (s > 30) PN.spr(x, y - s * 0.3, z, s * 0.3, 0.01, 0, 0.03, al, 0, SPR.glow);
+    PA.spr(x, y - s * 0.3, z, s * (0.4 + (s > 30 ? 0.06 * sin(t * 23) : 0.12)), 0.62, 0.45, 1, al, 0, SPR.link);
+  }
+  var EYE_ROT = 2.0;
+  // terrify: looming face over a unit. a=size
+  function F_FACE(e, k) {
+    var u = e.u, x = e.x, y = e.y, z = e.z; if (u) { x = u.x; z = u.y; y = (u.z || 0) + e.y; }
+    var g = outBack(min(1, k * 3.2)), al = min(1, k * 9) * (1 - smooth(0.55, 1, k));
+    dreadFace(x, y + 14 * k, z, e.a * (0.55 + 0.45 * g) * (1 + 0.25 * k), al, e.t + e.seed, 5);
+  }
+  // lifeleech: a wisp streaming from (x,y,z) to unit u's chest, with a ribbon tail. a=arc height
+  function F_LEECH(e, k) {
+    var u = e.u; if (!u) return;
+    var tx = u.x, ty = (u.z || 0) + 50, tz = u.y, j, kk, s, b, hx = 0, hy = 0, hz = 0, al = min(1, k * 8) * e.al;
+    rbBegin(0);
+    for (j = 0; j < 7; j++) {
+      kk = k * 1.25 - j * 0.045; kk = kk < 0 ? 0 : kk > 1 ? 1 : kk; s = kk * kk * (3 - 2 * kk); b = 4 * s * (1 - s);
+      var px = e.x + (tx - e.x) * s + e.bx * b, py = e.y + (ty - e.y) * s + e.a * b + sin(e.seed + s * 9) * 5 * b, pz = e.z + (tz - e.z) * s + e.bz * b, m = j / 6;
+      if (j === 0) { hx = px; hy = py; hz = pz; }
+      rbPt(px, py, pz, 11 * (1 - m * 0.7), 0.61 + (0.5 - 0.61) * m, 0.89 + (0.3 - 0.89) * m, 0.29 + (1 - 0.29) * m, al * (1 - m) * 0.9);
+    }
+    rbEnd();
+    if (k < 0.8) { PA.spr(hx, hy, hz, 22, 0.61, 0.89, 0.29, al, 0, SPR.glow); PA.spr(hx, hy, hz, 9, 1, 1, 0.9, al, 0, SPR.glow); }
+    else if (!e.started) { e.started = true; spawn(P.twinkle, 2, tx, ty, tz, FEL, 0.9); glow(tx, ty, tz, 26, 80, FEL, 0.55, 0.25); }
+  }
+  // delayed shake + light: a=shake, b2=light intensity
+  function F_KICK(e) { if (!e.started) { e.started = true; if (e.a) addShake(e.a, e.x, e.z); if (e.b2) flash(e.x, e.y, e.z, e, e.b2, 0.3); } }
+  function kick(x, y, z, c, sh, li, delay) { var e = fx(F_KICK, 0.05, delay); e.x = x; e.y = y; e.z = z; setC(e, c); e.a = sh; e.b2 = li; return e; }
 
   function gnd(low, cell, x, z, rad, rot, r, g, b, a, add) {
     if (a <= 0.003) return;
@@ -1257,6 +1312,70 @@
       ring(x, z, DEC.soft, 12, 110, TAN, 0.8, 0.4);
       flash(x, y, z, rgb(1, 0.9, 0.75), 1.6, 0.25); addShake(0.34, x, z);
     },
+    /* ----- Blightcaller ----- */
+    withering_curse: function (d, x, y, z, a) {
+      var i, e, t = d.target, bx = t ? ux(t) : x, bz = t ? uz(t) : z;
+      ring(bx, bz, DEC.arcane, 84, 40, VIOLET, 1.1, 0.7, 0, 1, -3, 1); ring(bx, bz, DEC.disc, 30, 62, UMBRA, 0.7, 1.2, 0, 0, 0, 2, true);
+      var fx_ = x - cos(a) * 9, fz_ = z - sin(a) * 9;
+      glow(fx_, y + 6, fz_, 170, 70, rgb(0.7, 0.55, 1), 1.5, 0.6, 0, SPR.rune); glow(fx_, y + 6, fz_, 150, 90, VIOLET, 0.8, 0.6, 0, SPR.ring); glow(fx_, y + 6, fz_, 60, 170, rgb(0.8, 0.7, 1), 0.9, 0.2, 0, 1);
+      for (i = 0; i < 6; i++) {                           // dark tendrils sinking into the body from above/around
+        var an = a + PI + (i - 2.5) * 0.75 + (rnd() - 0.5) * 0.3, r = 46 + rnd() * 22, h = y + 30 + rnd() * 60;
+        e = streak(bx + cos(an) * r, h, bz + sin(an) * r, x, y - 6 + rnd() * 16, z, 11, UMBRA, 1, 0.75, i * 0.03, 6, 1, 10); e.h = 1; e.e = 8; e.f = 9;
+        e = streak(bx + cos(an) * r, h, bz + sin(an) * r, x, y - 6 + rnd() * 16, z, 2.5, VIOLET, 0.45, 0.5, i * 0.03, 6, 0, 10); e.h = 1; e.e = 8; e.f = 9;
+      }
+      spawn(P.smokeIn, 16, x, y, z, WHITE, 0.8); spawn(P.inward, 14, x, y, z, VIOLET, 1.1); spawn(P.rune, 4, x, y + 20, z, VIOLET, 0.5);
+      flash(x, y, z, VIOLET, 1.3, 0.3);
+    },
+    cinder_brand: function (d, x, y, z, a) {
+      var t = d.target, bx = t ? ux(t) : x, bz = t ? uz(t) : z, dl = 0.1, e;
+      var mx = x - cos(a) * 9, mz = z - sin(a) * 9;
+      glow(mx, y + 4, mz, 260, 70, FEL, 1.5, 0.2, 0, SPR.rune);                                  // the brand slams in …
+      e = glow(mx, y + 4, mz, 74, 60, FELHOT, 1.8, 0.8, dl, SPR.rune);                            // … and sears
+      glow(mx, y + 4, mz, 96, 80, FEL, 1, 0.8, dl, SPR.ring);
+      glow(x, y, z, 50, 190, FELHOT, 0.8, 0.2, dl, 1); sphere(x, y, z, 10, 52, FEL, 0.6, 0.2, dl);
+      burst(P.sparkCone, 22, x, y, z, FEL, 1.2, dl, -cos(a), 0.5, -sin(a)); burst(P.sparkUp, 18, x, y - 10, z, FELHOT, 0.9, dl); burst(P.felEmber, 20, x, y, z, FEL, 1, dl);
+      burst(P.felFlame, 14, bx, y - 34, bz, FEL, 1.2, dl); burst(P.smoke, 5, x, y + 16, z, WHITE, 0.7, dl + 0.1);
+      ring(bx, bz, DEC.soft, 12, 96, FEL, 0.9, 0.4, dl); ring(bx, bz, DEC.scorch, 40, 46, rgb(0.5, 0.9, 0.1), 0.8, 1.2, dl, 1, 0, 0, true);
+      kick(x, y + 10, z, FEL, 0.14, 2.2, dl);
+    },
+    lifeleech: function (d, x, y, z, a) {
+      var s = d.src, i, e;
+      sphere(x, y, z, 16, 88, VIOLET, 0.9, 0.28); sphere(x, y, z, 8, 50, UMBRA, 0.9, 0.3).e = 1;
+      spawn(P.shadowPuff, 10, x, y, z, WHITE, 0.8); spawn(P.sparkCone, 16, x, y, z, VIOLET, 1.1, -cos(a), 0.4, -sin(a)); spawn(P.spark, 10, x, y, z, LILAC, 0.9); spawn(P.felEmber, 8, x, y, z, FEL, 0.7);
+      glow(x, y, z, 70, 250, VIOLET, 1, 0.26, 0, 1); glow(x, y, z, 40, 120, FEL, 0.7, 0.2);
+      ring(x, z, DEC.soft, 14, 120, VIOLET, 0.9, 0.45); ring(x, z, DEC.disc, 30, 60, UMBRA, 0.6, 1.4, 0, 0, 0, 2, true);
+      flash(x, y + 10, z, VIOLET, 2.4, 0.35); addShake(0.22, x, z);
+      if (s && s !== d.target && s.x !== undefined) {     // the leech: wisps stream back to the caster
+        var px = -sin(a), pz = cos(a);
+        for (i = 0; i < 7; i++) {
+          e = fx(F_LEECH, 0.5 + rnd() * 0.2, 0.06 + i * 0.05); e.u = s; e.x = x + (rnd() - 0.5) * 24; e.y = y + (rnd() - 0.5) * 44; e.z = z + (rnd() - 0.5) * 24;
+          var bw = (i % 2 ? 1 : -1) * (14 + rnd() * 34); setBow(e, px * bw, pz * bw); e.a = 6 + rnd() * 34; e.al = 1;
+        }
+        e = glow(0, 50, 0, 40, 130, FEL, 0.6, 0.5, 0.5, 0, s); ring(ux(s), uz(s), DEC.soft, 60, 20, FEL, 0.6, 0.45, 0.45);
+      }
+    },
+    unravel: function (d, x, y, z, a) {
+      var i, e, dl = 0.15, t = d.target, bx = t ? ux(t) : x, bz = t ? uz(t) : z;
+      spawn(P.inwardBig, 34, x, y, z, VIOLET, 1); spawn(P.inward, 18, x, y, z, FEL, 1.2); spawn(P.smokeIn, 10, x, y, z, WHITE, 0.8);
+      e = sphere(x, y, z, 92, 8, VIOLET, 0.9, 0.15, 0, 0); e.d = 2; e.f = 3; e = sphere(x, y, z, 74, 6, UMBRA, 0.9, 0.15, 0, 0); e.d = 0.8; e.e = 0.9; e.f = 3; ring(bx, bz, DEC.arcane, 90, 24, VIOLET, 1, 0.2, 0, 1, 6, 1);
+      for (i = 0; i < 12; i++) {                          // threads tearing outward
+        var an = i * TAU / 12 + rnd() * 0.5, el = (rnd() - 0.35) * 1.3, L = 62 + rnd() * 62, ce = cos(el), c = i % 3 === 0 ? FEL : (i % 3 === 1 ? VIOLET : LILAC);
+        e = streak(x, y, z, x + cos(an) * ce * L, max(4, y + sin(el) * L), z + sin(an) * ce * L, i % 3 === 0 ? 4 : 6, c, 1.3, 0.34 + rnd() * 0.2, dl + rnd() * 0.04, 7, 0, 9); e.h = 1; e.e = (rnd() - 0.5) * 10;
+      }
+      sphere(x, y, z, 8, 58, VIOLET, 0.5, 0.22, dl); sphere(x, y, z, 6, 40, FEL, 0.5, 0.2, dl + 0.03);
+      e = slash(x, y, z, a, 0, 8, 1, VIOLET, 1, 0.3, dl, 2); e.f = 74; e.h = PI / 2;
+      glow(x, y, z, 60, 200, rgb(0.7, 0.55, 1), 0.55, 0.2, dl, 1); glow(x, y, z, 50, 150, FEL, 0.6, 0.3, dl);
+      burst(P.sparkRing, 22, x, y, z, VIOLET, 1.1, dl); burst(P.spark, 16, x, y, z, FEL, 1, dl); burst(P.shardOut, 10, x, y, z, LILAC, 0.8, dl); burst(P.shadowPuff, 6, x, y, z, WHITE, 0.8, dl + 0.05);
+      ring(bx, bz, DEC.soft, 14, 130, VIOLET, 1, 0.45, dl); ring(bx, bz, DEC.crack, 40, 58, rgb(0.5, 0.3, 0.9), 0.7, 1.4, dl, 1, 0, 1, true);
+      kick(x, y, z, VIOLET, 0.3, 2.6, dl);
+    },
+    terrify: function (d, x, y, z, a) {
+      var t = d.target, bx = t ? ux(t) : x, bz = t ? uz(t) : z;
+      spawn(P.smokeIn, 22, bx, y + 20, bz, WHITE, 1.1); spawn(P.inwardBig, 16, bx, y + 30, bz, VIOLET, 0.9);
+      glow(bx, y + 40, bz, 90, 260, VIOLET, 0.8, 0.3); ring(bx, bz, DEC.soft, 120, 16, VIOLET, 0.9, 0.4); ring(bx, bz, DEC.disc, 40, 76, UMBRA, 0.8, 1.2, 0, 0, 0, 2, true);
+      flash(bx, y + 40, bz, VIOLET, 1.6, 0.35); addShake(0.14, bx, bz);
+    },
+    umbral_ward: function () { /* auraOn(umbral_ward) */ },
     quick_volley: function (d, x, y, z, a) {
       for (var i = 0; i < 3; i++) {
         var oy = (i - 1) * 13, del = i * 0.07;
@@ -1409,6 +1528,20 @@
       for (var i = 0; i < 3; i++) { e = slash(x, 20 + i * 26, z, i * 2.1, 0.12 * (i - 1), 40 - i * 4, 1, rgb(0.6, 1, 0.45), 1, 0.6, i * 0.07, 1); e.u = u; e.x = 0; e.z = 0; e.y = 20 + i * 26; }
       glow(x, y + 50, z, 60, 200, NATURE, 0.8, 0.35, 0, 1); flash(x, y + 50, z, NATURE, 1.8, 0.4);
     },
+    withering_curse: function (u, x, y, z) { spawn(P.curseSmoke, 6, x, y + 10, z, WHITE, 1); },
+    cinder_brand: function (u, x, y, z) { spawn(P.felFlame, 8, x, y + 8, z, FEL, 1.1); },
+    terrified: function (u, x, y, z) {
+      var e = fx(F_FACE, 0.8); e.u = u; e.x = x; e.z = z; e.y = 112; e.a = 72;
+      spawn(P.shadowPuff, 8, x, y + 60, z, WHITE, 0.8); ring(x, z, DEC.thin, 20, 90, VIOLET, 0.8, 0.4);
+    },
+    umbral_ward: function (u, x, y, z) {
+      var e = sphere(x, 46, z, 104, 54, UMBRA, 0.9, 0.5, 0, 0, u, 0); e.d = 0.7; e.e = 0.9; e.f = 2;
+      e = sphere(x, 46, z, 100, 56, VIOLET, 0.8, 0.45, 0, 0, u, 0); e.d = 2.6; e.f = 2;
+      spawn(P.smokeIn, 26, x, y + 46, z, WHITE, 1.1); spawn(P.inwardBig, 22, x, y + 46, z, VIOLET, 0.9); spawn(P.inward, 12, x, y + 46, z, FEL, 1.2);
+      burst(P.sparkRing, 16, x, y + 46, z, FEL, 0.7, 0.3); glow(x, y + 48, z, 60, 190, VIOLET, 0.7, 0.35, 0.28);
+      ring(x, z, DEC.soft, 120, 30, VIOLET, 0.9, 0.4); ring(x, z, DEC.arcane, 70, 44, VIOLET, 0.8, 0.7, 0, 1, 2, 2);
+      flash(x, y + 50, z, VIOLET, 1.4, 0.4);
+    },
     unbound: function (u, x, y, z) {
       spawn(P.link, 22, x, y + 44, z, GOLD, 1); spawn(P.shardOut, 16, x, y + 44, z, GOLD, 1); spawn(P.sparkRing, 26, x, y + 44, z, rgb(1, 0.92, 0.6), 1.2);
       sphere(x, 46, z, 20, 96, rgb(1, 0.88, 0.5), 0.35, 0.3, 0, 2, u); sphere(x, 46, z, 30, 76, GOLD, 0.7, 0.5, 0, 0, u);
@@ -1437,6 +1570,12 @@
       sphere(x, 46, z, 48, 74, ARCANE, broke ? 0.9 : 0.5, 0.3, 0, 1, u);
     },
     stealth: function (u, x, y, z) { spawn(P.shadowPuff, 8, x, y + 40, z, WHITE, 0.8); ring(x, z, DEC.thin, 14, 70, SHADOW, 0.6, 0.3); },
+    umbral: function (u, x, y, z, broke) {
+      if (broke) { spawn(P.shardOut, 18, x, y + 46, z, VIOLET, 1.2); spawn(P.spark, 10, x, y + 46, z, FEL, 0.9); }
+      spawn(P.shadowPuff, broke ? 10 : 5, x, y + 46, z, WHITE, 0.9); sphere(x, 46, z, 50, 78, VIOLET, broke ? 0.9 : 0.5, 0.3, 0, 0, u);
+    },
+    terror: function (u, x, y, z) { spawn(P.shadowPuff, 5, x, y + 70, z, WHITE, 0.6); },
+    curse: function (u, x, y, z) { spawn(P.curseSmoke, 5, x, y + 20, z, WHITE, 1); },
     iron: function (u, x, y, z) { spawn(P.spark, 10, x, y + 46, z, STEEL, 0.7); },
     stun: function (u, x, y, z) { spawn(P.star, 4, x, y + 100, z, YELLOW, 0.8); }
   };
@@ -1465,6 +1604,9 @@
         ring(ux(u), uz(u), DEC.frost, 20, 50, FROST, 0.6, 0.6, 0, 1, 0, 0, true);
       } else if (k === 'holybolt') {
         spawn(P.sparkCone, 12, x, y, z, HOLY, 0.9, fx_, 0.2, fz); spawn(P.twinkle, 5, x, y, z, HOLY, 1); glow(x, y, z, 50, 170, HOLY, 1, 0.2, 0, 1); flash(x, y, z, HOLY, 1.2, 0.2);
+      } else if (k === 'shadowbolt') {
+        spawn(P.shadowPuff, 5, x, y, z, WHITE, 0.5); spawn(P.sparkCone, 12, x, y, z, VIOLET, 0.9, fx_, 0.1, fz); spawn(P.felEmber, 5, x, y, z, FEL, 0.5);
+        glow(x, y, z, 50, 170, VIOLET, 1, 0.22, 0, 1); ring(ux(u), uz(u), DEC.soft, 16, 80, VIOLET, 0.7, 0.35); flash(x, y, z, VIOLET, 1.4, 0.25);
       } else if (k === 'arrow' || k === 'heavyarrow' || k === 'volley') {
         var big = k === 'heavyarrow';
         spawn(P.sparkCone, big ? 10 : 4, x, y, z, TAN, big ? 0.9 : 0.6, fx_, 0.1, fz); glow(x, y, z, 14, big ? 90 : 50, rgb(1, 0.95, 0.85), 0.8, 0.14, 0, 1);
@@ -1591,7 +1733,7 @@
   };
 
   /* ------------------------------------------------------------------ per-unit state + aura visuals */
-  var VIS = ['bleed', 'stun', 'slow', 'iron', 'silence', 'chill', 'iceroot', 'prism', 'arcaneward', 'poison', 'stealth', 'haste', 'phantom', 'bloom', 'aegis', 'sear', 'blind', 'amber', 'wild', 'unbound'];
+  var VIS = ['bleed', 'stun', 'slow', 'iron', 'silence', 'chill', 'iceroot', 'prism', 'arcaneward', 'poison', 'stealth', 'haste', 'phantom', 'bloom', 'aegis', 'sear', 'blind', 'amber', 'wild', 'unbound', 'curse', 'brand', 'terror', 'umbral'];
   var VIS_IDX = {}; VIS.forEach(function (k, i) { VIS_IDX[k] = i; });
   var NV = VIS.length, flags = new Uint8Array(NV);
   var ustates = (typeof WeakMap !== 'undefined') ? new WeakMap() : null;
@@ -1746,6 +1888,60 @@
       gnd(0, DEC.holy, x, z, 44 + 6 * p, t * 2, 1, 0.82, 0.35, 0.8 * lv, 1);
       if (rate(st, i, 26, dt)) spawn(P.mote, 1, x, y + 10, z, GOLD, 1);
       PA.spr(x, y + 50, z, 110, 1, 0.8, 0.3, 0.3 * lv, 0, SPR.glow);
+    },
+    /* curse */ function (u, st, lv, dt, t, x, y, z, i) {
+      var k, a, r, hh;
+      for (k = 0; k < 3; k++) {                           // slow dark smoke wisps winding round the body
+        a = t * 0.9 + k * TAU / 3 + st.seed; r = 23 + 3 * sin(t * 1.3 + k * 2); hh = y + 18 + k * 24 + sin(t * 1.1 + k * 1.9) * 7;
+        PN.spr(x + cos(a) * r, hh, z + sin(a) * r, 34 * lv, 0.17, 0.09, 0.38, 0.9 * lv, a, SPR.smoke);
+        PN.spr(x + cos(a - 0.45) * r, hh - 3, z + sin(a - 0.45) * r, 24 * lv, 0.1, 0.05, 0.24, 0.8 * lv, -a, SPR.smoke);
+        PA.spr(x + cos(a) * r, hh, z + sin(a) * r, 22, 0.5, 0.34, 1, 0.3 * lv, 0, SPR.glow);
+      }
+      for (k = 0; k < 2; k++) {                           // rune motes, counter-orbiting
+        a = -t * 1.5 + k * PI + st.seed; hh = y + 34 + k * 30 + sin(t * 1.7 + k) * 5;
+        PA.spr(x + cos(a) * 29, hh, z + sin(a) * 29, 15 * lv, 0.66, 0.5, 1, 0.95 * lv, sin(t + k) * 0.3, k ? SPR.rune : SPR.rune2);
+      }
+      a = -t * 1.5 + PI / 2 + st.seed;                    // … and one tiny skull
+      dreadFace(x + cos(a) * 30, y + 58 + sin(t * 1.9) * 4, z + sin(a) * 30, 17 * lv, lv, t, 0, 1);
+      if (rate(st, i, 5, dt)) spawn(P.curseSmoke, 1, x, y + 6 + rnd() * 30, z, WHITE, 1);
+      gnd(1, DEC.disc, x, z, 40, 0, 0.05, 0.02, 0.12, 0.45 * lv, 0);
+      gnd(0, DEC.thin, x, z, 30 + 1.5 * sin(t * 2.2), 0, 0.553, 0.42, 1, 0.55 * lv, 1);
+    },
+    /* brand */ function (u, st, lv, dt, t, x, y, z, i) {
+      var n = rate(st, i, 26, dt), k, a, fl;
+      if (n) { spawn(P.felFlame, n, x, y + 4 + rnd() * 46, z, FEL, 1); if (rnd() < 0.35) spawn(P.felEmber, 1, x, y + 30, z, FEL, 0.4); }
+      for (k = 0; k < 4; k++) {                           // tongues of green fire licking up from the feet
+        a = st.seed + k * TAU / 4 + sin(t * 0.9 + k) * 0.35; fl = 0.7 + 0.3 * sin(t * 19 + k * 2.3);
+        PA.spr(x + cos(a) * 20, y + 15 + k * 13 + fl * 5, z + sin(a) * 20, 30 * fl * lv, 0.45, 1, 0.16, 0.95, sin(t * 7 + k) * 0.12, SPR.flame);
+        PA.spr(x + cos(a) * 20, y + 11 + k * 13, z + sin(a) * 20, 13 * lv, 0.9, 1, 0.65, 0.9, 0, SPR.glow);
+      }
+      PA.spr(x, y + 34, z, 84, 0.4, 1, 0.12, 0.24 * lv, 0, SPR.glow);
+      gnd(1, DEC.scorch, x, z, 34, st.seed, 0.45, 0.9, 0.1, 0.5 * lv * (0.8 + 0.2 * sin(t * 9)), 1);
+      gnd(0, DEC.thin, x, z, 30, 0, 0.608, 0.886, 0.29, 0.5 * lv, 1);
+    },
+    /* terror */ function (u, st, lv, dt, t, x, y, z, i) {
+      var q = Math.floor(t * 13), k, a, r;
+      for (k = 0; k < 4; k++) {                           // jittery dark wisps snapping around the body
+        a = hash(q + k * 7.7 + st.seed) * TAU; r = 20 + hash(q * 1.3 + k) * 12;
+        PN.spr(x + cos(a) * r, y + 14 + hash(q + k * 3.1) * 64, z + sin(a) * r, (16 + 12 * hash(q + k)) * lv, 0.09, 0.04, 0.2, 0.9 * lv, a, SPR.smoke);
+        if (k < 2) PA.spr(x + cos(a) * r, y + 14 + hash(q + k * 3.1) * 64, z + sin(a) * r, 22, 0.5, 0.3, 1, 0.5 * lv, a, SPR.streak);
+      }
+      dreadFace(x, y + 112, z, 27 * lv, lv, t, 3);        // dread glyph over the head
+      if (rate(st, i, 7, dt)) spawn(P.shadowPuff, 1, x + (rnd() - 0.5) * 30, y + 20 + rnd() * 50, z + (rnd() - 0.5) * 30, WHITE, 0.3);
+      gnd(0, DEC.thin, x + (hash(q) - 0.5) * 3, z + (hash(q + 2) - 0.5) * 3, 30, 0, 0.5, 0.3, 1, 0.5 * lv, 1);
+    },
+    /* umbral */ function (u, st, lv, dt, t, x, y, z) {
+      var p = 0.5 + 0.5 * sin(t * 2.3 + st.seed), k, a, el;
+      B.sphere.add(x, y + 46, z, 0, -t * 0.25, 0, 45 * lv, 53 * lv, 45 * lv, 0.11, 0.05, 0.26, 0.85 * lv, 0.75, 0, 0.92, st.seed);     // dark smoky body
+      B.sphere.add(x, y + 46, z, 0, t * 0.4, 0, 46 * lv, 54 * lv, 46 * lv, 0.5, 0.34, 1, (0.5 + 0.1 * p) * lv, 3, 0, 0, st.seed + 4);  // violet rim
+      B.sphere.add(x, y + 46, z, 0, t * 0.7, 0, 47 * lv, 55 * lv, 47 * lv, 0.45, 0.95, 0.2, 0.4 * lv, 7, 0, 0, st.seed + 9);          // thin fel edge
+      for (k = 0; k < 3; k++) {                           // green glints sliding over the shell
+        a = t * 1.7 + k * TAU / 3 + st.seed; el = sin(t * 1.1 + k * 2.1) * 0.9;
+        var tw = 0.5 + 0.5 * sin(t * 6 + k * 2.4);
+        PA.spr(x + cos(a) * cos(el) * 46, y + 46 + sin(el) * 54, z + sin(a) * cos(el) * 46, (12 + 12 * tw) * lv, 0.7, 1, 0.4, 0.95 * lv, t * 2 + k, SPR.flare);
+      }
+      gnd(1, DEC.disc, x, z, 46, 0, 0.05, 0.02, 0.12, 0.5 * lv, 0);
+      gnd(0, DEC.thin, x, z, 40, 0, 0.553, 0.42, 1, 0.5 * lv, 1);
     }
   ];
 
@@ -1802,7 +1998,8 @@
             else if (sch === 'arcane') spawn(P.rune, 1, hp.x, hp.y + 10, hp.z, _c, 0.25);
             else if (sch === 'holy') spawn(P.mote, 2, x, y + 4, z, _c, 1);
             else if (sch === 'nature') spawn(P.petalGlow, 1, x, y + 4, z, _c, 0.8);
-            else if (sch === 'shadow') spawn(P.wisp, 1, x, y + 4, z, _c, 0.8);
+            else if (sch === 'shadow') { spawn(P.wisp, 1, x, y + 4, z, _c, 0.8); if ((frame & 7) === 0) spawn(P.shadowTrail, 1, hp.x, hp.y, hp.z, WHITE, 0.8); }
+            else if (sch === 'fel') { spawn(P.felFlame, 1, hp.x, hp.y - 6, hp.z, _c, 0.5); spawn(P.felEmber, 1, x, y + 6, z, _c, 0.5); }
             else spawn(P.twinkle, 1, hp.x, hp.y, hp.z, _c, 0.6);
           }
         }
@@ -1817,7 +2014,7 @@
     this.seed = 0; this.acc = 0; this.dx = 1; this.dy = 0; this.dz = 0; this.x = 0; this.y = 0; this.z = 0; this.r = 1; this.g = 1; this.b = 1; this.age = 0; this.light = -1; }
   var TRAIL = {            // width, r,g,b, alpha, cover
     firebolt: [22, 1, 0.42, 0.08, 1.0], icespike: [20, 0.4, 0.78, 1, 0.85], holybolt: [26, 1, 0.84, 0.4, 1.1], arrow: [8, 1, 0.96, 0.88, 0.7],
-    heavyarrow: [12, 1, 0.94, 0.8, 0.75], volley: [8, 1, 0.96, 0.88, 0.6], trap: [6, 1, 0.66, 0.12, 0.4]
+    heavyarrow: [12, 1, 0.94, 0.8, 0.75], shadowbolt: [24, 0.5, 0.32, 1, 0.9], volley: [8, 1, 0.96, 0.88, 0.6], trap: [6, 1, 0.66, 0.12, 0.4]
   };
   function projHead(v, dt, t) {
     var x = v.x, y = v.y, z = v.z, dx = v.dx, dy = v.dy, dz = v.dz, k = v.kind, n, s = v.seed;
@@ -1850,6 +2047,18 @@
       _ax.set(1, 0, 0); _q2.setFromAxisAngle(_ax, PI / 2); _q.multiply(_q2);
       B.crystal.put(x - dx * 40, y - dy * 40, z - dz * 40, 4 * grow, 56, 4 * grow, 1, 0.9, 0.55, 1, 0.2, s, 0, 0);
       v.acc += dt * 90; n = v.acc | 0; if (n) { v.acc -= n; spawn(P.twinkle, n, x - dx * 12, y, z - dz * 12, HOLY, 0.5); }
+    } else if (k === 'shadowbolt') {
+      var pu = 0.5 + 0.5 * sin(t * 26 + s);
+      PN.spr(x - dx * 6, y, z - dz * 6, 62, 0.07, 0.03, 0.17, 0.95, t * 2 + s, SPR.smoke);                 // dark smoky shroud
+      PN.spr(x, y, z, 40 * grow, 0.05, 0.02, 0.13, 1, 0, SPR.glow);                                       // dark orb body
+      _q.setFromAxisAngle(AXY, t * 5 + s);
+      B.sphere.put(x, y, z, 14 * grow, 14 * grow, 14 * grow, 0.553, 0.42, 1, 1, 1.6, 0, 0.5, s);          // violet rim
+      PA.spr(x, y, z, 96 + 10 * pu, 0.42, 0.25, 1, 0.5, 0, SPR.glow);                                     // violet halo
+      PA.spr(x + dx * 2, y, z + dz * 2, 17 + 4 * pu, 0.61, 0.95, 0.29, 1, 0, SPR.glow);                    // fel core
+      PA.spr(x + dx * 2, y, z + dz * 2, 7, 0.95, 1, 0.85, 1, 0, SPR.glow);
+      PA.spr(x, y, z, 46, 0.6, 0.95, 0.35, 0.6, -t * 5 + s, SPR.flare);
+      for (n = 0; n < 2; n++) { var oa = t * 11 + s + n * PI; PA.spr(x - dx * 10 + (-dz) * cos(oa) * 15, y + sin(oa) * 15, z - dz * 10 + dx * cos(oa) * 15, 12, 0.61, 0.89, 0.29, 0.8, 0, SPR.glow); }
+      v.acc += dt * 110; n = v.acc | 0; if (n) { v.acc -= n; spawn(P.shadowTrail, n, x - dx * 14, y, z - dz * 14, WHITE, 1); if ((frame & 1) === 0) spawn(P.hasteDot, 1, x - dx * 20, y - 4, z - dz * 20, VIOLET, 0.25); if ((frame & 3) === 0) spawn(P.felEmber, 1, x - dx * 10, y, z - dz * 10, FEL, 0.25); }
     } else if (k === 'heavyarrow') {
       B.arrow.put(x - dx * 20, y - dy * 20, z - dz * 20, 1.75, 1.75, 1.75, 1, 1, 1, 1, 0.25, 0.8, 0, 0);
       PA.spr(x + dx * 16, y, z + dz * 16, 40, 1, 0.92, 0.75, 0.8, t * 5, SPR.flare); PA.spr(x, y, z, 56, 1, 0.85, 0.6, 0.35, 0, SPR.glow);
@@ -2089,7 +2298,7 @@
       e = fxActive[i];
       if (e.delay > 0) { e.delay -= dt; if (e.delay > 0) continue; }
       e.t += dt; k = e.t / e.dur;
-      if (k >= 1) { if (e.fn === F_BURST && !e.started) e.fn(e, 1, dt); e.u = null; e.p = null; fxActive[i] = fxActive[fxActive.length - 1]; fxActive.pop(); fxPool.push(e); continue; }
+      if (k >= 1) { if ((e.fn === F_BURST || e.fn === F_KICK) && !e.started) e.fn(e, 1, dt); e.u = null; e.p = null; fxActive[i] = fxActive[fxActive.length - 1]; fxActive.pop(); fxPool.push(e); continue; }
       if (e.u && e.u.hidden) continue;
       e.fn(e, k, dt);
     }
