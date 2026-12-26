@@ -40,7 +40,7 @@
       abilities: ['viper_strike', 'nerve_strike', 'shadowstep', 'throat_jab', 'veil', 'phantom_guard']
     },
     lightwarden: {
-      id: 'lightwarden', name: 'Lightwarden', role: 'Healer', armor: 'Cloth', difficulty: 2,
+      id: 'lightwarden', name: 'Dawnkeeper', role: 'Healer', armor: 'Cloth', difficulty: 2,
       color: '#f4d77a', accent: '#ffffff',
       look: 'Serene battle-priest: white and gold vestments with a long stole, sun-disc halo mantle behind the head, ornate golden censer-mace in one hand, an open tome in the other.',
       blurb: 'Keeps the team alive with heals and shields, and can still smite. Essential in 2v2 and 3v3.',
@@ -61,7 +61,7 @@
     }
   };
   G.CLASSES.blightcaller = {
-    id: 'blightcaller', name: 'Blightcaller', role: 'Affliction Caster', armor: 'Cloth', difficulty: 3,
+    id: 'blightcaller', name: 'Hexwright', role: 'Affliction Caster', armor: 'Cloth', difficulty: 3,
     color: '#8e5bd6', accent: '#9be24a',
     look: 'Gaunt occultist: tattered black and deep-purple robes with sickly green embroidery and a ragged hem, tall spiked collar, horned bone half-mask with glowing green eyes, a chained grimoire at the hip, a gnarled staff topped with a caged green soul-flame, wisps of green-violet smoke around the hands.',
     blurb: 'Rots enemies from afar with curses and brands that burn over time, then unravels them. Fragile and slow to kill, but relentless.',
@@ -155,7 +155,7 @@
     ember_lance: { name: 'Ember Lance', cls: 'arcanist', school: 'fire', target: 'enemy', range: 640, cast: 1.5, cd: 0, cost: 4,
       anim: 'cast', proj: 'firebolt', projSpeed: 1100, fx: [{ t: 'dmg', amt: [1100, 1260] }],
       desc: 'Hurl a lance of searing flame. Your hardest-hitting spell, but you must stand still to cast it.' },
-    glacial_spike: { name: 'Glacial Spike', cls: 'arcanist', school: 'frost', target: 'enemy', range: 640, cast: 0, cd: 6, cost: 5,
+    glacial_spike: { name: 'Rime Shard', cls: 'arcanist', school: 'frost', target: 'enemy', range: 640, cast: 0, cd: 6, cost: 5,
       anim: 'cast', proj: 'icespike', projSpeed: 1300, fx: [{ t: 'dmg', amt: [560, 640] }, { t: 'aura', id: 'chilled' }],
       desc: 'Instantly launch a shard of ice, chilling the target and slowing it by 50% for 5 sec.' },
     frost_shackle: { name: 'Frost Shackle', cls: 'arcanist', school: 'frost', target: 'self', range: 0, cast: 0, cd: 16, cost: 6,
@@ -178,7 +178,7 @@
     nerve_strike: { name: 'Nerve Strike', cls: 'shade', school: 'physical', target: 'enemy', range: 100, cast: 0, cd: 20, cost: 25,
       anim: 'attack', fx: [{ t: 'dmg', amt: [200, 260] }, { t: 'aura', id: 'nerve_strike' }],
       desc: 'A precise jab that stuns the target for 2.5 sec.' },
-    shadowstep: { name: 'Shadowstep', cls: 'shade', school: 'shadow', target: 'enemy', range: 560, cast: 0, cd: 15, cost: 0, offGcd: true, keepStealth: true,
+    shadowstep: { name: 'Duskstride', cls: 'shade', school: 'shadow', target: 'enemy', range: 560, cast: 0, cd: 15, cost: 0, offGcd: true, keepStealth: true,
       anim: 'cast', fx: [{ t: 'behind' }, { t: 'aura', id: 'shadow_haste', on: 'self' }],
       desc: 'Step through shadow to appear behind an enemy, then move 40% faster for 2.5 sec. Does not break stealth.' },
     throat_jab: { name: 'Throat Jab', cls: 'shade', school: 'physical', target: 'enemy', range: 100, cast: 0, cd: 12, cost: 0, offGcd: true,
@@ -293,12 +293,12 @@
   G.abilitiesFor = function (cls) { return G.CLASSES[cls].abilities.concat(['unbound']); };
 
   G.NAMES = {
-    vanguard: ['Korgath', 'Brannoc', 'Ulfreda', 'Thane Varr', 'Grishka', 'Dunmar'],
-    arcanist: ['Ysolde', 'Maelis', 'Quillon', 'Aerith Vale', 'Orrin', 'Zephra'],
+    vanguard: ['Kordan', 'Brannoc', 'Ulfreda', 'Thane Varr', 'Grishka', 'Dunric'],
+    arcanist: ['Ysolde', 'Maelis', 'Quillon', 'Aerin Vale', 'Orrin', 'Zephra'],
     shade: ['Nyx', 'Sable', 'Vesk', 'Whisper', 'Corvin', 'Ashlen'],
     lightwarden: ['Seraphine', 'Aldous', 'Liora', 'Brother Cael', 'Merrow', 'Evandir'],
     ranger: ['Fenwick', 'Tamsin', 'Hale', 'Rowan Thorn', 'Kestrel', 'Bryn'],
-    blightcaller: ['Morwen', 'Vexis', 'Old Garrow', 'Nethra', 'Silas Crane', 'Ysmault']
+    blightcaller: ['Morwenna', 'Vexis', 'Old Garrow', 'Nethra', 'Silas Crane', 'Ysmere']
   };
   G.DIFFICULTY = {
     easy:   { label: 'Recruit',  react: 0.9,  mistake: 0.35, dmgMul: 0.8 },
