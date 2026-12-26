@@ -5,10 +5,11 @@
   var canvas, overlay, octx, uiRoot, renderer, scene, camera;
   var keys = {}, lastCfg = null, last = 0, ema = 16, slowT = 0, graceT = 5;
   var quality = 1, pixelScale = 1, maxPx = 2.1e6, gfx = 1, gfxBtn = null, gfxT = 0, cssW = 1, cssH = 1, dpr = 1;
-  var GFX = [{ name: 'Low', q: 0, px: 1.0e6, sc: 0.75 }, { name: 'Medium', q: 1, px: 2.1e6, sc: 1 }, { name: 'High', q: 2, px: 3.4e6, sc: 1 }];
-  try { var sg = parseInt(localStorage.getItem('aca_gfx'), 10); if (sg >= 0 && sg <= 2) gfx = sg; } catch (e) { }
+  var GFX = [{ name: 'Minimum', q: 0, px: 0.45e6, sc: 0.5 }, { name: 'Low', q: 0, px: 1.0e6, sc: 0.75 }, { name: 'Medium', q: 1, px: 2.1e6, sc: 1 }, { name: 'High', q: 2, px: 3.4e6, sc: 1 }];
+  gfx = 2;
+  try { var sg = parseInt(localStorage.getItem('aca_gfx2'), 10); if (sg >= 0 && sg <= 3) gfx = sg; } catch (e) { }
   quality = GFX[gfx].q; maxPx = GFX[gfx].px; pixelScale = GFX[gfx].sc;
-  var warned = {};
+  var warned = {}, gfxNote = null, lowFpsT = 0;
   var models = new Map();           // Unit → Chars3D model (or fallback mesh)
   var PROFILE_KEY = 'ashen-crown-arena-profile-v1';
 
@@ -427,10 +428,10 @@
     graceT = 3;
   }
   function setGfx(level, save) {
-    gfx = G.clamp(level, 0, 2);
+    gfx = G.clamp(level, 0, 3);
     quality = GFX[gfx].q; maxPx = GFX[gfx].px; pixelScale = GFX[gfx].sc;
     safe('arena.quality', function () { G.Arena3D && G.Arena3D.setQuality(quality); });
-    if (save) { try { localStorage.setItem('aca_gfx', String(gfx)); } catch (e) { } }
+    if (save) { try { localStorage.setItem('aca_gfx2', String(gfx)); } catch (e) { } }
     resize();
   }
   function lowerQuality() { if (gfx > 0) setGfx(gfx - 1, false); }
@@ -439,8 +440,19 @@
     gfxBtn.type = 'button';
     gfxBtn.style.cssText = 'position:fixed;left:8px;top:8px;z-index:65;pointer-events:auto;cursor:pointer;font:600 11px system-ui,sans-serif;color:#d8cdb4;background:rgba(18,15,22,.82);border:1px solid #6d5a2c;border-radius:4px;padding:5px 9px;opacity:.85';
     gfxBtn.title = 'Click to change graphics quality';
-    gfxBtn.addEventListener('click', function () { setGfx((gfx + 1) % 3, true); slowT = 0; graceT = 6; gfxBtn.blur(); });
+    gfxBtn.addEventListener('click', function () { setGfx((gfx + 1) % 4, true); slowT = 0; graceT = 6; gfxBtn.blur(); });
     document.body.appendChild(gfxBtn);
+    // which graphics chip is the browser really using? Software rendering is the usual cause of single-digit fps.
+    try {
+      var gl = renderer.getContext(), ext = gl.getExtension('WEBGL_debug_renderer_info');
+      G.gpu = ext ? String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL)) : 'unknown';
+    } catch (e) { G.gpu = 'unknown'; }
+    gfxBtn.title = 'Click to change graphics quality. Renderer: ' + G.gpu;
+    G.softwareGL = /swiftshader|llvmpipe|software|basic render|softpipe/i.test(G.gpu);
+    var note = document.createElement('div');
+    note.style.cssText = 'position:fixed;left:8px;top:40px;z-index:65;max-width:340px;font:12px system-ui,sans-serif;color:#d8cdb4;background:rgba(18,15,22,.9);border:1px solid #6d5a2c;border-radius:4px;padding:7px 9px;line-height:1.35;pointer-events:none;display:none';
+    document.body.appendChild(note);
+    gfxNote = note;
   }
 
   /* ---------- main loop ---------- */
@@ -474,7 +486,21 @@
     else slowT = 0;
     G.fps = 1000 / ema;
     gfxT -= raw;
-    if (gfxBtn && gfxT <= 0) { gfxT = 0.5; gfxBtn.textContent = 'Graphics: ' + GFX[gfx].name + ' · ' + Math.round(G.fps) + ' fps'; }
+    if (gfxBtn && gfxT <= 0) {
+      gfxT = 0.5; gfxBtn.textContent = 'Graphics: ' + GFX[gfx].name + ' · ' + Math.round(G.fps) + ' fps';
+      lowFpsT = G.fps < 20 ? lowFpsT + 0.5 : 0;
+      if (gfxNote) {
+        var show = G.softwareGL || lowFpsT > 6;
+        gfxNote.style.display = show ? '' : 'none';
+        if (show) {
+          gfxNote.style.borderColor = '#ff5a4a';
+          gfxNote.textContent = (G.softwareGL
+            ? 'Your browser is drawing this game WITHOUT your graphics card (software rendering), which is why it is slow. Turn on "Use graphics acceleration when available" in your browser settings (Chrome/Edge: Settings > System), then restart the browser.'
+            : 'Very low frame rate. Check that graphics/hardware acceleration is on in your browser settings and close other heavy tabs.')
+            + ' Renderer: ' + G.gpu;
+        }
+      }
+    }
   }
 
   function fallbackArena() {
