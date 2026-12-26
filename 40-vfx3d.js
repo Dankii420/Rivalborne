@@ -1780,6 +1780,7 @@
       spawn(P.shardOut, broke ? 30 : 12, x, y + 46, z, AMBER, 1.2); spawn(P.sparkUp, 12, x, y + 30, z, AMBER, 0.8);
       if (broke) { glow(x, y + 46, z, 70, 210, AMBER, 1, 0.25, 0, 1); ring(x, z, DEC.soft, 16, 96, AMBER, 0.9, 0.4); flash(x, y + 46, z, AMBER, 1.6, 0.25); }
     },
+    iceblock: function (u, x, y, z, broke) { spawn(P.shardOut, 30, x, y + 52, z, ICEW, 1.2); spawn(P.mist, 6, x, y + 30, z, WHITE, 0.9); ring(x, z, DEC.soft, 16, 100, FROST, 0.9, 0.4); flash(x, y + 50, z, FROST, 1.4, 0.25); },
     iceroot: function (u, x, y, z, broke) { spawn(P.shard, 18, x, y + 22, z, ICEW, 0.9); spawn(P.mist, 4, x, y + 14, z, WHITE, 0.9); ring(x, z, DEC.soft, 14, 66, FROST, 0.7, 0.35); },
     aegis: function (u, x, y, z, broke) {
       if (broke) { spawn(P.shardOut, 26, x, y + 46, z, HOLY, 1.3); glow(x, y + 46, z, 80, 220, HOLY, 0.9, 0.25, 0, 1); }
@@ -1955,7 +1956,7 @@
   };
 
   /* ------------------------------------------------------------------ per-unit state + aura visuals */
-  var VIS = ['bleed', 'stun', 'slow', 'iron', 'silence', 'chill', 'iceroot', 'prism', 'arcaneward', 'poison', 'stealth', 'haste', 'phantom', 'bloom', 'aegis', 'sear', 'blind', 'amber', 'wild', 'unbound', 'curse', 'brand', 'terror', 'umbral'];
+  var VIS = ['bleed', 'stun', 'slow', 'iron', 'silence', 'chill', 'iceroot', 'prism', 'arcaneward', 'poison', 'stealth', 'haste', 'phantom', 'bloom', 'aegis', 'sear', 'blind', 'amber', 'wild', 'unbound', 'curse', 'brand', 'terror', 'umbral', 'iceblock', 'secondwind', 'steadfast', 'gravepact'];
   var VIS_IDX = {}; VIS.forEach(function (k, i) { VIS_IDX[k] = i; });
   var NV = VIS.length, flags = new Uint8Array(NV);
   var ustates = (typeof WeakMap !== 'undefined') ? new WeakMap() : null;
@@ -2164,6 +2165,33 @@
       }
       gnd(1, DEC.disc, x, z, 46, 0, 0.05, 0.02, 0.12, 0.5 * lv, 0);
       gnd(0, DEC.thin, x, z, 40, 0, 0.553, 0.42, 1, 0.5 * lv, 1);
+    },
+    /* iceblock (Hoarfrost Shell): a solid block of pale ice around the caster */ function (u, st, lv, dt, t, x, y, z, i) {
+      var g = lv, pul = 0.5 + 0.5 * sin(t * 2.2 + st.seed);
+      B.crystal.add(x, y - 14, z, 0, st.seed, 0, 44 * g, 132 * g, 44 * g, 0.55, 0.85, 1, 0.95 * lv, 1.5, st.seed, 0.6, 1);
+      B.crystal.add(x, y - 4, z, 0, st.seed + 0.8, 0, 30 * g, 112 * g, 30 * g, 0.9, 0.97, 1, (0.3 + 0.1 * pul) * lv, 0.8, st.seed + 3, 0, 1);
+      for (var k = 0; k < 4; k++) { var a = st.seed + k * TAU / 4 + 0.4; B.crystal.add(x + cos(a) * 38, y - 4, z + sin(a) * 38, sin(a) * 0.6, a, -cos(a) * 0.6, 9 * g, 40 * g, 9 * g, 0.7, 0.92, 1, 0.9 * lv, 1.3, k, 0.5, 1); }
+      gnd(0, DEC.soft, x, z, 64, 0, 0.5, 0.83, 1, (0.55 + 0.2 * pul) * lv, 1);
+      PA.spr(x, y + 56, z, 140, 0.45, 0.8, 1, 0.22 * lv, 0, SPR.glow);
+      if (rate(st, i, 6, dt)) spawn(P.twinkle, 1, x + (rnd() - 0.5) * 60, y + 10 + rnd() * 110, z + (rnd() - 0.5) * 60, ICEW, 0.7);
+    },
+    /* secondwind (Unbroken): a low red-gold surge */ function (u, st, lv, dt, t, x, y, z, i) {
+      var p = 0.5 + 0.5 * sin(t * 4 + st.seed);
+      B.sphere.add(x, y + 46, z, 0, t * 0.6, 0, 42 * lv, 52 * lv, 42 * lv, 1, 0.42, 0.2, (0.22 + 0.1 * p) * lv, 3, 0, 0, st.seed);
+      gnd(0, DEC.thin, x, z, 40 + 4 * p, 0, 1, 0.62, 0.25, 0.6 * lv, 1);
+      if (rate(st, i, 9, dt)) spawn(P.sparkUp, 1, x + (rnd() - 0.5) * 40, y + 8, z + (rnd() - 0.5) * 40, GOLD, 0.8);
+    },
+    /* steadfast (Unshaken): a calm golden column */ function (u, st, lv, dt, t, x, y, z, i) {
+      var p = 0.5 + 0.5 * sin(t * 2 + st.seed);
+      B.sphere.add(x, y + 46, z, 0, t * 0.3, 0, 44 * lv, 58 * lv, 44 * lv, 1, 0.9, 0.55, (0.3 + 0.1 * p) * lv, 2.6, 0, 0, st.seed);
+      gnd(0, DEC.holy || DEC.thin, x, z, 50, t * 0.3, 1, 0.86, 0.42, 0.7 * lv, 1);
+      PA.spr(x, y + 118, z, 30 + 8 * p, 1, 0.92, 0.6, 0.8 * lv, 0, SPR.flare);
+    },
+    /* gravepact (Grave Pact): fel-green threads drawn inward */ function (u, st, lv, dt, t, x, y, z, i) {
+      var p = 0.5 + 0.5 * sin(t * 3 + st.seed);
+      B.sphere.add(x, y + 46, z, 0, -t * 0.5, 0, 43 * lv, 53 * lv, 43 * lv, 0.5, 0.95, 0.25, (0.28 + 0.1 * p) * lv, 5, 0, 0, st.seed);
+      gnd(0, DEC.thin, x, z, 42, 0, 0.608, 0.886, 0.29, 0.6 * lv, 1);
+      for (var k = 0; k < 3; k++) { var a = -t * 2.2 + k * TAU / 3 + st.seed, r = 50 - 22 * ((t * 0.9 + k * 0.33) % 1); PA.spr(x + cos(a) * r, y + 30 + k * 22, z + sin(a) * r, 14 * lv, 0.7, 1, 0.4, 0.85 * lv, t + k, SPR.flare); }
     }
   ];
 

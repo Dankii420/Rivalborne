@@ -74,7 +74,7 @@
     try { if (G.abilitiesFor) return G.abilitiesFor(cls); } catch (e) { /* ignore */ }
     return clsOf(cls).abilities.concat(['unbound']);
   }
-  function keyFor(i) { return (G.KEYS && G.KEYS[i]) || ['1', '2', '3', '4', 'Q', 'E', 'R'][i] || ''; }
+  function keyFor(i) { return (G.KEYS && G.KEYS[i]) || ['1', '2', '3', '4', 'Q', 'E', 'F', 'R'][i] || ''; }
   function ratingOf(b) {
     var p = G.profile, r = p && p.rating && p.rating[b];
     return typeof r === 'number' && isFinite(r) ? Math.round(r) : 1500;
@@ -738,6 +738,7 @@
       [['Click', 'Tab'], 'Target an enemy. It stays locked until you click empty ground'],
       [['F1', 'F2', 'F3'], 'Select a friendly (for heals)'],
       [['1', '2', '3', '4', 'Q', 'E'], 'Use your abilities'],
+      [['F'], 'Your class defensive'],
       [['R'], 'Unbound \u2014 break crowd control'],
       [['Esc'], 'Clear target / cancel a cast']
     ].forEach(function (r) {
@@ -1454,12 +1455,13 @@
     if (a && state.phase === 'fight') {
       sClass(H.ccw, 'ac-on', true);
       sBg(H.ccwIco, icon(a.icon || a.id, 48));
-      sText(H.ccwL, CC_LABEL[a.cc] || 'CONTROLLED');
+      var selfCC = a.kind === 'buff';   // a freeze you chose (Hoarfrost Shell)
+      sText(H.ccwL, selfCC ? String(a.name || 'Protected').toUpperCase() : (CC_LABEL[a.cc] || 'CONTROLLED'));
       k = Math.ceil(a.t * 10);
       if (H.ccwT.v !== k) { H.ccwT.v = k; H.ccwT.el.textContent = (k / 10).toFixed(1) + 's'; }
       var ucd = cdLeft(p, 'unbound'), ready = ucd <= 0;
       sClass(H.ccwR, 'ac-ready', ready);
-      sText(H.ccwS, ready ? 'Press ' + keyFor(6) + ' to break free' : 'Unbound ready in ' + Math.ceil(ucd) + 's');
+      sText(H.ccwS, selfCC ? 'Immune to everything \u2014 press ' + keyFor(6) + ' to break out early' : ready ? 'Press ' + keyFor(7) + ' to break free' : 'Unbound ready in ' + Math.ceil(ucd) + 's');
     } else sClass(H.ccw, 'ac-on', false);
   }
 
@@ -1532,7 +1534,7 @@
       /* crowd control */
       var cc = ccAura(u);
       if (cc) {
-        var lab = (CC_LABEL[cc.cc] || 'CONTROLLED') + ' ' + (Math.ceil(cc.t * 10) / 10).toFixed(1);
+        var lab = (cc.kind === 'buff' ? String(cc.name || 'Protected').toUpperCase() : (CC_LABEL[cc.cc] || 'CONTROLLED')) + ' ' + (Math.ceil(cc.t * 10) / 10).toFixed(1);
         ctx.font = npFont.big; ctx.lineWidth = 3.4 * k; ctx.strokeStyle = 'rgba(40,10,0,.92)';
         ctx.strokeText(lab, x, cy);
         ctx.fillStyle = '#ffd76a'; ctx.fillText(lab, x, cy);

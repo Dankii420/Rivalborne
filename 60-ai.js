@@ -44,7 +44,8 @@
     if (c && c.visible) return !!c.visible(viewer, u);
     return !(u.stealth && u.team !== viewer.team);
   }
-  function valid(viewer, u) { return !!u && u.alive && u.hp > 0 && vis(viewer, u); }
+  function immuneNow(u) { var a = u.auras; for (var i = 0; i < a.length; i++) if (a[i].def && a[i].def.immune) return true; return false; }
+  function valid(viewer, u) { return !!u && u.alive && u.hp > 0 && vis(viewer, u) && !(u.team !== viewer.team && immuneNow(u)); }
 
   // segment vs pillars, with the pillar radius padded (positive = stricter "clear" test)
   function losPad(x1, y1, x2, y2, pad) {
@@ -984,6 +985,26 @@
     };
   };
 
+  // the class defensive on F: each bot presses it when it is being focused and hurting
+  function thinkDefensive(b, unit) {
+    var p = hpP(unit), id = null, i, n = 0, cc = hardCC(unit);
+    if (unit.cls === 'arcanist') {
+      if (aura(unit, 'hoarfrost_shell')) return true;                       // frozen: nothing else to do
+      if (p < 0.33 && attackers > 0 && !aura(unit, 'phase_ward')) id = 'hoarfrost_shell';   // usable even while stunned
+    } else if (cc) return false;
+    else if (unit.cls === 'vanguard') { if (p < 0.42 && attackers > 0) id = 'unbroken'; }
+    else if (unit.cls === 'shade') { if (p < 0.6 && focused(b, unit) && !unit.stealth && !aura(unit, 'phantom_guard')) id = 'flicker'; }
+    else if (unit.cls === 'lightwarden') { if (p < 0.65 && focused(b, unit)) id = 'unshaken'; }
+    else if (unit.cls === 'ranger') {
+      for (i = 0; i < unit.auras.length; i++) if (unit.auras[i].kind === 'debuff' && unit.auras[i].def.dot) n++;
+      if (p < 0.5 || (n >= 2 && p < 0.8)) id = 'hunters_remedy';
+    } else if (unit.cls === 'blightcaller') { if (p < 0.65 && attackers > 0) id = 'grave_pact'; }
+    if (!id || cdOf(unit, id) > 0) return false;
+    if (!gate(b, 'def2', 1, 1 - b.mistake, 3)) return false;
+    cast(b, unit, id, unit);
+    return false;
+  }
+
   function think(b, unit, state) {
     var td = teams[unit.team === 1 ? 1 : 0], hes;
     scan(unit, state);
@@ -991,6 +1012,7 @@
     td.nE = nE;
     if (nE === 0) b.noEnemyT += b.tick; else b.noEnemyT = 0;
 
+    if (thinkDefensive(b, unit)) return;
     if (hardCC(unit)) { thinkUnbound(b, unit, td); return; }
     if (unit.cast) { thinkCasting(b, unit, td); return; }
     if (b.now < b.holdT) return;

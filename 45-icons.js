@@ -1339,6 +1339,31 @@
     c.fillStyle = lg(c, 0, 14, 0, 44, [0, 'rgba(255,255,255,0.22)', 1, 'rgba(255,255,255,0)']); c.fillRect(0, 14, 100, 30);
     c.restore();
   }
+  /* ---- defensive seventh abilities: built from an existing emblem, re-hued, with a small mark on top ---- */
+  function derived(id, base, tint, mark) {
+    TINT[id] = tint;
+    GLYPH[id] = function (c, col, acc) {
+      GLYPH[base](c, col, acc);
+      c.save(); c.globalCompositeOperation = 'hue'; c.fillStyle = tint; c.fillRect(-10, -10, 120, 120); c.restore();
+      if (mark) { c.save(); mark(c); c.restore(); }
+    };
+  }
+  function crossMark(col) { return function (c) {
+    c.lineCap = 'round'; c.strokeStyle = 'rgba(0,0,0,0.75)'; c.lineWidth = 11;
+    c.beginPath(); c.moveTo(76, 62); c.lineTo(76, 90); c.moveTo(62, 76); c.lineTo(90, 76); c.stroke();
+    c.strokeStyle = col; c.lineWidth = 6.5; c.stroke();
+  }; }
+  function ringMark(col) { return function (c) {
+    c.strokeStyle = 'rgba(0,0,0,0.6)'; c.lineWidth = 7; c.beginPath(); c.arc(50, 50, 42, 0, Math.PI * 2); c.stroke();
+    c.strokeStyle = col; c.lineWidth = 3.5; c.stroke();
+  }; }
+  derived('unbroken', 'iron_resolve', '#d8402c', crossMark('#ffd27a'));
+  derived('hoarfrost_shell', 'stasis_prism', '#7fd4ff', ringMark('#e8f8ff'));
+  derived('flicker', 'phantom_guard', '#35c9b0', null);
+  derived('unshaken', 'aegis_of_dawn', '#ffb347', ringMark('#fff3cf'));
+  derived('hunters_remedy', 'renewing_bloom', '#c9a227', crossMark('#eaffc2'));
+  derived('grave_pact', 'umbral_ward', '#63c132', ringMark('#d6ff9a'));
+
   GLYPH['cls:vanguard'] = function (c, col, acc) {
     crestBase(c, col, acc);
     // horns

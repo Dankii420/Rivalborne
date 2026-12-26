@@ -99,6 +99,7 @@
     if (!ab || !S) return 'cd';
     if (!u.alive) return 'dead';
     if (S.sim !== 'fight') return 'phase';
+    if (ab.cancel) { var ca = cancelAura(u, ab); if (ca) return ca.dur - ca.t > 0.5 ? null : 'cd'; }
     if (ab.cls !== 'all' && ab.cls !== u.cls) return 'cd';
     var cc = u.ccs;
     if (u.dash) return 'cc';
@@ -137,6 +138,7 @@
     }
     var r = C.canCast(u, abId, target, point);
     if (r) return r;
+    if (ab.cancel && cancelAura(u, ab)) { removeAuras(u, function (a) { return a.id === ab.cancel; }, false, true); return null; }
     var t = resolveTarget(u, ab, target);
     if (ab.cast > 0) {
       u.cast = { ab: abId, t: 0, dur: ab.cast, target: t, point: point || null };
@@ -151,6 +153,8 @@
   };
 
   C.stopCast = function (u) { stopCast(u, false); };
+  function cancelAura(u, ab) { for (var i = 0; i < u.auras.length; i++) if (u.auras[i].id === ab.cancel) return u.auras[i]; return null; }
+  function auraFlag(u, key) { for (var i = 0; i < u.auras.length; i++) if (u.auras[i].def[key]) return u.auras[i].def[key]; return 0; }
   // Dodge roll: costs stamina, quick tumble in a direction; direct hits that land mid-roll are dodged.
   C.OOC_TIME = 6;
   C.DODGE_COST = 35;
@@ -262,7 +266,11 @@
           }
           break;
         case 'heal':
-          if (t && t.alive) heal(u, t, G.rand(f.amt[0], f.amt[1]), ab.id);
+          var ht = f.on === 'self' ? u : t;
+          if (ht && ht.alive) heal(u, ht, f.pct ? ht.maxHp * f.pct : G.rand(f.amt[0], f.amt[1]), ab.id);
+          break;
+        case 'cleanse':
+          removeAuras(u, function (a) { return a.kind === 'debuff' && (f.all || (f.dots && a.def.dot)); }, true);
           break;
         case 'aura':
           applyAura(u, f.on === 'self' ? u : t, f.id);
@@ -356,6 +364,8 @@
     if (!tgt.alive) return;
     var dot = opts && opts.dot, i, a;
     if (!dot && tgt.rollT > 0) { text(tgt, 'Dodge', 'immune', src.isPlayer || tgt.isPlayer, src); return 0; }
+    if (auraFlag(tgt, 'immune')) { if (!dot) text(tgt, 'Immune', 'immune', src.isPlayer || tgt.isPlayer, src); return 0; }
+    if (!dot && auraFlag(tgt, 'dodge') === school) { text(tgt, 'Dodge', 'immune', src.isPlayer || tgt.isPlayer, src); return 0; }
     for (i = 0; i < src.auras.length; i++) if (src.auras[i].def.dmgDone) amt *= src.auras[i].def.dmgDone;
     for (i = 0; i < tgt.auras.length; i++) if (tgt.auras[i].def.dmgTaken) amt *= tgt.auras[i].def.dmgTaken;
     amt *= G.DMG_MUL;   // global damage tuning (see 10-data.js)
@@ -374,6 +384,7 @@
     }
     var dealt = amt - absorbed;
     tgt.hp -= dealt;
+    if (dot && dealt > 0 && src.alive && src !== tgt) { var dl = auraFlag(src, 'dotLeech'); if (dl) heal(src, src, dealt * dl, abId); }
     src.stats.dmg += amt;
     src.lastDealt = S.t;
     tgt.lastHitBy = src;
@@ -438,7 +449,9 @@
   function applyAura(src, tgt, id, durOverride) {
     var def = AU[id];
     if (!def || !tgt || !tgt.alive) return false;
-    var hardCC = def.cc && def.cc !== 'silence';
+    var selfCC = def.cc && def.kind === 'buff';      // a freeze you put on yourself (Hoarfrost Shell)
+    if (def.kind === 'debuff' && auraFlag(tgt, 'immune')) { text(tgt, 'Immune', 'immune', src.isPlayer || tgt.isPlayer, src); return false; }
+    var hardCC = def.cc && def.cc !== 'silence' && !selfCC;
     if ((hardCC || (def.speed && def.speed < 1 && def.kind === 'debuff')) && C.hasAura(tgt, 'unbound')) {
       if (hardCC) text(tgt, 'Immune', 'immune', src.isPlayer || tgt.isPlayer, src);
       return false;
@@ -457,8 +470,8 @@
     };
     tgt.auras.push(a);
     emit('auraOn', { u: tgt, aura: a });
-    if (hardCC && def.cc !== 'root') stopCast(tgt, true);
-    if (def.cc) {
+    if ((hardCC || selfCC) && def.cc !== 'root') stopCast(tgt, selfCC ? false : true);
+    if (def.cc && !selfCC) {
       if (hardCC) { src.stats.cc++; sfx('stun', tgt, 0.8); }
       if (id !== 'interrupted') text(tgt, def.cc === 'fear' ? def.name : (CC_TEXT[def.cc] || def.name), 'cc', src.isPlayer || tgt.isPlayer, src);
     }
@@ -484,6 +497,7 @@
 
   function interrupt(src, tgt, lock) {
     if (!tgt.cast) return;
+    if (auraFlag(tgt, 'noInterrupt')) { text(tgt, 'Immune', 'immune', src.isPlayer || tgt.isPlayer, src); return; }
     stopCast(tgt, true);
     applyAura(src, tgt, 'interrupted', lock);
     src.stats.cc++;

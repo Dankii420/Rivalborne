@@ -51,7 +51,7 @@
   G.UNIT_R = 18;        // unit collision radius
   G.UNIT_H = 84;        // approx drawn height of a character at scale 1 (feet at y, head at y-84)
   G.MELEE = 100;        // melee range (centre to centre)
-  G.KEYS = ['1', '2', '3', '4', 'Q', 'E', 'R']; // slots 0-5 = class abilities, slot 6 = Unbound
+  G.KEYS = ['1', '2', '3', '4', 'Q', 'E', 'F', 'R']; // slots 0-6 = class abilities (F = defensive), slot 7 = Unbound
   G.TEAM_COLORS = ['#4aa3ff', '#ff5a4a'];       // 0 = player team (azure), 1 = enemy (crimson)
   G.TEAM_NAMES = ['Azure Pact', 'Crimson Host'];
 

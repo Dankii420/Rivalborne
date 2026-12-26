@@ -221,7 +221,7 @@
     }
   };
 
-  var SLOT_CODES = { Digit1: 0, Digit2: 1, Digit3: 2, Digit4: 3, KeyQ: 4, KeyE: 5, KeyR: 6 };
+  var SLOT_CODES = { Digit1: 0, Digit2: 1, Digit3: 2, Digit4: 3, KeyQ: 4, KeyE: 5, KeyF: 6, KeyR: 7 };
   function onKeyDown(e) {
     var S = G.state;
     if (!S || S.phase === 'menu') return;

@@ -17,7 +17,7 @@
       hp: 15400, speed: 232,
       resource: { name: 'Rage', color: '#d8402c', max: 100, start: 0, regen: 0, onHitTaken: 3 },
       auto: { kind: 'melee', range: 100, swing: 1.8, dmg: [290, 360], school: 'physical', gain: 9 },
-      abilities: ['rending_blow', 'bull_rush', 'crippling_sweep', 'executioners_arc', 'skullcrack', 'iron_resolve']
+      abilities: ['rending_blow', 'bull_rush', 'crippling_sweep', 'executioners_arc', 'skullcrack', 'iron_resolve', 'unbroken']
     },
     arcanist: {
       id: 'arcanist', name: 'Arcanist', role: 'Ranged Caster', armor: 'Cloth', difficulty: 3,
@@ -27,7 +27,7 @@
       hp: 13400, speed: 222,
       resource: { name: 'Mana', color: '#3f8cff', max: 100, start: 100, regen: 2.2 },
       auto: null,
-      abilities: ['ember_lance', 'glacial_spike', 'frost_shackle', 'stasis_prism', 'spell_rift', 'phase_step']
+      abilities: ['ember_lance', 'glacial_spike', 'frost_shackle', 'stasis_prism', 'spell_rift', 'phase_step', 'hoarfrost_shell']
     },
     shade: {
       id: 'shade', name: 'Shade', role: 'Melee Assassin', armor: 'Leather', difficulty: 2,
@@ -37,7 +37,7 @@
       hp: 14200, speed: 242,
       resource: { name: 'Energy', color: '#f2d33c', max: 100, start: 100, regen: 12 },
       auto: { kind: 'melee', range: 100, swing: 1.35, dmg: [240, 300], school: 'physical', gain: 0 },
-      abilities: ['viper_strike', 'nerve_strike', 'shadowstep', 'throat_jab', 'veil', 'phantom_guard']
+      abilities: ['viper_strike', 'nerve_strike', 'shadowstep', 'throat_jab', 'veil', 'phantom_guard', 'flicker']
     },
     lightwarden: {
       id: 'lightwarden', name: 'Dawnkeeper', role: 'Healer', armor: 'Cloth', difficulty: 2,
@@ -47,7 +47,7 @@
       hp: 13600, speed: 222,
       resource: { name: 'Mana', color: '#3f8cff', max: 100, start: 100, regen: 1.1 },
       auto: null,
-      abilities: ['mending_light', 'renewing_bloom', 'aegis_of_dawn', 'radiant_lash', 'purify', 'blinding_radiance']
+      abilities: ['mending_light', 'renewing_bloom', 'aegis_of_dawn', 'radiant_lash', 'purify', 'blinding_radiance', 'unshaken']
     },
     ranger: {
       id: 'ranger', name: 'Ranger', role: 'Ranged Marksman', armor: 'Mail', difficulty: 2,
@@ -57,7 +57,7 @@
       hp: 15400, speed: 228,
       resource: { name: 'Focus', color: '#e08a3c', max: 100, start: 100, regen: 7.5 },
       auto: { kind: 'ranged', range: 640, swing: 2.0, dmg: [360, 430], school: 'physical', gain: 0, proj: 'arrow', projSpeed: 1500 },
-      abilities: ['piercing_shot', 'quick_volley', 'hobbling_shot', 'amber_trap', 'vault', 'wild_aspect']
+      abilities: ['piercing_shot', 'quick_volley', 'hobbling_shot', 'amber_trap', 'vault', 'wild_aspect', 'hunters_remedy']
     }
   };
   G.CLASSES.blightcaller = {
@@ -65,10 +65,10 @@
     color: '#8e5bd6', accent: '#9be24a',
     look: 'Gaunt occultist: tattered black and deep-purple robes with sickly green embroidery and a ragged hem, tall spiked collar, horned bone half-mask with glowing green eyes, a chained grimoire at the hip, a gnarled staff topped with a caged green soul-flame, wisps of green-violet smoke around the hands.',
     blurb: 'Rots enemies from afar with curses and brands that burn over time, then unravels them. Fragile and slow to kill, but relentless.',
-    hp: 13600, speed: 222,
-    resource: { name: 'Mana', color: '#3f8cff', max: 100, start: 100, regen: 2.0 },
+    hp: 14000, speed: 222,
+    resource: { name: 'Mana', color: '#3f8cff', max: 100, start: 100, regen: 2.1 },
     auto: null,
-    abilities: ['withering_curse', 'cinder_brand', 'lifeleech', 'unravel', 'terrify', 'umbral_ward']
+    abilities: ['withering_curse', 'cinder_brand', 'lifeleech', 'unravel', 'terrify', 'umbral_ward', 'grave_pact']
   };
   G.CLASS_ORDER = ['vanguard', 'arcanist', 'shade', 'lightwarden', 'ranger', 'blightcaller'];
 
@@ -94,10 +94,10 @@
     phase_ward:     { name: 'Phase Ward', kind: 'buff', dur: 5, absorb: 1800, magic: true, vis: 'arcaneward', icon: 'phase_step' },
 
     venom:          { name: 'Crippling Venom', kind: 'debuff', dur: 5, speed: 0.6, dot: { amount: 85, every: 1, school: 'nature' }, vis: 'poison', icon: 'viper_strike' },
-    nerve_strike:   { name: 'Nerve Strike', kind: 'debuff', dur: 2.5, cc: 'stun', dr: 'stun', vis: 'stun', icon: 'nerve_strike' },
+    nerve_strike:   { name: 'Nerve Strike', kind: 'debuff', dur: 2, cc: 'stun', dr: 'stun', vis: 'stun', icon: 'nerve_strike' },
     veil:           { name: 'Veil', kind: 'buff', dur: 600, stealth: true, speed: 1.15, vis: 'stealth', icon: 'veil' },
-    shadow_haste:   { name: 'Shadow Haste', kind: 'buff', dur: 2.5, speed: 1.4, vis: 'haste', icon: 'shadowstep' },
-    phantom_guard:  { name: 'Phantom Guard', kind: 'buff', dur: 5, dmgTaken: 0.4, vis: 'phantom', icon: 'phantom_guard' },
+    shadow_haste:   { name: 'Shadow Haste', kind: 'buff', dur: 2, speed: 1.3, vis: 'haste', icon: 'shadowstep' },
+    phantom_guard:  { name: 'Phantom Guard', kind: 'buff', dur: 4, dmgTaken: 0.5, vis: 'phantom', icon: 'phantom_guard' },
 
     renewing_bloom: { name: 'Renewing Bloom', kind: 'buff', dur: 8, hot: { amount: 190, every: 1 }, magic: true, vis: 'bloom', icon: 'renewing_bloom' },
     aegis_of_dawn:  { name: 'Aegis of Dawn', kind: 'buff', dur: 12, absorb: 1400, magic: true, vis: 'aegis', icon: 'aegis_of_dawn' },
@@ -108,10 +108,17 @@
     amber_trap:     { name: 'Encased in Amber', kind: 'debuff', dur: 3.5, cc: 'incap', dr: 'incap', breakOnDamage: true, magic: true, vis: 'amber', icon: 'amber_trap' },
     wild_aspect:    { name: 'Wild Aspect', kind: 'buff', dur: 6, dmgTaken: 0.6, speed: 1.3, vis: 'wild', icon: 'wild_aspect' },
 
-    withering_curse: { name: 'Withering Curse', kind: 'debuff', dur: 10, dot: { amount: 165, every: 1, school: 'shadow' }, speed: 0.7, magic: true, vis: 'curse', icon: 'withering_curse' },
-    cinder_brand:   { name: 'Cinder Brand', kind: 'debuff', dur: 6, dot: { amount: 210, every: 1, school: 'fel' }, magic: true, vis: 'brand', icon: 'cinder_brand' },
+    withering_curse: { name: 'Withering Curse', kind: 'debuff', dur: 10, dot: { amount: 170, every: 1, school: 'shadow' }, speed: 0.7, magic: true, vis: 'curse', icon: 'withering_curse' },
+    cinder_brand:   { name: 'Cinder Brand', kind: 'debuff', dur: 6, dot: { amount: 218, every: 1, school: 'fel' }, magic: true, vis: 'brand', icon: 'cinder_brand' },
     terrified:      { name: 'Terrified', kind: 'debuff', dur: 4, cc: 'fear', dr: 'incap', breakOnDamage: true, magic: true, vis: 'terror', icon: 'terrify' },
     umbral_ward:    { name: 'Umbral Ward', kind: 'buff', dur: 8, absorb: 1900, magic: true, vis: 'umbral', icon: 'umbral_ward' },
+
+    unbroken:       { name: 'Unbroken', kind: 'buff', dur: 6, hot: { amount: 210, every: 1 }, vis: 'secondwind', icon: 'unbroken' },
+    hoarfrost_shell: { name: 'Hoarfrost Shell', kind: 'buff', dur: 4, cc: 'incap', immune: true, hot: { amount: 420, every: 1 }, vis: 'iceblock', icon: 'hoarfrost_shell' },
+    flicker:        { name: 'Flicker', kind: 'buff', dur: 3, dodge: 'physical', vis: 'haste', icon: 'flicker' },
+    unshaken:       { name: 'Unshaken', kind: 'buff', dur: 6, dmgTaken: 0.6, noInterrupt: true, vis: 'steadfast', icon: 'unshaken' },
+    hunters_remedy: { name: "Hunter's Remedy", kind: 'buff', dur: 5, hot: { amount: 200, every: 1 }, vis: 'bloom', icon: 'hunters_remedy' },
+    grave_pact:     { name: 'Grave Pact', kind: 'buff', dur: 8, dmgTaken: 0.8, dotLeech: 0.35, vis: 'gravepact', icon: 'grave_pact' },
 
     unbound:        { name: 'Unbound', kind: 'buff', dur: 1.5, ccImmune: true, vis: 'unbound', icon: 'unbound' }
   };
@@ -175,21 +182,21 @@
     viper_strike: { name: 'Viper Strike', cls: 'shade', school: 'physical', target: 'enemy', range: 100, cast: 0, cd: 0, cost: 30,
       anim: 'attack', fx: [{ t: 'dmg', amt: [530, 610] }, { t: 'aura', id: 'venom' }],
       desc: 'Twin envenomed slashes. Poisons the target for 5 sec, slowing it by 40%. Deals 50% more damage from stealth.' },
-    nerve_strike: { name: 'Nerve Strike', cls: 'shade', school: 'physical', target: 'enemy', range: 100, cast: 0, cd: 20, cost: 25,
+    nerve_strike: { name: 'Nerve Strike', cls: 'shade', school: 'physical', target: 'enemy', range: 100, cast: 0, cd: 24, cost: 25,
       anim: 'attack', fx: [{ t: 'dmg', amt: [200, 260] }, { t: 'aura', id: 'nerve_strike' }],
-      desc: 'A precise jab that stuns the target for 2.5 sec.' },
-    shadowstep: { name: 'Duskstride', cls: 'shade', school: 'shadow', target: 'enemy', range: 560, cast: 0, cd: 15, cost: 0, offGcd: true, keepStealth: true,
+      desc: 'A precise jab that stuns the target for 2 sec.' },
+    shadowstep: { name: 'Duskstride', cls: 'shade', school: 'shadow', target: 'enemy', range: 480, cast: 0, cd: 20, cost: 0, offGcd: true, keepStealth: true,
       anim: 'cast', fx: [{ t: 'behind' }, { t: 'aura', id: 'shadow_haste', on: 'self' }],
-      desc: 'Step through shadow to appear behind an enemy, then move 40% faster for 2.5 sec. Does not break stealth.' },
+      desc: 'Step through shadow to appear behind an enemy, then move 30% faster for 2 sec. Does not break stealth.' },
     throat_jab: { name: 'Throat Jab', cls: 'shade', school: 'physical', target: 'enemy', range: 100, cast: 0, cd: 12, cost: 0, offGcd: true,
       anim: 'attack', fx: [{ t: 'dmg', amt: [120, 160] }, { t: 'interrupt', lock: 3 }],
       desc: 'A quick jab that interrupts spellcasting and silences the target for 3 sec if it was casting.' },
-    veil: { name: 'Veil', cls: 'shade', school: 'shadow', target: 'self', range: 0, cast: 0, cd: 40, cost: 0, offGcd: true, keepStealth: true,
+    veil: { name: 'Veil', cls: 'shade', school: 'shadow', target: 'self', range: 0, cast: 0, cd: 60, cost: 0, offGcd: true, keepStealth: true,
       anim: 'cast', fx: [{ t: 'breakroots' }, { t: 'aura', id: 'veil', on: 'self' }],
       desc: 'Vanish into stealth and stay hidden until you attack or take damage. Enemies lose you as a target, and your auto-attack stops so you cannot break stealth by accident.' },
-    phantom_guard: { name: 'Phantom Guard', cls: 'shade', school: 'shadow', target: 'self', range: 0, cast: 0, cd: 30, cost: 0, offGcd: true,
+    phantom_guard: { name: 'Phantom Guard', cls: 'shade', school: 'shadow', target: 'self', range: 0, cast: 0, cd: 40, cost: 0, offGcd: true,
       anim: 'cast', fx: [{ t: 'aura', id: 'phantom_guard', on: 'self' }],
-      desc: 'Become half-shadow, reducing all damage taken by 60% for 5 sec.' },
+      desc: 'Become half-shadow, reducing all damage taken by 50% for 4 sec.' },
 
     /* ===== Lightwarden ===== */
     mending_light: { name: 'Mending Light', cls: 'lightwarden', school: 'holy', target: 'ally', range: 640, cast: 1.8, cd: 0, cost: 9,
@@ -227,7 +234,7 @@
     vault: { name: 'Vault', cls: 'ranger', school: 'physical', target: 'dir', range: 0, cast: 0, cd: 12, cost: 0, offGcd: true,
       anim: 'cast', fx: [{ t: 'breakroots' }, { t: 'leap', dist: 330 }],
       desc: 'Leap backwards away from your target, breaking roots and slows.' },
-    wild_aspect: { name: 'Wild Aspect', cls: 'ranger', school: 'nature', target: 'self', range: 0, cast: 0, cd: 28, cost: 0, offGcd: true,
+    wild_aspect: { name: 'Wild Aspect', cls: 'ranger', school: 'nature', target: 'self', range: 0, cast: 0, cd: 24, cost: 0, offGcd: true,
       anim: 'cast', fx: [{ t: 'aura', id: 'wild_aspect', on: 'self' }],
       desc: 'Channel the wild: take 40% less damage and move 30% faster for 6 sec.' },
 
@@ -238,7 +245,7 @@
     cinder_brand: { name: 'Cinder Brand', cls: 'blightcaller', school: 'fel', target: 'enemy', range: 640, cast: 0, cd: 0, cost: 4,
       anim: 'cast', fx: [{ t: 'dmg', amt: [140, 180] }, { t: 'aura', id: 'cinder_brand' }],
       desc: 'Sear a green-fire brand into an enemy that burns hard every second for 6 sec.' },
-    lifeleech: { name: 'Lifeleech', cls: 'blightcaller', school: 'shadow', target: 'enemy', range: 640, cast: 1.4, cd: 0, cost: 3,
+    lifeleech: { name: 'Lifeleech', cls: 'blightcaller', school: 'shadow', target: 'enemy', range: 640, cast: 1.3, cd: 0, cost: 3,
       anim: 'cast', proj: 'shadowbolt', projSpeed: 1100, fx: [{ t: 'dmg', amt: [650, 750], leech: 0.5 }],
       desc: 'Hurl a bolt of draining shadow. You are healed for half the damage it deals. Must stand still to cast.' },
     unravel: { name: 'Unravel', cls: 'blightcaller', school: 'shadow', target: 'enemy', range: 640, cast: 0, cd: 12, cost: 5,
@@ -247,9 +254,32 @@
     terrify: { name: 'Terrify', cls: 'blightcaller', school: 'shadow', target: 'enemy', range: 600, cast: 1.2, cd: 18, cost: 6,
       anim: 'cast', fx: [{ t: 'aura', id: 'terrified' }],
       desc: 'Fill an enemy with dread, sending it fleeing for 4 sec. Direct damage ends the effect; your damage over time does not.' },
-    umbral_ward: { name: 'Umbral Ward', cls: 'blightcaller', school: 'shadow', target: 'self', range: 0, cast: 0, cd: 22, cost: 4, offGcd: true,
+    umbral_ward: { name: 'Umbral Ward', cls: 'blightcaller', school: 'shadow', target: 'self', range: 0, cast: 0, cd: 18, cost: 4, offGcd: true,
       anim: 'cast', fx: [{ t: 'aura', id: 'umbral_ward', on: 'self' }],
       desc: 'Wrap yourself in living shadow that absorbs 1,900 damage for 8 sec.' },
+
+    /* ===== Defensive seventh ability, one per class (key F) =====
+       extra fx: {t:'heal', pct} heals a share of max health; {t:'cleanse', all|dots} strips debuffs from yourself.
+       aura extras: immune (no damage, no new debuffs), dodge:<school>, noInterrupt, dotLeech (your DoT ticks heal you).
+       cancel: pressing the ability again while its aura is up ends the aura early. */
+    unbroken: { name: 'Unbroken', cls: 'vanguard', school: 'physical', target: 'self', range: 0, cast: 0, cd: 60, cost: 0, offGcd: true,
+      anim: 'cast', fx: [{ t: 'heal', pct: 0.06, on: 'self' }, { t: 'aura', id: 'unbroken', on: 'self' }],
+      desc: 'Grit your teeth and fight on: instantly recover 6% of your health, then keep mending for 6 sec.' },
+    hoarfrost_shell: { name: 'Hoarfrost Shell', cls: 'arcanist', school: 'frost', target: 'self', range: 0, cast: 0, cd: 50, cost: 0, offGcd: true, usableWhileCC: true, cancel: 'hoarfrost_shell',
+      anim: 'cast', fx: [{ t: 'cleanse', all: true }, { t: 'aura', id: 'hoarfrost_shell', on: 'self' }],
+      desc: 'Freeze yourself solid for 4 sec. You cannot move or act, but nothing can hurt you, every harmful effect on you is removed, and you mend each second. Usable while stunned. Press again to break out early.' },
+    flicker: { name: 'Flicker', cls: 'shade', school: 'shadow', target: 'self', range: 0, cast: 0, cd: 35, cost: 0, offGcd: true,
+      anim: 'cast', fx: [{ t: 'aura', id: 'flicker', on: 'self' }],
+      desc: 'Blur your outline for 3 sec, dodging the damage of every weapon strike and arrow. Spells still land.' },
+    unshaken: { name: 'Unshaken', cls: 'lightwarden', school: 'holy', target: 'self', range: 0, cast: 0, cd: 45, cost: 4, offGcd: true,
+      anim: 'cast', fx: [{ t: 'aura', id: 'unshaken', on: 'self' }],
+      desc: 'Plant your feet in prayer: for 6 sec you take 40% less damage and your spells cannot be interrupted.' },
+    hunters_remedy: { name: "Hunter's Remedy", cls: 'ranger', school: 'nature', target: 'self', range: 0, cast: 0, cd: 30, cost: 0, offGcd: true,
+      anim: 'cast', fx: [{ t: 'cleanse', dots: true }, { t: 'heal', pct: 0.12, on: 'self' }, { t: 'aura', id: 'hunters_remedy', on: 'self' }],
+      desc: 'Down a field draught: purge every bleed, poison, curse and brand on you, recover 12% of your health, then mend for 5 sec.' },
+    grave_pact: { name: 'Grave Pact', cls: 'blightcaller', school: 'fel', target: 'self', range: 0, cast: 0, cd: 40, cost: 0, offGcd: true,
+      anim: 'cast', fx: [{ t: 'aura', id: 'grave_pact', on: 'self' }],
+      desc: 'Bind your life to your curses for 8 sec: you take 20% less damage, and your damage over time heals you for 35% of what it deals.' },
 
     /* ===== Everyone ===== */
     unbound: { name: 'Unbound', cls: 'all', school: 'physical', target: 'self', range: 0, cast: 0, cd: 90, cost: 0, offGcd: true, usableWhileCC: true, keepStealth: true,
@@ -271,7 +301,7 @@
         if (f.perDot) t += ' +' + fmt(f.perDot * G.DMG_MUL) + ' per effect';
         if (f.leech) t += ', heals you for ' + Math.round(f.leech * 100) + '%';
         out.push(t);
-      } else if (f.t === 'heal') out.push('Healing ' + fmt(f.amt[0]) + '–' + fmt(f.amt[1]));
+      } else if (f.t === 'heal') out.push(f.pct ? 'Heals ' + Math.round(f.pct * 100) + '% of max health' : 'Healing ' + fmt(f.amt[0]) + '–' + fmt(f.amt[1]));
       else if (f.t === 'aura') {
         var a = G.AURAS[f.id]; if (!a) return;
         if (a.dot) out.push(fmt(a.dot.amount * G.DMG_MUL) + ' damage per sec for ' + a.dur + ' sec (' + fmt(a.dot.amount * G.DMG_MUL * Math.floor(a.dur / a.dot.every)) + ' total)');
