@@ -286,6 +286,8 @@
       anim: 'cast', fx: [{ t: 'breakcc' }, { t: 'aura', id: 'unbound', on: 'self' }],
       desc: 'Break free of every stun, root, prison, blind, silence and slow. Use it wisely: 90 sec cooldown.' }
   };
+  A.empty_slot = { name: 'Empty slot', cls: 'none', school: 'physical', target: 'self', range: 0, cast: 0, cd: 0, cost: 0, offGcd: true, empty: true, anim: 'cast', fx: [],
+    desc: 'Nothing here yet. Defeat creatures and rivals, then walk over what they drop to fill this slot.' };
   Object.keys(A).forEach(function (id) { A[id].id = id; A[id].color = G.SCHOOLS[A[id].school]; });
 
   /* ---- Exact numbers for tooltips, generated from the tables above so they can never drift from the real values ---- */
@@ -329,6 +331,8 @@
   });
   Object.keys(G.AURAS).forEach(function (id) { G.AURAS[id].id = id; });
   G.abilitiesFor = function (cls) { return G.CLASSES[cls].abilities.concat(['unbound']); };
+  // the bar a unit actually has: its looted loadout in Spoils of War, its class kit otherwise
+  G.loadoutOf = function (u) { return u && u.loadout ? u.loadout.concat(['unbound']) : G.abilitiesFor(u.cls); };
 
   G.NAMES = {
     vanguard: ['Kordan', 'Brannoc', 'Ulfreda', 'Thane Varr', 'Grishka', 'Dunric'],

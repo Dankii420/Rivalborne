@@ -91,22 +91,30 @@
   function buildModels(S) {
     useMap(S.map || G.map.id);
     clearModels();
-    S.units.forEach(function (u) {
-      var m = null;
-      if (G.Chars3D) m = safe('chars.create', function () { return G.Chars3D.create(u.cls, u.team); });
-      if (!m) m = fallbackModel(u);
-      scene.add(m); models.set(u, m);
-    });
+    if (S.mode) return;                      // big-map modes build each model the first time it comes near the camera
+    S.units.forEach(makeModel);
+  }
+  function makeModel(u) {
+    var m = null;
+    if (G.Chars3D) m = safe('chars.create', function () { return G.Chars3D.create(u.cls, u.team); });
+    if (!m) m = fallbackModel(u);
+    scene.add(m); models.set(u, m);
+    return m;
   }
   G.unitModel = function (u) { return models.get(u) || null; };
   G._buildModels = function (S) { buildModels(S); keys = {}; };
   G._camReset = function (yaw) { cam.yaw = cam.yawT = yaw || 0; cam.pitch = cam.pitchT = 0.36; cam.dist = cam.distT = cam.boom = 330; cam.snap = true; };
   var charOpts = { alpha: 1, preview: false };
   function syncModels(S, dt, t) {
-    var us = S.units, p = S.player;
+    var us = S.units, p = S.player, lazyBuilt = false;
     for (var i = 0; i < us.length; i++) {
       var u = us[i], m = models.get(u);
       u.hidden = !!(p && !C.visible(p, u));
+      if (S.mode) {                          // cull by distance from the camera's subject; build lazily (at most one new model a frame)
+        var cdx = u.x - focus.x, cdy = u.y - focus.z, far = cdx * cdx + cdy * cdy > (m ? 1750 * 1750 : 1600 * 1600);
+        if (far) u.hidden = true;
+        else if (!m && !u.hidden && !lazyBuilt) { m = makeModel(u); lazyBuilt = true; }
+      }
       if (!m) continue;
       m.visible = !u.hidden;
       if (u.hidden) continue;
@@ -116,6 +124,7 @@
       } else {
         charOpts.alpha = u.stealth ? 0.38 : 1;
         safe('chars.update', function () { G.Chars3D.update(m, u, dt, t, charOpts); });
+        if (u.scale && u.scale !== 1) m.scale.setScalar(u.scale);
       }
     }
   }
@@ -124,11 +133,13 @@
   G.startMatch = function (cfg) {
     cfg = cfg || {};
     lastCfg = { bracket: cfg.bracket || 1, cls: G.CLASSES[cfg.cls] ? cfg.cls : 'vanguard', difficulty: cfg.difficulty || 'normal', allies: cfg.allies || null, enemies: cfg.enemies || null, map: cfg.map || null };
+    if (cfg.mode === 'spoils' && G.Spoils) { lastCfg.mode = 'spoils'; lastCfg.teamSize = cfg.teamSize || 1; lastCfg.noPlayer = !!cfg.noPlayer; }
     safe('vfx.reset', function () { G.Vfx && G.Vfx.reset(); });
     var S = E.newMatch(lastCfg, false);
     buildModels(S);
     keys = {};
     cam.yaw = cam.yawT = 0; cam.pitch = cam.pitchT = 0.36; cam.dist = cam.distT = cam.boom = 330; cam.snap = true;
+    if (S.mode && S.player) { cam.yaw = cam.yawT = Math.atan2(-S.player.y, -S.player.x); cam.pitch = cam.pitchT = 0.62; focus.x = S.player.x; focus.z = S.player.y; }   // dropping in: face the middle of the map, looking down
     safe('ui.showHud', function () { G.UI && G.UI.showHud(S); });
     safe('audio', function () { if (G.Audio) { G.Audio.init(); G.Audio.setAmbience('arena'); G.Audio.play('start'); } });
   };
@@ -147,6 +158,7 @@
   var DIFF_IDX = { easy: 0, normal: 1, hard: 2 };
   function finishMatch(S) {
     S.resultShown = true;
+    if (S.mode) { var mr = E.result(); safe('ui.showResult', function () { G.UI && G.UI.showResult(mr); }); return; }   // other game modes are unrated
     var r = E.result(), b = S.bracket, d = DIFF_IDX[S.cfg.difficulty] == null ? 1 : DIFF_IDX[S.cfg.difficulty];
     var dk = store.rating[S.cfg.difficulty] ? S.cfg.difficulty : 'normal';
     var before = store.rating[dk][b] || 1500, delta;
@@ -197,8 +209,8 @@
     useSlot: function (i, fromQueue) {
       var S = G.state, p = S && S.player;
       if (!p || !p.alive || S.phase === 'menu') return;
-      var id = G.abilitiesFor(p.cls)[i], ab = G.ABILITIES[id];
-      if (!ab) return;
+      var id = (G.loadoutOf ? G.loadoutOf(p) : G.abilitiesFor(p.cls))[i], ab = G.ABILITIES[id];
+      if (!ab || ab.empty) return;
       if (ab.target === 'enemy' && !(p.target && p.target.alive)) p.target = nearestEnemy(p);
       if (ab.cast > 0 && moveHeld() && !p.ccs.root) { if (!fromQueue) playerErr('moving', p); return; }
       var point = null, fx = Math.cos(cam.yaw), fy = Math.sin(cam.yaw);

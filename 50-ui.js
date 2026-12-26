@@ -20,7 +20,7 @@
 
   var root = null, inited = false;
   var sel = { bracket: 2, cls: 'vanguard', difficulty: 'normal', allies: ['auto', 'auto'], muted: false, page: 'play', volume: null };
-  var PAGES = [['play', 'Play'], ['classes', 'Classes'], ['online', 'Online'], ['ranks', 'Leaderboards'], ['settings', 'Settings'], ['howto', 'How to Play']];
+  var PAGES = [['play', 'Play'], ['modes', 'Game Modes'], ['classes', 'Classes'], ['online', 'Online'], ['ranks', 'Leaderboards'], ['settings', 'Settings'], ['howto', 'How to Play']];
   var page = 'play', pageAsked = false;
   var M = null;      // menu refs
   var H = null;      // hud refs (rebuilt per match)
@@ -544,7 +544,35 @@
       '.ac-res-auto{font-family:' + FONT_D + ';font-style:italic;font-size:max(11.5px,1.08em);color:#e2d9c3;letter-spacing:.06em;min-height:1.4em;text-align:center}',
       '.ac-res-auto b{font-style:normal;color:#fff3cf;font-size:1.25em;font-variant-numeric:tabular-nums;display:inline-block;min-width:1em;text-align:center}',
       '.ac-res-btns .ac-btn{font-family:' + FONT_D + ';font-size:max(12px,1.12em);padding:.7em 1.8em;text-transform:uppercase;letter-spacing:.16em}',
-      '.ac-root .ac-btn.ac-prim{color:#1b1206;font-weight:700;border-color:#f1d58a;background:linear-gradient(180deg,#ffe9a6,#e6c574 40%,#b0842f);text-shadow:0 1px 0 rgba(255,240,190,.6)}'
+      '.ac-root .ac-btn.ac-prim{color:#1b1206;font-weight:700;border-color:#f1d58a;background:linear-gradient(180deg,#ffe9a6,#e6c574 40%,#b0842f);text-shadow:0 1px 0 rgba(255,240,190,.6)}',
+      /* game modes page + Spoils of War hud */
+      '.ac-modes-na{max-width:40em;margin:4em auto;text-align:center;color:#a79f8d;font-family:' + FONT_D + ';font-style:italic;font-size:1.2em}',
+      '.ac-pipset.ac-left{min-width:0;gap:.4em;align-items:baseline;white-space:nowrap}',
+      '.ac-pipset.ac-left b{font-size:1.5em;font-weight:700;color:#ffb3a8;font-variant-numeric:tabular-nums;text-shadow:0 1px 2px #000}',
+      '.ac-pipset.ac-left span{font-size:max(9.5px,.76em);letter-spacing:.16em;text-transform:uppercase;color:#cfc5ac}',
+      '.ac-storm{letter-spacing:.12em;color:#e2d9c3;padding:.1em .7em;background:rgba(14,10,12,.8);border:1px solid rgba(201,162,74,.45);border-radius:1em;font-variant-numeric:tabular-nums}',
+      '.ac-storm.ac-warn{color:#ffb38a;border-color:#ff8a4a;box-shadow:0 0 .8em rgba(255,110,50,.45);animation:ac-stormp 1.1s ease-in-out infinite alternate}',
+      '@keyframes ac-stormp{from{filter:brightness(.9)}to{filter:brightness(1.35)}}',
+      '.ac-stormw{position:absolute;top:6.6em;left:50%;transform:translateX(-50%);display:none;flex-direction:column;align-items:center;gap:.1em;padding:.5em 1.6em;white-space:nowrap;background:linear-gradient(180deg,rgba(70,16,8,.92),rgba(26,8,6,.94));border:1px solid #ff8a4a;border-radius:.25em;box-shadow:0 0 1.8em rgba(255,90,40,.55),inset 0 0 0 1px #000}',
+      '.ac-stormw.ac-on{display:flex;animation:ac-stormw .7s ease-in-out infinite alternate}',
+      '.ac-stormw b{font-family:' + FONT_D + ';font-size:1.5em;letter-spacing:.14em;color:#ffd9b0;text-shadow:0 1px 2px #000}',
+      '.ac-stormw span{font-size:max(10px,.86em);letter-spacing:.2em;text-transform:uppercase;color:#ffb38a}',
+      '@keyframes ac-stormw{from{box-shadow:0 0 .8em rgba(255,90,40,.35),inset 0 0 0 1px #000;filter:brightness(.92)}to{box-shadow:0 0 2.4em rgba(255,90,40,.85),inset 0 0 0 1px #000;filter:brightness(1.25)}}',
+      '.ac-hud.ac-instorm .ac-ann{top:19.5vh}',
+      '.ac-prep-h{font-size:max(11px,1.05em);letter-spacing:.08em;color:#e9dcb8;text-shadow:0 1px 2px #000,0 0 .5em #000}',
+      '.ac-xp{height:.34em;margin-top:-.2em;background:#0b0a0e;border:1px solid #000;border-radius:.2em;box-shadow:0 0 0 1px rgba(201,162,74,.45);overflow:hidden}',
+      '.ac-xp i{display:block;height:100%;transform-origin:0 50%;transform:scaleX(0);background:linear-gradient(90deg,#8a5cd0,#d9a8ff);transition:transform .25s}',
+      '.ac-ab-hint{display:none;font-size:max(10.5px,.92em);letter-spacing:.06em;color:#ffe9a6;padding:.3em 1em;background:rgba(14,12,18,.82);border:1px solid rgba(201,162,74,.45);border-radius:1em;text-shadow:0 1px 2px #000;white-space:nowrap}',
+      '.ac-ab-hint.ac-on{display:block}',
+      '.ac-slot.ac-empty{background:repeating-linear-gradient(135deg,#0c0b10 0 .5em,#121117 .5em 1em);box-shadow:0 0 0 1px rgba(120,112,96,.35);cursor:default;opacity:.62}',
+      '.ac-slot.ac-empty:hover{box-shadow:0 0 0 1px rgba(160,150,128,.6)}.ac-slot.ac-empty:active{transform:none}',
+      '.ac-slot.ac-empty .ac-slot-k{color:#8d8672}',
+      '.ac-slot.ac-tier{box-shadow:0 0 0 2px var(--rc),0 0 .8em var(--rc)}',
+      '.ac-slot.ac-tier:hover{box-shadow:0 0 0 2px #fff,0 0 1em var(--rc)}',
+      '.ac-slot-r{position:absolute;right:.12em;bottom:0;font-family:' + FONT_D + ';font-size:max(10px,.9em);font-weight:700;color:#fff3cf;text-shadow:0 1px 1px #000,0 0 3px #000,0 0 3px #000;pointer-events:none}',
+      '.ac-tip-t{font-size:max(10px,.84em);font-weight:700;letter-spacing:.14em;text-transform:uppercase;margin-top:.2em}',
+      '.ac-mm{position:absolute;top:3.9em;right:1.1em;width:160px;height:160px;padding:0;overflow:hidden}',
+      '.ac-mm canvas{display:block;width:100%;height:100%}'
     ].join('\n');
     var st = document.createElement('style');
     st.id = 'ac-style';
@@ -616,6 +644,7 @@
       M.pages[pg[0]] = p;
     });
     M.badge = el('span', 'ac-badge', M.tabs.online, 'IN ROOM');
+    buildModes();
     var corner = el('div', 'ac-nav-r', nav);
     makeMuteBtn(corner);
 
@@ -834,6 +863,17 @@
     if (N && !N.onChange) N.onChange = refreshNet;
     if (M.playOnline) M.playOnline.textContent = N && N.inRoom ? 'Back to the room' : 'Take it online';
   }
+  function buildModes() {                      // GAME MODES page: filled by the Spoils module (it loads after this file)
+    if (!M || M.modesBuilt) return;
+    var pg = M.pages.modes, okm = false;
+    if (G.Spoils && G.Spoils.buildPage) {
+      try {
+        G.Spoils.buildPage(pg, { showPage: showPage, getCls: function () { return sel.cls; }, getDifficulty: function () { return sel.difficulty; } });
+        okm = true; M.modesBuilt = true;
+      } catch (e) { try { console.error('modes page', e); } catch (e2) { /* ignore */ } }
+    }
+    if (!okm) { pg.textContent = ''; el('div', 'ac-modes-na', pg, 'Game modes are unavailable right now.'); }
+  }
   function showPage(name) {
     var ok = false, i;
     for (i = 0; i < PAGES.length; i++) if (PAGES[i][0] === name) ok = true;
@@ -842,6 +882,7 @@
     if (was !== name && M) { try { G.Audio && G.Audio.play('tab', { vol: 0.5 }); } catch (e) {} }
     if (sel.page !== name) { sel.page = name; savePrefs(); }
     if (!M) return;
+    if (name === 'modes') buildModes();
     if (name === 'ranks' && G.Ranks && G.Ranks.show) { try { G.Ranks.show(M.pages.ranks); } catch (e) { /* ignore */ } }
     for (i = 0; i < PAGES.length; i++) {
       var id = PAGES[i][0], on = id === name;
@@ -1124,7 +1165,7 @@
     }
   }
 
-  function buildUnitFrame(side) {
+  function buildUnitFrame(side, sp) {
     var f = { unit: undefined, cls: null };
     var w = el('div', 'ac-uf ac-uf-' + side, hudEl);
     f.wrap = node(w);
@@ -1146,6 +1187,10 @@
     f.res.txt = node(el('div', 'ac-bartxt', f.res.el));
     f.foe = node(f.hp.fill.el);
     f.hpKey = -1; f.resKey = -1;
+    if (sp) {
+      f.sp = true; f.lvlKey = null;
+      if (side === 'p') { var xp = el('div', 'ac-xp', w); xp.title = 'Experience'; f.xp = node(el('i', null, xp)); }
+    }
     return f;
   }
   function bindUnitFrame(f, u) {
@@ -1154,9 +1199,9 @@
     sClass(f.wrap, 'ac-off', false);
     var k = clsOf(u.cls);
     sText(f.name, u.name || k.name);
-    sText(f.clsTxt, k.name);
-    f.clsEl.style.color = k.color;
-    f.port.style.setProperty('--tc', TEAM[u.team] || '#c9a24a');
+    if (f.sp) { f.lvlKey = null; f.clsEl.style.color = u.isMob ? (u.elite ? '#ffd76a' : '#cfc3a6') : '#e6c574'; }
+    else { sText(f.clsTxt, k.name); f.clsEl.style.color = k.color; }
+    f.port.style.setProperty('--tc', TEAM[u.team] || (f.sp ? (u.isMob ? '#b9a888' : '#ff5a4a') : '#c9a24a'));
     sClass(f.foe, 'ac-foe', u.team !== 0);
     f.res.fill.el.style.background = k.resource.color;
     if (f.cls !== u.cls) { f.cls = u.cls; drawPortrait(f.cv, u.cls); }
@@ -1179,6 +1224,14 @@
     if (f.resKey !== r) { f.resKey = r; f.res.txt.el.textContent = r + ' ' + clsOf(u.cls).resource.name; }
     updAuras(f.auras, u);
     if (f.cast) updCast(f.cast, u);
+    if (f.sp) {
+      var lk = u.isMob ? (u.elite ? -2 : -1) : (u.level || 1);
+      if (f.lvlKey !== lk) { f.lvlKey = lk; sText(f.clsTxt, lk === -2 ? 'Elite creature' : lk === -1 ? 'Creature' : 'Level ' + lk); }
+      if (f.xp) {
+        var need = G.Spoils && G.Spoils.xpFor ? G.Spoils.xpFor(u.level || 1) : 0, maxL = (G.Spoils && G.Spoils.MAX_LEVEL) || 10;
+        sScale(f.xp, (u.level || 1) >= maxL ? 1 : need > 0 ? (u.xp || 0) / need : 0);
+      }
+    }
   }
 
   function buildSmallFrame(parent, u, idx, enemy) {
@@ -1253,9 +1306,17 @@
 
   function buildSlot(parent, id, i) {
     var a = abOf(id) || { name: id, cd: 0 };
-    var e = el('div', 'ac-slot' + (id === 'unbound' ? ' ac-ubs' : ''), parent);
-    setIcon(e, id, 64);
-    var s = { id: id, ab: a, base: e.className, el: e, state: node(e) };
+    var sp = !!(H && H.sp), pl = H && H.player, empty = sp && (id === 'empty_slot' || !!a.empty);
+    var ti = null, rank = 1;
+    if (sp && !empty) {
+      try { ti = G.Spoils && G.Spoils.tierInfo ? G.Spoils.tierInfo(id) : null; } catch (e0) { ti = null; }
+      rank = (pl && pl.ranks && pl.ranks[id]) || 1;
+    }
+    var e = el('div', 'ac-slot' + (id === 'unbound' ? ' ac-ubs' : '') + (empty ? ' ac-empty' : '') + (ti ? ' ac-tier' : ''), parent);
+    if (!empty) setIcon(e, id, 64);
+    if (ti) e.style.setProperty('--rc', ti.color);
+    var s = { id: id, ab: a, base: e.className, el: e, state: node(e), empty: empty, tier: ti, rank: rank, tot: a.cd || 0 };
+    if (pl && pl.free && !(a.cast > 0) && s.tot < 3) s.tot = 3;   // the engine gives spammable instants a short cooldown when abilities are free
     s.state.v = s.base;
     el('div', 'ac-slot-tint', e);
     var cd = el('div', 'ac-slot-cd', e);
@@ -1264,7 +1325,8 @@
     el('div', 'ac-slot-k', e, keyFor(i));
     s.q = node(el('div', 'ac-slot-q', e));
     s.flashEl = el('div', 'ac-slot-fl', e); s.flashAlt = false;
-    e.addEventListener('click', function () { if (G.Input && G.Input.useSlot) G.Input.useSlot(i); else flashSlot(i); });
+    if (rank > 1) el('div', 'ac-slot-r', e, rank >= 3 ? 'III' : 'II');
+    e.addEventListener('click', function () { if (s.empty) return; if (G.Input && G.Input.useSlot) G.Input.useSlot(i); else flashSlot(i); });
     e.addEventListener('mouseenter', function () { showTip(i); });
     e.addEventListener('mouseleave', function () { hideTip(); });
     return s;
@@ -1277,12 +1339,22 @@
   }
   function showTip(i) {
     if (!H) return;
-    var s = H.slots[i], a = s.ab, k = clsOf(H.player.cls), tip = H.tip;
+    var s = H.slots[i];
+    if (!s) return;
+    var a = s.ab, k = clsOf(H.player.cls), tip = H.tip;
     tip.textContent = '';
-    var n = el('div', 'ac-tip-n', tip, a.name || s.id);
+    var n = el('div', 'ac-tip-n', tip, s.empty ? 'Empty slot' : (a.name || s.id));
     el('span', null, n, keyFor(i));
-    el('div', 'ac-tip-m', tip, abilityMeta({ cost: a.cost || 0, cast: a.cast || 0, range: a.range || 0, cd: a.cd || 0, offGcd: a.offGcd }, k));
-    el('div', 'ac-tip-d', tip, a.desc || '');
+    if (s.empty) {
+      el('div', 'ac-tip-d', tip, 'Nothing here yet. Defeat creatures or open chests, then walk over the glowing orb they drop to put an ability on this key.');
+    } else {
+      if (s.tier) {
+        var tl = el('div', 'ac-tip-t', tip, s.tier.name + (s.rank > 1 ? '  \u00B7  Rank ' + s.rank + ' (+' + Math.round(((G.Spoils && G.Spoils.RANK_BONUS) || 0.15) * 100 * (s.rank - 1)) + '% damage and healing)' : '  \u00B7  Rank 1'));
+        tl.style.color = s.tier.color;
+      }
+      el('div', 'ac-tip-m', tip, abilityMeta({ cost: H.player.free ? 0 : (a.cost || 0), cast: a.cast || 0, range: a.range || 0, cd: H.sp ? s.tot : (a.cd || 0), offGcd: a.offGcd }, k));
+      el('div', 'ac-tip-d', tip, a.desc || '');
+    }
     tip.classList.add('ac-on');
     var bar = H.bar, left = s.el.offsetLeft + s.el.offsetWidth / 2 - tip.offsetWidth / 2;
     left = Math.max(0, Math.min(bar.offsetWidth - tip.offsetWidth, left));
@@ -1296,6 +1368,8 @@
     H = { state: state, player: p, nUnits: state.units.length, frame: 0, prevPhase: state.phase, fightT: 0, slots: [],
       party: [], foes: [], pips: [[], []], annQ: [], annBusy: false, annAlt: false, errAlt: false, errAt: -1e9,
       pressT: p.pressed ? p.pressed.t : null };
+    var sp = state.mode === 'spoils';
+    H.sp = sp;
 
     /* top centre */
     var top = el('div', 'ac-top', hudEl);
@@ -1305,13 +1379,24 @@
     var p1 = el('div', 'ac-pipset', tm);
     for (i = 0; i < state.units.length; i++) {
       u = state.units[i];
+      if (sp && u.team !== 0) continue;                        // spoils: only your own team gets pips
       var pip = el('div', 'ac-pip', u.team === 0 ? p0 : p1);
       pip.style.setProperty('--pc', TEAM[u.team] || '#888');
       H.pips[u.team === 0 ? 0 : 1].push(node(pip));
     }
     var sub = el('div', 'ac-top-sub', top);
     var br = BRACKETS[(state.bracket || 1) - 1] || BRACKETS[0];
-    el('span', null, sub, br.tag + ' ' + br.name);
+    if (sp) {
+      p1.className = 'ac-pipset ac-left';
+      H.left = node(el('b', null, p1)); H.leftL = node(el('span', null, p1)); H.leftK = -1;
+      el('span', null, sub, (G.Spoils && G.Spoils.NAME) || 'Spoils of War');
+      var stEl = el('span', 'ac-storm', sub);
+      H.storm = node(stEl); H.stormC = node(stEl); H.stormK = null;
+      H.stormW = node(el('div', 'ac-stormw', hudEl));
+      H.inStorm = node(hudEl); hudEl.classList.remove('ac-instorm');
+      el('b', null, H.stormW.el, 'YOU ARE IN THE ASHSTORM');
+      el('span', null, H.stormW.el, 'get back inside the ring');
+    } else el('span', null, sub, br.tag + ' ' + br.name);
     var damp = el('div', 'ac-damp', sub);
     damp.title = 'Dampening: healing and absorbs are reduced';
     setIcon(el('i', null, damp), 'dampening', 32);
@@ -1329,13 +1414,15 @@
     for (i = 0; i < state.units.length; i++) {
       u = state.units[i];
       if (u.team === 0) H.party.push(buildSmallFrame(party, u, pi++, false));
+      else if (sp) continue;                                   // spoils: far too many hostiles for frames; the target frame covers it
       else H.foes.push(buildSmallFrame(arena, u, ei++, true));
     }
 
     /* centre messages */
     var prep = el('div', 'ac-prep', hudEl);
-    el('div', 'ac-prep-l', prep, 'The gates open in\u2026');
+    el('div', 'ac-prep-l', prep, sp ? 'Dropping in\u2026' : 'The gates open in\u2026');
     H.prep = node(prep); H.prepN = node(el('div', 'ac-prep-n', prep)); H.prepAlt = false;
+    if (sp) el('div', 'ac-prep-h', prep, 'Steer with WASD. Defeat creatures, open chests, walk over what they drop.');
     H.fight = node(el('div', 'ac-fight', hudEl, 'FIGHT!'));
     H.annEl = el('div', 'ac-ann', hudEl);
     var ccw = el('div', 'ac-ccw', hudEl);
@@ -1347,19 +1434,95 @@
     H.errEl = el('div', 'ac-err', hudEl);
 
     /* unit frames */
-    H.pf = buildUnitFrame('p');
-    H.tf = buildUnitFrame('t');
+    H.pf = buildUnitFrame('p', sp);
+    H.tf = buildUnitFrame('t', sp);
     bindUnitFrame(H.pf, p);
     bindUnitFrame(H.tf, null);
 
     /* action bar */
     var ab = el('div', 'ac-ab', hudEl);
     H.cast = buildCast(ab);
+    if (sp) H.hint = node(el('div', 'ac-ab-hint', ab, 'Defeat creatures or open chests, then walk over the glowing orbs to gain abilities'));
     var bar = el('div', 'ac-panel ac-ab-bar', ab);
     H.bar = bar;
-    var ids = abilitiesFor(p.cls);
-    for (i = 0; i < ids.length; i++) H.slots.push(buildSlot(bar, ids[i], i));
     H.tip = el('div', 'ac-panel ac-tip', bar);
+    buildSlots(p);
+
+    /* minimap (spoils only) */
+    if (sp) {
+      var mm = el('div', 'ac-panel ac-mm', hudEl), mc = el('canvas', null, mm);
+      mc.width = mc.height = 320;
+      H.mm = mc; H.mmCtx = mc.getContext('2d'); H.mmT = 1;
+    }
+  }
+  function loadoutIds(p) {
+    var ids = null;
+    try { if (G.loadoutOf) ids = G.loadoutOf(p); } catch (e) { ids = null; }
+    return ids && ids.length ? ids : abilitiesFor(p.cls);
+  }
+  function buildSlots(p) {                      // (re)build just the action-bar slots; spoils calls this whenever the loadout changes
+    var i, bar = H.bar, ids = loadoutIds(p), owned = 0;
+    hideTip();
+    for (i = 0; i < H.slots.length; i++) if (H.slots[i].el.parentNode === bar) bar.removeChild(H.slots[i].el);
+    H.slots = [];
+    for (i = 0; i < ids.length; i++) {
+      H.slots.push(buildSlot(bar, ids[i], i));
+      if (ids[i] !== 'empty_slot' && ids[i] !== 'unbound') owned++;
+    }
+    bar.appendChild(H.tip);
+    H.loadVer = p.loadVer;
+    if (H.hint) sClass(H.hint, 'ac-on', owned === 0);
+  }
+  function drawMinimap(state, p) {
+    var c = H.mmCtx, W = 320, k = W / 4000, us = state.units, i, u, st = state.storm, x, y, r, d2, R2 = 900 * 900;
+    if (!c) return;
+    function mx(v) { return (v + 2000) * k; }
+    c.setTransform(1, 0, 0, 1, 0, 0);
+    c.fillStyle = '#1b1a16'; c.fillRect(0, 0, W, W);
+    if (st) {
+      c.beginPath(); c.rect(0, 0, W, W); c.arc(mx(st.x), mx(st.y), Math.max(0, st.r * k), 0, Math.PI * 2, true);
+      c.fillStyle = 'rgba(190,60,30,.42)'; c.fill('evenodd');
+      c.beginPath(); c.arc(mx(st.x), mx(st.y), Math.max(0, st.r * k), 0, Math.PI * 2);
+      c.lineWidth = 3; c.strokeStyle = '#ff8a4a'; c.stroke();
+      if (st.r1 != null && st.r > st.r1 + 1) {
+        c.beginPath(); c.arc(mx(st.x), mx(st.y), st.r1 * k, 0, Math.PI * 2);
+        c.lineWidth = 1.5; c.strokeStyle = 'rgba(255,255,255,.4)'; c.setLineDash([5, 5]); c.stroke(); c.setLineDash([]);
+      }
+    }
+    var ch = state.chests || [];
+    for (i = 0; i < ch.length; i++) {
+      if (ch[i].open) continue;
+      x = mx(ch[i].x); y = mx(ch[i].y);
+      c.fillStyle = '#000'; c.fillRect(x - 5, y - 5, 10, 10);
+      c.fillStyle = ch[i].kind === 'gilded' ? '#ffd24a' : '#b07a3c'; c.fillRect(x - 3.5, y - 3.5, 7, 7);
+    }
+    var lo = state.loot || [];
+    for (i = 0; i < lo.length; i++) {
+      d2 = (lo[i].x - p.x) * (lo[i].x - p.x) + (lo[i].y - p.y) * (lo[i].y - p.y);
+      if (d2 > R2) continue;
+      var ti = null; try { ti = G.Spoils.tierInfo(lo[i].ab); } catch (e) { ti = null; }
+      c.beginPath(); c.arc(mx(lo[i].x), mx(lo[i].y), 4.5, 0, Math.PI * 2);
+      c.fillStyle = (ti && ti.color) || '#fff'; c.fill(); c.lineWidth = 1.5; c.strokeStyle = '#000'; c.stroke();
+    }
+    for (i = 0; i < us.length; i++) {
+      u = us[i];
+      if (!u.alive || u === p) continue;
+      x = mx(u.x); y = mx(u.y);
+      if (u.team === p.team) { r = 6; c.fillStyle = '#4aa3ff'; }
+      else {
+        d2 = (u.x - p.x) * (u.x - p.x) + (u.y - p.y) * (u.y - p.y);
+        if (d2 > R2 || !isVisible(p, u)) continue;
+        if (u.isMob) { r = u.elite ? 5.5 : 3; c.fillStyle = u.elite ? '#e6c574' : '#a9a294'; }
+        else { r = 5.5; c.fillStyle = '#ff5a4a'; }
+      }
+      c.beginPath(); c.arc(x, y, r, 0, Math.PI * 2); c.fill();
+      if (r > 4) { c.lineWidth = 1.5; c.strokeStyle = '#000'; c.stroke(); }
+    }
+    x = mx(p.x); y = mx(p.y);
+    c.save(); c.translate(x, y); c.rotate(typeof p.aim === 'number' ? p.aim : 0);
+    c.beginPath(); c.moveTo(11, 0); c.lineTo(-7, 7); c.lineTo(-3, 0); c.lineTo(-7, -7); c.closePath();
+    c.fillStyle = p.alive ? '#7fe08a' : '#777'; c.fill(); c.lineWidth = 2; c.strokeStyle = '#04140a'; c.stroke();
+    c.restore();
   }
 
   function updSlots(p, checkState) {
@@ -1367,8 +1530,10 @@
     var q = p.queued ? p.queued.slot : -1;
     for (i = 0; i < H.slots.length; i++) {
       s = H.slots[i];
+      if (s.empty) continue;
       cd = cdLeft(p, s.id);
-      tot = s.ab.cd || 0;
+      tot = s.tot;
+      if (H.sp && !tot && cd > 0.02) tot = 3;
       isG = false; frac = 0;
       if (cd > 0.02 && tot > 0) frac = cd / tot;
       if (!s.ab.offGcd && gcd > 0.02 && gcd > cd) { frac = gcd / gmax; isG = true; }
@@ -1386,7 +1551,7 @@
         r = null;
         if (G.Combat && G.Combat.canCast) { try { r = G.Combat.canCast(p, s.id); } catch (e) { r = null; } }
         st = s.base;
-        if (r === 'res') st += ' ac-s-res';
+        if (r === 'res') { if (!p.free) st += ' ac-s-res'; }
         else if (r === 'range' || r === 'los' || r === 'notarget' || r === 'tooclose') st += ' ac-s-range';
         else if (r === 'cc' || r === 'silenced' || r === 'dead') st += ' ac-s-lock';
         sClassName(s.state, st);
@@ -1415,6 +1580,24 @@
     if (H.timer.v !== k) { H.timer.v = k; H.timer.el.textContent = mmss(k); }
     var us = state.units, a0 = 0, a1 = 0;
     for (i = 0; i < us.length; i++) if (us[i].alive) { if (us[i].team === 0) a0++; else a1++; }
+    if (H.sp) {
+      a1 = 0;
+      n = state.teamsLeft || 0;
+      if (H.leftK !== n) { H.leftK = n; sText(H.left, '' + n); sText(H.leftL, (state.teamSize === 1 ? (n === 1 ? 'fighter' : 'fighters') : (n === 1 ? 'team' : 'teams')) + ' left'); }
+      var stm = state.storm, sk = '', out = false;
+      if (stm) {
+        var wl = stm.wait - (state.time || 0);
+        if (state.phase === 'prep' || wl > 0) { wl = Math.max(0, Math.ceil(wl)); sk = 'Ashstorm closes in ' + Math.floor(wl / 60) + ':' + (wl % 60 < 10 ? '0' : '') + (wl % 60); sClass(H.stormC, 'ac-warn', false); }
+        else { sk = (state.time || 0) > stm.wait + stm.dur ? 'Ashstorm at its tightest' : 'Ashstorm closing'; sClass(H.stormC, 'ac-warn', true); }
+        if (H.stormK !== sk) { H.stormK = sk; H.storm.el.textContent = sk; }
+        out = !!p.alive && state.phase === 'fight' && Math.sqrt((p.x - stm.x) * (p.x - stm.x) + (p.y - stm.y) * (p.y - stm.y)) > stm.r;
+      }
+      sClass(H.stormW, 'ac-on', out);
+      sClass(H.inStorm, 'ac-instorm', out);                    // moves announcements clear of the banner
+      if (H.loadVer !== p.loadVer) buildSlots(p);
+      H.mmT += dt || 0.016;
+      if (H.mmT >= 0.1) { H.mmT = 0; try { drawMinimap(state, p); } catch (eM) { /* ignore */ } }
+    }
     if (H.alive[0] !== a0) { H.alive[0] = a0; for (i = 0; i < H.pips[0].length; i++) sClass(H.pips[0][i], 'ac-out', H.pips[0].length - 1 - i >= a0); }
     if (H.alive[1] !== a1) { H.alive[1] = a1; for (i = 0; i < H.pips[1].length; i++) sClass(H.pips[1][i], 'ac-out', i >= a1); }
     k = Math.round((state.dampening || 0) * 100);
@@ -1476,7 +1659,7 @@
       npFont.big = '700 ' + (15 * k).toFixed(1) + 'px ' + FONT_U;
       npFont.small = '700 ' + (12 * k).toFixed(1) + 'px ' + FONT_U;
     }
-    var bw = 78 * k, bh = 8 * k, o = 1.6 * k;
+    var bw = 78 * k, bh = 8 * k, o = 1.6 * k, sp = state.mode === 'spoils', nm;
     ctx.save();
     ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic'; ctx.lineJoin = 'round';
     for (i = 0; i < us.length; i++) {
@@ -1495,7 +1678,7 @@
       ctx.fillRect(bx - o, by - o, bw + o * 2, bh + o * 2);
       ctx.fillStyle = '#17141a';
       ctx.fillRect(bx, by, bw, bh);
-      ctx.fillStyle = u.team === 0 ? (u.isPlayer ? '#5fd07a' : '#4aa3ff') : '#ff5a4a';
+      ctx.fillStyle = u.team === 0 ? (u.isPlayer ? '#5fd07a' : '#4aa3ff') : u.isMob ? (u.elite ? '#e0b64e' : '#b3a586') : '#ff5a4a';
       ctx.fillRect(bx, by, bw * hf, bh);
       ctx.fillStyle = 'rgba(255,255,255,.28)';
       ctx.fillRect(bx, by, bw * hf, bh * 0.4);
@@ -1511,9 +1694,15 @@
       /* name */
       ctx.font = npFont.big;
       ctx.lineWidth = 3.2 * k; ctx.strokeStyle = 'rgba(0,0,0,.88)';
-      ctx.strokeText(u.name, x, cy);
-      ctx.fillStyle = u.isPlayer ? '#fff1c2' : TEAM_LIGHT[u.team === 0 ? 0 : 1];
-      ctx.fillText(u.name, x, cy);
+      nm = u.name;
+      if (u.isMob) { if (u.elite) nm = '\u2605 ' + nm; }
+      else if (sp) {
+        if (u._npL !== u.level || u._npB !== u.name) { u._npL = u.level; u._npB = u.name; u._npN = 'Lv ' + (u.level || 1) + ' ' + u.name; }
+        nm = u._npN;
+      }
+      ctx.strokeText(nm, x, cy);
+      ctx.fillStyle = u.isPlayer ? '#fff1c2' : u.isMob ? (u.elite ? '#ffd76a' : '#d6cab0') : TEAM_LIGHT[u.team === 0 ? 0 : 1];
+      ctx.fillText(nm, x, cy);
       cy -= 19 * k;
 
       /* cast bar */
@@ -1571,12 +1760,13 @@
     resultEl.textContent = '';
     resultEl.className = 'ac-layer ac-result' + (result.win ? '' : ' ac-loss');
     var box = el('div', 'ac-panel ac-res-box', resultEl);
-    el('div', 'ac-res-title', box, result.win ? 'VICTORY' : 'DEFEAT');
+    el('div', 'ac-res-title', box, result.title || (result.win ? 'VICTORY' : 'DEFEAT'));
     var br = BRACKETS[(result.bracket || 1) - 1] || BRACKETS[0];
-    el('div', 'ac-res-sub', box, br.tag + ' ' + br.name + '  \u00B7  Match length ' + mmss(result.duration || 0));
+    el('div', 'ac-res-sub', box, (result.sub != null ? String(result.sub) : br.tag + ' ' + br.name + '  \u00B7  ') + 'Match length ' + mmss(result.duration || 0));
 
     var before = Math.round(result.ratingBefore != null ? result.ratingBefore : ratingOf(br.id));
     var after = Math.round(result.ratingAfter != null ? result.ratingAfter : before), delta = after - before;
+    if (!result.noRating) {
     var rate = el('div', 'ac-res-rate', box);
     setIcon(el('i', null, rate), 'rating', 64);
     var rc = el('div', null, rate);
@@ -1591,6 +1781,7 @@
       rn.textContent = '' + Math.round(before + delta * (1 - Math.pow(1 - f, 3)));
       resAnim = window.requestAnimationFrame(step);
     })();
+    }
 
     var units = result.units || [], best = -1, mvp = null;
     units.forEach(function (u) { var v = (u.dmg || 0) + (u.heal || 0); if (v > best) { best = v; mvp = u; } });
@@ -1599,9 +1790,10 @@
     ['Combatant', 'Damage', 'Healing', 'CC', 'Kills'].forEach(function (h) { el('span', null, hd, h); });
     var winTeam = result.win ? 0 : 1;
     [0, 1].forEach(function (team) {
-      var th = el('div', 'ac-sb-t', sb), ts = el('span', null, th, (G.TEAM_NAMES && G.TEAM_NAMES[team]) || ('Team ' + (team + 1)));
+      var th = el('div', 'ac-sb-t', sb), ts = el('span', null, th, (result.teamNames && result.teamNames[team]) || (G.TEAM_NAMES && G.TEAM_NAMES[team]) || ('Team ' + (team + 1)));
       th.style.setProperty('--tc', TEAM[team]);
-      el('em', null, ts, team === winTeam ? 'Victorious' : 'Defeated');
+      var tag = result.teamTags && result.teamTags[team] != null ? String(result.teamTags[team]) : (team === winTeam ? 'Victorious' : 'Defeated');
+      if (tag) el('em', null, ts, tag);
       units.forEach(function (u) {
         if (u.team !== team) return;
         var k = clsOf(u.cls);
@@ -1643,10 +1835,11 @@
       }, 1000);
     } else {
       btns = el('div', 'ac-res-btns', box);
-      var again = el('button', 'ac-btn ac-prim', btns, 'Fight Again'); again.type = 'button';
+      var spm = result.mode === 'spoils';
+      var again = el('button', 'ac-btn ac-prim', btns, spm ? 'Drop in again' : 'Fight Again'); again.type = 'button';
       again.addEventListener('click', function () { again.blur(); sfx('click'); if (G.rematch) G.rematch(); });
-      var back = el('button', 'ac-btn', btns, 'Main menu'); back.type = 'button';
-      back.addEventListener('click', function () { back.blur(); sfx('click'); showPage('play'); if (G.toMenu) G.toMenu(); else showMenu(); });
+      var back = el('button', 'ac-btn', btns, spm ? 'Game modes' : 'Main menu'); back.type = 'button';
+      back.addEventListener('click', function () { back.blur(); sfx('click'); showPage(spm ? 'modes' : 'play'); if (G.toMenu) G.toMenu(); else showMenu(); });
     }
     hideTip();
   }
@@ -1723,7 +1916,7 @@
   G.UI = {
     init: init, showMenu: showMenu, showHud: showHud, update: update, drawWorld: drawWorld,
     announce: announce, error: error, showResult: showResult,
-    showPage: function (name) { pageAsked = true; showPage(name); },   // 'play'|'classes'|'online'|'settings'|'howto'; works while the menu is hidden too
+    showPage: function (name) { pageAsked = true; showPage(name); },   // 'play'|'modes'|'classes'|'online'|'settings'|'howto'; works while the menu is hidden too
     getPage: function () { return page; },
     getSel: function () { return { cls: sel.cls, bracket: sel.bracket, difficulty: sel.difficulty }; },
     setClass: setClass,                                                // shared class selection (solo + online)

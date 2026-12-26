@@ -100,7 +100,9 @@
     if (!u.alive) return 'dead';
     if (S.sim !== 'fight') return 'phase';
     if (ab.cancel) { var ca = cancelAura(u, ab); if (ca) return ca.dur - ca.t > 0.5 ? null : 'cd'; }
-    if (ab.cls !== 'all' && ab.cls !== u.cls) return 'cd';
+    if (ab.empty) return 'cd';
+    if (u.loadout) { if (ab.cls !== 'all' && u.loadout.indexOf(abId) < 0) return 'cd'; }
+    else if (ab.cls !== 'all' && ab.cls !== u.cls) return 'cd';
     var cc = u.ccs;
     if (u.dash) return 'cc';
     if ((cc.stun || cc.incap || cc.fear) && !ab.usableWhileCC) return 'cc';
@@ -108,7 +110,7 @@
     if ((u.cds[abId] || 0) > 0) return 'cd';
     if (!ab.offGcd && u.gcd > 0) return 'gcd';
     if (u.cast && !ab.offGcd) return 'casting';
-    if (u.res < ab.cost) return 'res';
+    if (!u.free && u.res < ab.cost) return 'res';
     if (ab.target === 'enemy' || ab.target === 'ally') {
       var t = resolveTarget(u, ab, target);
       if (!t) return 'notarget';
@@ -202,8 +204,9 @@
 
   /* ---------- firing & effects ---------- */
   function fire(u, ab, t, point) {
-    u.res = Math.max(0, u.res - ab.cost);
-    if (ab.cd > 0) u.cds[ab.id] = ab.cd;
+    if (!u.free) u.res = Math.max(0, u.res - ab.cost);
+    var cdv = ab.cd; if (u.free && !(ab.cast > 0) && cdv < 3) cdv = 3;   // loot mode: nothing costs a resource, so spammable instants get a short cooldown
+    if (cdv > 0) u.cds[ab.id] = cdv;
     if (!ab.offGcd && !(ab.cast > 0)) { u.gcd = u.gcdMax = 1; }
     var ctx = { stealth: u.stealth };
     if (u.stealth && !ab.keepStealth) breakStealth(u);
@@ -369,8 +372,10 @@
     for (i = 0; i < src.auras.length; i++) if (src.auras[i].def.dmgDone) amt *= src.auras[i].def.dmgDone;
     for (i = 0; i < tgt.auras.length; i++) if (tgt.auras[i].def.dmgTaken) amt *= tgt.auras[i].def.dmgTaken;
     amt *= G.DMG_MUL;   // global damage tuning (see 10-data.js)
+    if (src.lvlMul) amt *= src.lvlMul;                                         // Spoils of War: fighter level
+    if (src.ranks && src.ranks[abId] > 1) amt *= 1 + 0.15 * (src.ranks[abId] - 1);   // Spoils of War: ability rank
     if (S.bracket === 1 && G.DUEL) { var dm = G.DUEL[src.cls] && G.DUEL[src.cls][tgt.cls]; if (dm) amt *= dm; }   // 1v1 only: per-matchup duel tuning
-    if (src.team === 1 && !S.demo) amt *= S.diff.dmgMul;
+    if (src.team === 1 && !S.demo && !S.mode) amt *= S.diff.dmgMul;
     var crit = !dot && Math.random() < G.CRIT.chance;
     if (crit) amt *= G.CRIT.mul;
     amt = Math.round(amt);
@@ -409,6 +414,7 @@
   function heal(src, tgt, amt, abId) {
     if (!tgt.alive) return;
     for (var i = 0; i < tgt.auras.length; i++) if (tgt.auras[i].def.healTaken) amt *= tgt.auras[i].def.healTaken;
+    if (src.ranks && src.ranks[abId] > 1) amt *= 1 + 0.15 * (src.ranks[abId] - 1);
     amt *= (1 - S.dampening);
     var actual = Math.round(Math.min(amt, tgt.maxHp - tgt.hp));
     if (actual <= 0) return;
@@ -426,7 +432,8 @@
     if (src && src !== u) src.stats.kills++;
     emit('death', { u: u });
     sfx('death', u);
-    if (S && !S.demo) {
+    if (S && S.mode && G.Spoils) { try { G.Spoils.onKill(u, src); } catch (e) { console.error('spoils kill', e); } }
+    else if (S && !S.demo) {
       sfx(u.team === 1 ? 'cheer' : 'gasp', null, 0.8);
       announce(u.name + ' has fallen', u.team === 1 ? 'good' : 'bad');
     }
@@ -568,6 +575,7 @@
   }
 
   E.newMatch = function (cfg, demo) {
+    if (cfg && cfg.mode === 'spoils' && G.Spoils) { nextId = 1; S = G.state = G.Spoils.newMatch(cfg, mkUnit); S.units.forEach(recomputeCC); return S; }
     var n = cfg.bracket || 1, used = {}, i;
     G.setMap(G.MAPS[cfg.map] ? cfg.map : G.pick(G.MAP_ORDER));
     function nm(cls) {
@@ -669,7 +677,9 @@
     if (S.sim === 'fight') u.res = G.clamp(u.res + cls.resource.regen * dt, 0, u.maxRes);
     // out of combat = no damage taken for 6 seconds
     u.ooc = S.sim === 'fight' && S.t - u.lastHurt >= C.OOC_TIME;
-    if (u.ooc) {
+    if (u.ooc && S.mode) {
+      if (u.hp < u.maxHp && !u.isMob) { u.oocT += dt; if (u.oocT >= 1) { u.oocT -= 1; heal(u, u, u.maxHp * 0.03, 'unbroken'); } } else u.oocT = 0;
+    } else if (u.ooc) {
       if (u.cls === 'vanguard' && u.hp < u.maxHp) {           // Vanguard: second wind, 2% health per second
         u.oocT += dt;
         if (u.oocT >= 1) { u.oocT -= 1; heal(u, u, u.maxHp * 0.02, 'iron_resolve'); }
@@ -706,12 +716,15 @@
       if (cc.root) { mx = my = 0; }
       if ((mx || my) && u.cast && !cc.fear) stopCast(u, false);
       if (mx || my) {
-        var sp = cls.speed * cc.slow;
+        var sp = (u.speed || cls.speed) * cc.slow * (u.glide ? 2.6 : 1);
         u.x += mx * sp * dt; u.y += my * sp * dt;
       }
     }
     // jumping (cosmetic hop, like any MMO): simple ballistic arc while not dashing
-    if (!u.dash && (u.jz > 0 || u.vz > 0)) {
+    if (u.glide) {                       // loot mode drop-in: a steady, steerable descent
+      u.jz -= u.glide * dt; u.vz = 0;
+      if (u.jz <= 0) { u.jz = 0; u.glide = 0; emit('blink', { u: u, ab: 'vault', x0: u.x, y0: u.y, x1: u.x, y1: u.y }); sfx('land', u, 0.7); }
+    } else if (!u.dash && (u.jz > 0 || u.vz > 0)) {
       u.jz += u.vz * dt; u.vz -= 980 * dt;
       if (u.jz <= 0) { u.jz = 0; u.vz = 0; }
     }
@@ -726,7 +739,7 @@
       }
     }
     G.clampArena(u, G.UNIT_R + 4);
-    if (S.sim === 'prep') { // stay in the starting pen until the gates open
+    if (S.sim === 'prep' && !S.mode) { // stay in the starting pen until the gates open
       if (u.team === 0) u.x = Math.min(u.x, -G.map.penX); else u.x = Math.max(u.x, G.map.penX);
     }
     // multi-level maps: feet follow the ground; u.z is the absolute height (ground + jump/leap offset)
@@ -750,7 +763,7 @@
         if (t && t !== u) {
           if (G.dist(u, t) > ab.range * 1.25 || !C.los(u.x, u.y, t.x, t.y)) ok = false;
         }
-        if (u.res < ab.cost) ok = false;
+        if (!u.free && u.res < ab.cost) ok = false;
         emit('castEnd', { u: u, ab: cs.ab, ok: ok });
         if (ok) fire(u, ab, t, cs.point);
         else if (u.isPlayer && G.UI && G.UI.error) G.UI.error('Target not in line of sight');
@@ -759,7 +772,7 @@
 
     // auto-attack
     if (u.swingT > 0) u.swingT -= dt;
-    var au = cls.auto, tg = u.target;
+    var au = u.auto || cls.auto, tg = u.target;
     // players only auto-attack once they have engaged (used an attack, or right-clicked the enemy); merely having a target does nothing
     if (au && ((!u.isPlayer && !u.human) || u.autoOn) && S.sim === 'fight' && u.swingT <= 0 && tg && tg.alive && tg.team !== u.team && !u.stealth && !u.cast && !u.dash &&
       !(cc.stun || cc.incap || cc.fear) && !hasBreakable(tg)) {
@@ -868,14 +881,14 @@
       S.phaseT -= dt;
       if (S.phaseT <= 0) {
         S.sim = 'fight'; S.phaseT = 0;
-        emit('gateOpen', {});
-        sfx('gate', null); sfx('fight', null);
+        if (!S.mode) { emit('gateOpen', {}); sfx('gate', null); }
+        sfx('fight', null);
       }
     } else if (S.gate < 1) S.gate = Math.min(1, S.gate + dt / 1.1);
 
     if (S.sim === 'fight') {
       S.time += dt;
-      var dd = DAMP_DELAY[S.bracket] || 40;
+      var dd = S.mode ? 1e9 : (DAMP_DELAY[S.bracket] || 40);
       S.dampening = S.time > dd ? Math.min(1, (S.time - dd) / 75) : 0;
       if (S.time > dd + 150) { // sudden death: the arena itself turns on everyone
         S.sd = (S.sd || 0) + dt;
@@ -884,7 +897,8 @@
       for (i = 0; i < us.length; i++) {
         u = us[i];
         if (u.alive && !u.isPlayer && !u.human) {
-          if (u.brain && G.AI && G.AI.update) {
+          if (S.mode) { try { G.Spoils.think(u, S, dt); } catch (e) { if (!E.aiWarn) { E.aiWarn = 1; console.error('spoils ai', e); } } }
+          else if (u.brain && G.AI && G.AI.update) {
             try { G.AI.update(u.brain, u, S, dt); }
             catch (e) { if (!E.aiWarn) { E.aiWarn = 1; console.error('ai update', e); } fallbackAI(u); }
           } else if (Math.random() < 0.2) fallbackAI(u);
@@ -897,7 +911,16 @@
     separate();
     if (S.sim === 'fight') { updateProjectiles(dt); updateZones(dt); }
 
-    if (S.sim === 'fight') {
+    if (S.mode && G.Spoils) { try { G.Spoils.update(S, dt); } catch (e) { if (!E.spWarn) { E.spWarn = 1; console.error('spoils update', e); } } }
+    if (S.mode) {
+      if (S.sim === 'over') S.phaseT += dt;
+      else if (S.sim === 'fight' && S.done) {
+        S.sim = 'over'; S.phaseT = 0; S.projectiles.length = 0;
+        for (i = 0; i < us.length; i++) { us[i].cast = null; us[i].target = null; us[i].selected = false; us[i].move.x = us[i].move.y = 0; }
+        if (S.winner === 0) emit('victory', { team: 0 });
+        sfx(S.winner === 0 ? 'victory' : 'defeat', null);
+      }
+    } else if (S.sim === 'fight') {
       var a0 = 0, a1 = 0;
       for (i = 0; i < us.length; i++) if (us[i].alive) { if (us[i].team === 0) a0++; else a1++; }
       if (a0 === 0 || a1 === 0) {
@@ -911,7 +934,10 @@
     S.phase = S.demo ? 'menu' : S.sim;
   };
 
+  E.kill = function (u, src) { if (u && u.alive) kill(u, src || null); };
+  E.heal = heal; E.announce = announce; E.emit = emit; E.sfx = sfx;
   E.result = function () {
+    if (S.mode && G.Spoils) return G.Spoils.result(S);
     return {
       win: S.winner === 0, bracket: S.bracket, duration: S.time,
       units: S.units.map(function (u) {
