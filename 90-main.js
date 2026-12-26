@@ -79,7 +79,7 @@
         safe('chars.update', function () { G.Chars3D.update(m, u, dt, t, charOpts); });
         // dodge roll: a forward somersault in the roll direction, pivoting around the body's middle
         if (u.rollT > 0 && u.alive) {
-          var k = 1 - u.rollT / (u.rollDur || 0.42), a = Math.PI * 2 * (k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2), hh = 36;
+          var k = 1 - u.rollT / (u.rollDur || 0.4), a = Math.PI * 2 * (k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2), hh = 36;
           m.rotation.order = 'YXZ';
           m.rotation.y = Math.PI / 2 - u.rollYaw;
           m.rotation.x = a;
@@ -205,7 +205,7 @@
     if (code === 'ShiftLeft' || code === 'ShiftRight') {
       var ddx = p.move.x, ddy = p.move.y;
       if (!ddx && !ddy) { ddx = -Math.cos(cam.yaw); ddy = -Math.sin(cam.yaw); }   // no direction held: roll backwards
-      if (G.Net && G.Net.active) { if (C.canDodge(p)) { G.Net.send({ t: 'dodge', dx: +ddx.toFixed(2), dy: +ddy.toFixed(2) }); p.stam -= C.DODGE_COST; } }
+      if (G.Net && G.Net.active) G.Net.dodge(ddx, ddy);
       else C.dodge(p, ddx, ddy);
       return;
     }

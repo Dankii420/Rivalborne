@@ -302,8 +302,7 @@
       u.auras = nw;
       u.cds = a[20];
       u.dr.stun.n = a[21][0]; u.dr.incap.n = a[21][1]; u.dr.root.n = a[21][2];
-      if (a[22] > 0 && !(u.rollT > 0)) u.rollT = a[22];
-      u.rollYaw = a[23]; if (a[24] != null) u.stam = a[24];
+      if (u !== me) { if (a[22] > 0 && !(u.rollT > 0)) { u.rollT = a[22]; u.rollDur = C.DODGE_DUR; } u.rollYaw = a[23]; } if (a[24] != null) u.stam = a[24];
       E.recomputeCC(u);
       u.absorb = a[10];
     }
@@ -376,12 +375,17 @@
       if (forced) {
         if (me.tp !== ackTp || me.dashing) { me.x = me.sx; me.y = me.sy; }
         else { var g = 1 - Math.exp(-dt * 14); me.x += (me.sx - me.x) * g; me.y += (me.sy - me.y) * g; }
-        ackTp = me.tp; driftT = 0;
+        ackTp = me.tp; driftT = 0; me.roll = null;
         if (me.dashing) me.z = me.sz;
       } else {
         var mx = me.move.x, my = me.move.y;
         if (cc.root) mx = my = 0;
-        if (mx || my) { var sp = G.CLASSES[me.cls].speed * cc.slow; me.x += mx * sp * dt; me.y += my * sp * dt; }
+        if (me.roll) {   // locally predicted dodge roll: fast burst along the roll direction
+          var rl = me.roll; rl.t += dt;
+          var rf = Math.min(1, rl.t / C.DODGE_DUR), re = 1 - (1 - rf) * (1 - rf), step = (re - rl.e) * C.DODGE_DIST; rl.e = re;
+          me.x += rl.dx * step; me.y += rl.dy * step;
+          if (rf >= 1) me.roll = null;
+        } else if (mx || my) { var sp = G.CLASSES[me.cls].speed * cc.slow; me.x += mx * sp * dt; me.y += my * sp * dt; }
         collide(me);
         var ddx = me.x - me.sx, ddy = me.y - me.sy;
         if (ddx * ddx + ddy * ddy > 200 * 200) { driftT += dt; if (driftT > 0.7) { me.x = me.sx; me.y = me.sy; driftT = 0; } } else driftT = 0;
@@ -410,6 +414,16 @@
       if (d > step) { p.x += dx / d * step; p.y += dy / d * step; } else { p.x = tg.x; p.y = tg.y; }
     }
     for (i = 0; i < S.zones.length; i++) S.zones[i].t += dt;
+  };
+
+  // dodge roll in an online match: start it instantly on this client, tell the server (which spends stamina and grants the dodge window)
+  N.dodge = function (dx, dy) {
+    if (!me || !C.canDodge(me) || me.roll) return;
+    var l = Math.sqrt(dx * dx + dy * dy) || 1; dx /= l; dy /= l;
+    me.stam -= C.DODGE_COST;
+    me.rollDur = C.DODGE_DUR; me.rollT = me.rollDur; me.rollYaw = Math.atan2(dy, dx);
+    me.roll = { dx: dx, dy: dy, t: 0, e: 0 };
+    send({ t: 'dodge', dx: +dx.toFixed(2), dy: +dy.toFixed(2) });
   };
 
   // ability press in an online match: validate locally for instant feedback, then ask the server

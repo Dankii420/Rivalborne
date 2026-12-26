@@ -151,17 +151,19 @@
   C.canDodge = function (u) {
     return !!(S && u && u.alive && S.sim !== 'over' && !u.dash && !(u.z > 0) && !u.ccs.stun && !u.ccs.incap && !u.ccs.fear && !u.ccs.root && u.stam >= C.DODGE_COST);
   };
-  C.dodge = function (u, dx, dy) {
+  C.DODGE_DIST = 300; C.DODGE_DUR = 0.4;
+  C.dodge = function (u, dx, dy, opts) {
     if (!C.canDodge(u)) return false;
     var l = Math.sqrt(dx * dx + dy * dy);
     if (!(l > 0.01)) { dx = -Math.cos(u.aim); dy = -Math.sin(u.aim); l = 1; }
     dx /= l; dy /= l;
-    var p = findSpot(u, dx, dy, 195), d = G.dist2(u.x, u.y, p.x, p.y);
+    var p = findSpot(u, dx, dy, C.DODGE_DIST), d = G.dist2(u.x, u.y, p.x, p.y);
     if (S.sim === 'prep') { if (u.team === 0) p.x = Math.min(p.x, -590); else p.x = Math.max(p.x, 590); d = G.dist2(u.x, u.y, p.x, p.y); }
     u.stam -= C.DODGE_COST; u.stamT = 0.9;
-    u.rollDur = 0.42; u.rollT = u.rollDur; u.rollYaw = Math.atan2(dy, dx);
+    u.rollDur = C.DODGE_DUR; u.rollT = u.rollDur; u.rollYaw = Math.atan2(dy, dx);
     emit('blink', { u: u, ab: 'vault', x0: u.x, y0: u.y, x1: p.x, y1: p.y });
     sfx('blink', u, 0.35);
+    if (opts && opts.noMove) { stopCast(u); return true; }   // online: the player's own client moves them
     startDash(u, p.x, p.y, Math.max(120, d / u.rollDur), 'roll', null);
     return true;
   };
@@ -640,7 +642,8 @@
     if (u.dash) {
       var ds = u.dash; ds.t += dt;
       var f = Math.min(1, ds.t / ds.dur);
-      u.x = ds.x0 + (ds.x1 - ds.x0) * f; u.y = ds.y0 + (ds.y1 - ds.y0) * f;
+      var fe = ds.kind === 'roll' ? 1 - (1 - f) * (1 - f) : f;   // rolls burst out fast, then settle
+      u.x = ds.x0 + (ds.x1 - ds.x0) * fe; u.y = ds.y0 + (ds.y1 - ds.y0) * fe;
       u.z = ds.kind === 'leap' ? Math.sin(f * Math.PI) * 46 : 0;
       if (Math.abs(ds.x1 - ds.x0) > 6 && ds.kind === 'charge') u.dir = ds.x1 > ds.x0 ? 1 : -1;
       if (f >= 1) { u.dash = null; u.z = 0; u.vz = 0; u.tp++; if (ds.onEnd) ds.onEnd(); }

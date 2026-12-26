@@ -260,7 +260,7 @@ wss.on('connection', ws => {
         break;
       }
       case 'stop': { const u = p.unit; if (u && room && room.G) room.G.Combat.stopCast(u); break; }
-      case 'dodge': { const u = p.unit; if (u && room && room.G) room.G.Combat.dodge(u, +m.dx || 0, +m.dy || 0); break; }
+      case 'dodge': { const u = p.unit; if (u && room && room.G) room.G.Combat.dodge(u, +m.dx || 0, +m.dy || 0, { noMove: true }); break; }
       case 'jump': { const u = p.unit; if (u && room && room.G) room.G.Combat.jump(u); break; }
     }
   });
