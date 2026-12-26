@@ -89,12 +89,21 @@
       storm: { x: 0, y: 0, r: SP.STORM.r0, r0: SP.STORM.r0, r1: SP.STORM.r1, wait: SP.STORM.wait, dur: SP.STORM.dur, tick: 0 }
     };
     function nm(cls) { var pool = G.NAMES[cls].filter(function (x) { return !used[x]; }); var v = G.pick(pool.length ? pool : G.NAMES[cls]); used[v] = 1; return v; }
+    // online rooms: cfg.slots = [{team, cls, name, pid}] lists the human fighters (several per team allowed); every other place is a bot
+    var seats = null;
+    if (cfg.slots) {
+      seats = []; S.net = true;
+      for (i = 0; i < nTeams; i++) seats.push([]);
+      cfg.slots.forEach(function (sl) { var q = seats[sl.team]; if (q && q.length < size) { q.push(sl); used[sl.name] = 1; } });
+    }
     var a0 = Math.random() * G.TAU;
     for (i = 0; i < nTeams; i++) {
       var ang = a0 + i * G.TAU / nTeams, bx = Math.cos(ang) * 1500, by = Math.sin(ang) * 1500;
       for (j = 0; j < size; j++) {
-        var me = !cfg.noPlayer && i === 0 && j === 0, cls = me ? (G.CLASSES[cfg.cls] ? cfg.cls : 'vanguard') : G.pick(G.CLASS_ORDER);
-        var u = mkUnit(cls, i, 0, 1, me, me ? 'You' : nm(cls));
+        var seat = seats ? seats[i][j] : null, me = !seats && !cfg.noPlayer && i === 0 && j === 0;
+        var cls = me ? (G.CLASSES[cfg.cls] ? cfg.cls : 'vanguard') : seat && G.CLASSES[seat.cls] ? seat.cls : G.pick(G.CLASS_ORDER);
+        var u = mkUnit(cls, i, 0, 1, me, me ? 'You' : seat ? seat.name : nm(cls));
+        if (seat) { u.human = true; u.pid = seat.pid || null; }
         var sp = freeSpot(bx - Math.sin(ang) * (j - (size - 1) / 2) * 90, by + Math.cos(ang) * (j - (size - 1) / 2) * 90, 60);
         u.x = sp.x; u.y = sp.y; u.aim = ang + Math.PI; u.dir = Math.cos(u.aim) >= 0 ? 1 : -1;
         u.hp = u.maxHp = 15000; u.speed = 232;
@@ -139,7 +148,10 @@
   };
 
   /* ------------------------------------------------------------------ loot */
-  function feed(S, text, kind) { if (E.announce) E.announce(text, kind || 'good'); }
+  // messages and sounds meant for one fighter: the local player offline; online the server sets SP.feedFor / SP.sfxFor to route them to that player's client
+  function lead(u) { return !!(u && (u.isPlayer || u.human)); }
+  function feed(S, text, kind, u) { if (SP.feedFor) SP.feedFor(u || S.player, text, kind || 'good'); else if (E.announce) E.announce(text, kind || 'good'); }
+  function psfx(name, u, vol) { if (SP.sfxFor) SP.sfxFor(u, name, vol); else E.sfx(name, u, vol); }
   function dropLoot(S, x, y, id) {
     var a = Math.random() * G.TAU, r = 26 + Math.random() * 40, p = freeSpot(x + Math.cos(a) * r, y + Math.sin(a) * r, 26);
     S.loot.push({ id: S.lootId++, ab: id, tier: TIER_OF[id], x: p.x, y: p.y, t: 0, dur: 75 });
@@ -157,7 +169,7 @@
         o.xp -= SP.xpFor(o.level); o.level++;
         var add = o.baseHp * SP.LEVEL_HP; o.maxHp += add; o.hp = Math.min(o.maxHp, o.hp + add + o.maxHp * 0.15);
         o.lvlMul = 1 + SP.LEVEL_DMG * (o.level - 1);
-        if (o.isPlayer) { feed(S, 'Level ' + o.level + ' \u2014 more health and damage', 'good'); E.sfx('heal', o, 0.8); }
+        if (lead(o)) { feed(S, 'Level ' + o.level + ' \u2014 more health and damage', 'good', o); psfx('heal', o, 0.8); }
       }
       if (o.level >= SP.MAX_LEVEL) o.xp = 0;
     });
@@ -177,11 +189,13 @@
     var best = null, bi = -1;
     for (i = 0; i < u.loadout.length; i++) { var t = TIER_IDX[TIER_OF[u.loadout[i]]]; if (t != null && t > bi) { bi = t; best = u.loadout[i]; } }
     if (best) dropLoot(S, u.x, u.y, best);
-    var pl = S.player;
-    if (pl) {
-      if (u === pl) feed(S, 'You have fallen', 'bad');
-      else if (u.team === pl.team) feed(S, u.name + ' has fallen', 'bad');
-      else if (src && src.team === pl.team) feed(S, u.name + ' eliminated', 'good');
+    var nF = S.nF || S.units.length;
+    for (i = 0; i < nF; i++) {
+      var pl = S.units[i];
+      if (!lead(pl)) continue;
+      if (u === pl) feed(S, 'You have fallen', 'bad', pl);
+      else if (u.team === pl.team) feed(S, u.name + ' has fallen', 'bad', pl);
+      else if (src && src.team === pl.team) feed(S, u.name + ' eliminated', 'good', pl);
     }
   };
   // returns the slot index the ability went into, or -1 if the unit has no use for it
@@ -232,7 +246,7 @@
         if (!u.alive || (st.r > 0 && G.dist2(u.x, u.y, st.x, st.y) <= st.r)) continue;
         if (u.isMob) { u.noDrop = true; E.kill(u, null); continue; }
         u.hp -= u.maxHp * burn; u.lastHurt = S.t; u.flash = 1;
-        E.emit('text', { x: u.x, y: u.y - 96, str: String(Math.round(u.maxHp * burn)), kind: 'dmg', mine: u.isPlayer, u: u, src: null, dot: true });
+        E.emit('text', { x: u.x, y: u.y - 96, str: String(Math.round(u.maxHp * burn)), kind: 'dmg', mine: lead(u), u: u, src: null, dot: true });
         if (u.hp <= 0) E.kill(u, null);
       }
     }
@@ -247,10 +261,10 @@
         var got = SP.give(u, L.ab);
         if (got === -1) continue;
         S.loot.splice(i, 1);
-        if (u.isPlayer) {
+        if (lead(u)) {
           var ti = SP.tierInfo(L.ab);
-          feed(S, got.rank > 1 ? A[L.ab].name + ' is now rank ' + got.rank : ti.name + ': ' + A[L.ab].name + ' \u2014 key ' + G.KEYS[got.slot] + (got.replaced ? ' (replaced ' + A[got.replaced].name + ')' : ''), 'good');
-          E.sfx('shield', u, 0.8);
+          feed(S, got.rank > 1 ? A[L.ab].name + ' is now rank ' + got.rank : ti.name + ': ' + A[L.ab].name + ' \u2014 key ' + G.KEYS[got.slot] + (got.replaced ? ' (replaced ' + A[got.replaced].name + ')' : ''), 'good', u);
+          psfx('shield', u, 0.8);
         }
         break;
       }
@@ -265,7 +279,7 @@
         var cd = SP.CHEST[ch.kind];
         for (var q = 0; q < cd.count; q++) dropLoot(S, ch.x, ch.y, G.pick(SP.LIST[rollTier(cd.odds)]));
         SP.addXp(S, u, SP.XP.chest * (ch.kind === 'gilded' ? 2 : 1));
-        if (u.isPlayer) E.sfx('trap', u, 0.8);
+        if (lead(u)) psfx('trap', u, 0.8);
         break;
       }
     }
@@ -274,25 +288,30 @@
     for (i = 0; i < us.length; i++) { u = us[i]; if (u.alive && !u.isMob && !alive[u.team]) { alive[u.team] = 1; n++; last = u.team; if (pl && u.team === pl.team) mine = true; } }
     S.teamsLeft = n;
     if (S.done) return;
+    // every team's placement, fixed the moment its last fighter falls (online, each human gets their own team's)
+    var tp = S.teamPlace || (S.teamPlace = {});
+    for (i = 0; i < S.nTeams; i++) if (!alive[i] && tp[i] == null) tp[i] = n + 1;
     if (n === 0) {                       // the storm took the last fighters in the same instant: the one who fell last wins
       S.done = true; S.winner = S.lastDown != null ? S.lastDown : -1; S.placement = pl && S.winner === pl.team ? 1 : 2;
     }
     else if (pl && !mine && !S.done) { S.done = true; S.placement = n + 1; S.winner = -1; }
     else if (n <= 1 && !S.done) { S.done = true; S.winner = last; S.placement = pl && last === pl.team ? 1 : 2; }
+    if (S.done && S.winner >= 0) { if (n === 0) for (i = 0; i < S.nTeams; i++) if (tp[i] === 1) tp[i] = 2; tp[S.winner] = 1; }
   };
 
-  SP.result = function (S) {
-    var pl = S.player, win = S.placement === 1, units = [];
+  // pov (optional): the fighter whose result this is (online: one per human). Without it, the local player's.
+  SP.result = function (S, pov) {
+    var pl = pov || S.player, place = pov ? ((S.teamPlace && S.teamPlace[pov.team]) || S.teamsLeft + 1) : S.placement, win = place === 1, units = [];
     S.units.forEach(function (u) {
       if (u.isMob) return;
-      units.push({ id: u.id, name: u.name, cls: u.cls, team: pl && u.team === pl.team ? 0 : 1, isPlayer: u.isPlayer, dmg: Math.round(u.stats.dmg), heal: Math.round(u.stats.heal), cc: u.stats.cc, kills: u.stats.kills, alive: u.alive });
+      units.push({ id: u.id, name: u.name, cls: u.cls, team: pl && u.team === pl.team ? 0 : 1, isPlayer: pov ? u === pov : u.isPlayer, dmg: Math.round(u.stats.dmg), heal: Math.round(u.stats.heal), cc: u.stats.cc, kills: u.stats.kills, alive: u.alive });
     });
     var rivals = units.filter(function (u) { return u.team === 1; }).sort(function (a, b) { return (b.kills - a.kills) || (b.dmg - a.dmg); }).slice(0, 5);
     return {
-      win: win, mode: 'spoils', bracket: 1, duration: S.time, noRating: true, placement: S.placement, teams: S.nTeams,
+      win: win, mode: 'spoils', bracket: 1, duration: S.time, noRating: true, placement: place, teams: S.nTeams,
       title: win ? 'VICTORY' : 'ELIMINATED',
-      sub: SP.NAME + '  \u00B7  ' + SP.TEAM_SIZES[S.teamSize - 1].name + '  \u00B7  Placed #' + S.placement + ' of ' + S.nTeams + '  \u00B7  ',
-      teamNames: [S.teamSize > 1 ? 'Your team' : 'You', 'Top rivals'], teamTags: [win ? 'Last standing' : 'Placed #' + S.placement, ''],
+      sub: SP.NAME + '  \u00B7  ' + SP.TEAM_SIZES[S.teamSize - 1].name + '  \u00B7  Placed #' + place + ' of ' + S.nTeams + '  \u00B7  ',
+      teamNames: [S.teamSize > 1 ? 'Your team' : 'You', 'Top rivals'], teamTags: [win ? 'Last standing' : 'Placed #' + place, ''],
       units: units.filter(function (u) { return u.team === 0; }).concat(rivals)
     };
   };
@@ -385,7 +404,7 @@
       if (!(u.cds.unbound > 0)) return C.cast(u, 'unbound', u) === null;
       return false;
     }
-    if (mis && Math.random() < mis) return false;                       // weaker bots simply miss chances
+    if (mis && Math.random() < (mis > 0.2 ? mis * 1.9 : mis)) return false;   // weaker bots simply miss chances (recruits miss most of them)
     if (tg && !u.isMob && !tg.isMob && S.t < (b.aimT || 0)) tg = null;   // ...and take a moment to react to a new rival
     var melee = u.auto && u.auto.kind === 'melee', tgImm = tg && immune(tg), tgBrk = tg && breakable(tg);
     var tcast = tg && tg.cast && tg.cast.dur - tg.cast.t > 0.2 && Math.random() < Math.max(0.15, 1 - mis * 2.4);
@@ -518,12 +537,12 @@
         MATES[nm++] = o; d = G.dist(u, o);
         if (d < 450) nA++;
         if (d < 640 && hpP(o) < ap) { ap = hpP(o); ally = o; }
-        if (o.isPlayer) anchor = o; else if (!anchor && o.spi < u.spi) anchor = o;
+        if (lead(o)) { if (!lead(anchor) || d < G.dist(u, anchor)) anchor = o; } else if (!anchor && o.spi < u.spi) anchor = o;
       } else if (o.jz <= 60 && C.visible(u, o)) { FOES[nf++] = o; if (G.dist(u, o) < 450) nE++; }
     }
     b.ally = ally;
     if (anchor && sd0(anchor, st) > st.r - 120) anchor = null;         // never follow a leader into the storm
-    var ad = anchor ? G.dist(u, anchor) : 0, human = anchor && anchor.isPlayer;
+    var ad = anchor ? G.dist(u, anchor) : 0, human = lead(anchor);
     var hitMe = u.lastHitBy && u.lastHitBy.alive && !u.lastHitBy.isMob && S.t - u.lastHurt < 5 ? u.lastHitBy : null;
     var threat = hurt && u.lastHitBy && u.lastHitBy.alive ? u.lastHitBy : null;
 
@@ -534,7 +553,7 @@
       var sc = d + hpP(o) * 250, as = false, crowd = 0;
       for (j = 0; j < nm; j++) {
         var m = MATES[j];
-        if (m.isPlayer ? (m.target === o && S.t - m.lastDealt < 5) || (m.lastHitBy === o && S.t - m.lastHurt < 4) : (m.sp && m.sp.tg === o && m.sp.mode === 2 && S.time > st.wait + st.dur * 0.6) || (m.lastHitBy === o && S.t - m.lastHurt < 4)) as = true;
+        if (lead(m) ? (m.target === o && S.t - m.lastDealt < 5) || (m.lastHitBy === o && S.t - m.lastHurt < 4) : (m.sp && m.sp.tg === o && m.sp.mode === 2 && S.time > st.wait + st.dur * 0.6) || (m.lastHitBy === o && S.t - m.lastHurt < 4)) as = true;
       }
       if (o === b.tg) sc -= 220;
       if (as) sc -= 320;
@@ -723,7 +742,7 @@
     var row = el('div', 'display:grid;grid-template-columns:repeat(4,1fr);gap:.5em;margin-bottom:.5em', s), btns = [], note = el('div', 'color:#9d957f;font-size:.9em;min-height:1.3em;margin-bottom:1em', s);
     function paint() {
       btns.forEach(function (b, i) { var on = i + 1 === size; b.style.borderColor = on ? '#ffd98a' : 'rgba(201,162,74,.35)'; b.style.background = on ? 'rgba(201,162,74,.22)' : 'rgba(0,0,0,.3)'; b.style.color = on ? '#fff1c2' : '#cfc6ad'; });
-      note.textContent = SP.TEAM_SIZES[size - 1].sub + '. Your team-mates and every rival are bots for now.';
+      note.textContent = SP.TEAM_SIZES[size - 1].sub + '. Here your team-mates and every rival are bots; to play with friends, make a room on the Online page and pick ' + SP.NAME + ' there.';
     }
     SP.TEAM_SIZES.forEach(function (t, i) {
       var b = el('button', 'padding:.7em .3em;border:1px solid;border-radius:.25em;font:inherit;font-weight:700;letter-spacing:.08em;cursor:pointer', row, t.name); b.type = 'button';
@@ -732,6 +751,11 @@
     });
     paint();
     var go = el('button', 'width:100%;padding:1em;font-size:1.1em', s, 'DROP IN'); go.className = 'ac-btn ac-prim'; go.type = 'button';
+    if (G.Net && G.Net.openLobby) {
+      var fr = el('button', 'width:100%;padding:.8em;margin-top:.5em', s, 'PLAY WITH FRIENDS ONLINE'); fr.className = 'ac-btn'; fr.type = 'button';
+      fr.addEventListener('click', function () { fr.blur(); try { G.Net.openLobby({ mode: 'spoils', teamSize: size }); } catch (e) { api.showPage('online'); } });
+      SP._friendsBtn = fr;
+    }
     go.addEventListener('click', function () { go.blur(); G.startMatch({ mode: 'spoils', teamSize: size, cls: api.getCls(), difficulty: api.getDifficulty() }); });
     el('div', 'color:#9d957f;font-size:.88em;margin-top:.6em;text-align:center', s, 'Your look comes from the class picked on the Classes page; bot skill from the difficulty on the Play page.');
 

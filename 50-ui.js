@@ -907,9 +907,9 @@
     try { if (G.Net && G.Net.setClass) G.Net.setClass(c); } catch (e) { /* ignore */ }
   }
 
-  function abilityMeta(a, k) {
+  function abilityMeta(a, k, free) {
     var parts = [];
-    if (a.cost > 0) parts.push(a.cost + ' ' + k.resource.name);
+    if (a.cost > 0 && !free) parts.push(a.cost + ' ' + k.resource.name);
     parts.push(a.cast > 0 ? a.cast + 's cast' : 'Instant');
     if (a.range > 0) parts.push(a.range <= (G.MELEE || 100) ? 'Melee' : Math.round(a.range / 16) + ' yd');
     if (a.cd > 0) parts.push(a.cd + 's cooldown');
@@ -1204,6 +1204,7 @@
     f.port.style.setProperty('--tc', TEAM[u.team] || (f.sp ? (u.isMob ? '#b9a888' : '#ff5a4a') : '#c9a24a'));
     sClass(f.foe, 'ac-foe', u.team !== 0);
     f.res.fill.el.style.background = k.resource.color;
+    f.res.el.style.display = u.free ? 'none' : '';      // Spoils of War: nothing costs a resource, so no resource bar
     if (f.cls !== u.cls) { f.cls = u.cls; drawPortrait(f.cv, u.cls); }
     f.hpKey = -1; f.resKey = -1;
   }
@@ -1253,6 +1254,7 @@
     el('div', 'ac-deadtxt', f.hp.el, 'DEAD');
     f.res = buildBar(body, 'ac-res');
     f.res.fill.el.style.background = k.resource.color;
+    if (u.free) f.res.el.style.display = 'none';
     if (enemy) {
       f.cast = buildCast(body);
       var trk = el('div', 'ac-trk', e); setIcon(trk, 'unbound', 48);

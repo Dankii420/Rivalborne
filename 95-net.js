@@ -5,15 +5,16 @@
   var G = window.G, C = G.Combat, E = G.Engine;
   var N = G.Net = { active: false, inRoom: false, available: false, onChange: null };
   var ANIMS = ['idle', 'run', 'cast', 'attack', 'hit', 'stun', 'dead'];
-  var ws = null, room = null, myPid = 0, myId = 0, myTeam = 0, swap = false;
-  var S = null, units = {}, projs = {}, zones = {}, me = null;
+  var ws = null, room = null, myPid = 0, myId = 0, myTeam = 0;
+  var S = null, units = {}, projs = {}, zones = {}, me = null, loot = {};
+  var FAR = 1e5;   // Spoils of War: units the server is not sending us (too far away) are parked out of sight here
   var ackTp = 0, sendT = 0, driftT = 0, lastCfg = { cls: 'vanguard', bracket: 2, difficulty: 'normal' };
   var els = {}, pendingJoin = null, myName = 'Player';
   try { myName = localStorage.getItem('aca_name') || 'Player'; } catch (e) { }
 
   function send(o) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(o)); }
   N.send = send;
-  function T(team) { return swap ? 1 - team : team; }   // your own team is always shown as team 0 (azure)
+  function T(team) { return team === myTeam ? 0 : team === 0 ? myTeam : team; }   // your own team is always shown as team 0 (azure): it swaps places with server team 0 (works for any number of teams; creatures stay 20)
 
   /* ================= connection ================= */
   function connect() {
@@ -83,6 +84,14 @@
     '.ac-nl-p span{margin-left:auto;font-size:max(10px,.82em);letter-spacing:.06em;white-space:nowrap}',
     '.ac-nl-ai{padding:.6em .5em;border-radius:.2em;border:1px dashed rgba(255,255,255,.12);color:#857c6c;font-style:italic;font-size:max(10px,.86em)}',
     '.ac-nl-team .ac-btn{margin-top:auto;align-self:flex-start}',
+    '.ac-nl-teams.ac-nl-sp{grid-template-columns:repeat(auto-fill,minmax(13.5em,1fr));gap:.7em}',
+    '.ac-nl-sp .ac-nl-team{min-height:0;padding:.6em .7em .7em}',
+    '.ac-nl-sp .ac-nl-team h3{font-size:.9em;margin-bottom:.15em}',
+    '.ac-nl-sp .ac-nl-p{gap:.5em;padding:.25em .4em}',
+    '.ac-nl-sp .ac-nl-p i{width:1.7em;height:1.7em}',
+    '.ac-nl-sp .ac-nl-p span{display:none}',
+    '.ac-nl-sp .ac-nl-ai{padding:.35em .4em}',
+    '.ac-nl-sp .ac-nl-team .ac-btn{margin-top:.3em;padding:.35em .9em;font-size:max(10px,.8em)}',
     '.ac-nl-foot{display:flex;align-items:center;justify-content:center;gap:1.2em;flex-wrap:wrap}',
     '.ac-nl-wait{font-family:Georgia,"Times New Roman",serif;font-style:italic;color:#d9cfb6;font-size:max(11.5px,1.05em)}',
     '.ac-nl-hint{color:#9d9685;font-size:max(10px,.82em);font-style:italic;text-align:center}',
@@ -127,6 +136,7 @@
     }
     N._msg = null;
     if (room) send({ t: 'set', cls: curCls() });
+    if (room && cfg && cfg.mode === 'spoils' && room.host === myPid && !room.playing) { send({ t: 'set', game: 'spoils', teamSize: cfg.teamSize || room.teamSize || 2 }); N._cfg = null; }
     uiPage('online'); renderLobby();
   }
   N.openLobby = openLobby;
@@ -179,7 +189,8 @@
       h('div', 'ac-nl-hint', c1, 'You get a four-letter code and an invite link to share.').style.textAlign = 'left';
       h('button', 'ac-btn ac-prim ac-nl-gold', c1, 'Create Room').addEventListener('click', function () {
         var s = N._cfg || uiSel(); N._cfg = null;
-        send({ t: 'create', uid: (G.Ranks && G.Ranks.uid) || '', name: myName, cls: curCls(), bracket: s.bracket || lastCfg.bracket, difficulty: s.difficulty || lastCfg.difficulty });
+        send({ t: 'create', uid: (G.Ranks && G.Ranks.uid) || '', name: myName, cls: curCls(), bracket: s.bracket || lastCfg.bracket, difficulty: s.difficulty || lastCfg.difficulty,
+          game: s.mode === 'spoils' ? 'spoils' : 'arena', teamSize: s.teamSize || 2 });
       });
       var c2 = h('div', 'ac-panel ac-nl-card', two); h('div', 'ac-h', c2, 'Join a room');
       h('div', 'ac-nl-hint', c2, 'Type the code your friend sent you.').style.textAlign = 'left';
@@ -208,9 +219,23 @@
         try { navigator.clipboard.writeText(link).then(function () { lobbyMsg('Invite link copied: ' + link); }, function () { lobbyMsg(link); }); } catch (e) { lobbyMsg(link); }
       });
       h('button', 'ac-btn', tr, 'Leave room').addEventListener('click', leaveRoom);
-      var rb = h('div', 'ac-nl-row', card); h('span', 'ac-nl-lab', rb, 'Bracket');
+      var spoils = room.game === 'spoils', SPN = (G.Spoils && G.Spoils.NAME) || 'Spoils of War';
+      if (room.spoils) {   // the host picks the game: the arena, or Spoils of War (up to 12 players, teams of 1-4)
+        var rg = h('div', 'ac-nl-row', card); h('span', 'ac-nl-lab', rg, 'Game');
+        var gg = h('div', 'ac-nl-seg', rg);
+        [['arena', 'Arena'], ['spoils', SPN]].forEach(function (g) {
+          var x = h('button', 'ac-opt ac-nl-game' + ((room.game || 'arena') === g[0] ? ' ac-on' : ''), gg, g[1]); x.disabled = !host; x.dataset.game = g[0];
+          x.addEventListener('click', function () { send({ t: 'set', game: g[0] }); });
+        });
+        h('span', 'ac-nl-hint', rg, spoils ? 'Drop in, hunt creatures for abilities, be the last team standing. Up to 12 players.' : 'Two teams, full class kits.');
+      }
+      var rb = h('div', 'ac-nl-row', card); h('span', 'ac-nl-lab', rb, spoils ? 'Team size' : 'Bracket');
       var sg = h('div', 'ac-nl-seg', rb);
-      [1, 2, 3].forEach(function (b) {
+      if (spoils) [[1, 'Solo'], [2, 'Duos'], [3, 'Trios'], [4, 'Squads']].forEach(function (b) {
+        var x = h('button', 'ac-opt ac-nl-size' + (room.teamSize === b[0] ? ' ac-on' : ''), sg, b[1]); x.disabled = !host; x.dataset.size = b[0];
+        x.addEventListener('click', function () { send({ t: 'set', teamSize: b[0] }); });
+      });
+      else [1, 2, 3].forEach(function (b) {
         var x = h('button', 'ac-opt' + (room.bracket === b ? ' ac-on' : ''), sg, b + 'v' + b); x.disabled = !host;
         x.addEventListener('click', function () { send({ t: 'set', bracket: b }); });
       });
@@ -235,10 +260,11 @@
       h('span', 'ac-nl-clsname', rc, mk.name).style.color = mk.color;
       h('button', 'ac-nl-link', rc, 'View abilities').addEventListener('click', function () { uiPage('classes'); });
       h('button', 'ac-nl-link', rc, 'Settings').addEventListener('click', function () { uiPage('settings'); });
-      var teams = h('div', 'ac-nl-teams', card);
-      [0, 1].forEach(function (tm) {
-        var box = h('div', 'ac-nl-team', teams); box.style.setProperty('--tc', G.TEAM_COLORS[tm]);
-        h('h3', null, box, G.TEAM_NAMES[tm].toUpperCase());
+      var teams = h('div', 'ac-nl-teams' + (spoils ? ' ac-nl-sp' : ''), card), tlist = [], tsize = spoils ? room.teamSize : room.bracket;
+      for (var ti = 0; ti < (spoils ? room.nTeams : 2); ti++) tlist.push(ti);
+      tlist.forEach(function (tm) {
+        var box = h('div', 'ac-nl-team', teams); box.style.setProperty('--tc', G.TEAM_COLORS[tm % 12] || '#ccc');
+        h('h3', null, box, spoils ? (tsize === 1 ? 'FIGHTER ' : 'TEAM ') + (tm + 1) : G.TEAM_NAMES[tm].toUpperCase());
         var n = 0;
         room.players.forEach(function (p) {
           if (p.team !== tm) return; n++;
@@ -247,15 +273,18 @@
           crest(h('i', null, row), p.cls);
           h('b', null, row, p.name);
           if (p.pid === myPid) h('em', null, row, 'YOU');
-          if (p.pid === room.host) h('em', null, row, '\u2605 HOST');
+          if (p.pid === room.host) h('em', null, row, spoils ? '\u2605' : '\u2605 HOST').title = 'Room host';
           h('span', null, row, k.name).style.color = k.color;
         });
-        for (var i = n; i < room.bracket; i++) h('div', 'ac-nl-ai', box, 'AI gladiator');
-        if (mine && mine.team !== tm) {
+        for (var i = n; i < tsize; i++) h('div', 'ac-nl-ai', box, spoils ? 'Bot' : 'AI gladiator');
+        if (spoils) {
+          if (mine && mine.team !== tm && n < tsize && tsize > 1) { var jb2 = h('button', 'ac-btn ac-nl-join', box, 'Join team'); jb2.dataset.team = tm; jb2.addEventListener('click', function () { send({ t: 'set', team: tm }); }); }
+        } else if (mine && mine.team !== tm) {
           h('button', 'ac-btn', box, 'Switch to this team').addEventListener('click', function () { send({ t: 'set', team: tm }); });
         }
       });
-      h('div', 'ac-nl-hint', card, 'Put friends on the same team to fight the AI together, or on opposite teams to fight each other.');
+      h('div', 'ac-nl-hint', card, spoils ? (tsize === 1 ? 'Everyone fights alone. Every empty place is filled by a bot.' : 'Friends on the same team drop in together and their bots follow them; every empty place is filled by a bot.')
+        : 'Put friends on the same team to fight the AI together, or on opposite teams to fight each other.');
       var bot = h('div', 'ac-nl-foot', card);
       if (room.playing) h('div', 'ac-nl-wait', bot, 'A match is in progress in this room. You will be in the next one.');
       else if (host) h('button', 'ac-btn ac-prim ac-nl-gold ac-nl-start', bot, 'Start Match').addEventListener('click', function () { send({ t: 'start' }); });
@@ -297,10 +326,11 @@
 
   function beginMatch(m) {
     if (!m.you) { lobbyMsg('A match started without you. You will be in the next one.'); return; }
+    if (m.mode === 'spoils') return beginSpoils(m);
     myId = m.you; units = {}; projs = {}; zones = {};
     G.setMap(m.map);
     var mineD = null; m.units.forEach(function (d) { if (d.id === myId) mineD = d; });
-    myTeam = mineD.team; swap = myTeam === 1;
+    myTeam = mineD.team;
     S = {
       map: G.map.id, phase: 'prep', sim: 'prep', demo: false, net: true, phaseT: 7, time: 0, t: 0, gate: 0, dampening: 0, bracket: m.bracket,
       units: [], player: null, projectiles: [], zones: [], winner: null,
@@ -316,6 +346,44 @@
     if (G.Vfx && G.Vfx.reset) { try { G.Vfx.reset(); } catch (e) { } }
     if (G._buildModels) G._buildModels(S);
     if (G._camReset) G._camReset(Math.atan2(-me.y, -me.x));
+    N.active = true; N._msg = null; renderLobby(); changed();
+    try { if (G.UI) G.UI.showHud(S); } catch (e) { console.error(e); }
+    try { if (G.Audio) { G.Audio.init(); G.Audio.setAmbience('arena'); G.Audio.play('start'); } } catch (e) { }
+  }
+
+  /* Spoils of War online: the start message lists every unit once ([id, team, cls, name, maxHp, human, x, y, mob/elite bits, scale, kind, speed, height, aim]);
+     after that the server sends only the units near our fighter, and only what changed (see onSnapSpoils). */
+  function beginSpoils(m) {
+    myId = m.you; units = {}; projs = {}; zones = {}; loot = {};
+    G.setMap('wilds');
+    var mineA = null, st = m.storm || {}, i;
+    for (i = 0; i < m.units.length; i++) if (m.units[i][0] === myId) mineA = m.units[i];
+    myTeam = mineA[1];
+    S = {
+      map: 'wilds', mode: 'spoils', phase: 'prep', sim: 'prep', demo: false, net: true, phaseT: 7, time: 0, t: 0, gate: 1, dampening: 0, bracket: m.teamSize,
+      units: [], player: null, projectiles: [], zones: [], winner: null, done: false,
+      cfg: { mode: 'spoils', teamSize: m.teamSize, cls: mineA[2], difficulty: 'normal' }, diff: { dmgMul: 1 }, resultShown: true,
+      loot: [], lootId: 1, feed: [], teamSize: m.teamSize, nTeams: m.nTeams, teamsLeft: m.nTeams, placement: 0,
+      chests: (m.chests || []).map(function (c) { return { id: c[0], x: c[1], y: c[2], kind: c[3] ? 'gilded' : 'wooden', open: false, rot: c[4] }; }),
+      storm: { x: st.x || 0, y: st.y || 0, r: st.r, r0: st.r0, r1: st.r1, wait: st.wait, dur: st.dur, tick: 0 }
+    };
+    m.units.slice().sort(function (a, b) { return T(a[1]) - T(b[1]) || (b[0] === myId) - (a[0] === myId); }).forEach(function (a) {
+      var k = G.CLASSES[a[2]] || G.CLASSES.vanguard;
+      var u = mkUnit({ id: a[0], team: a[1], cls: a[2], name: a[3], maxHp: a[4], maxRes: k.resource.max, human: !!a[5], x: a[6], y: a[7] });
+      u.isMob = !!(a[8] & 1); u.elite = !!(a[8] & 2); u.scale = a[9] || 1; if (a[10]) u.kind = a[10];
+      u.speed = a[11] || k.speed; u.free = true; u.res = k.resource.start; u.level = u.isMob ? 0 : 1;
+      u.sz = u.jz = a[12] || 0; u.glide = u.jz > 0 ? 190 : 0; u.z = u.jz; u.aim = a[13] || 0; u.dir = Math.cos(u.aim) >= 0 ? 1 : -1;
+      if (!u.isMob) { u.loadout = ['empty_slot', 'empty_slot', 'empty_slot', 'empty_slot', 'empty_slot', 'empty_slot', 'empty_slot']; u.loadVer = 0; u.ranks = {}; u.xp = 0; u.lvlMul = 1; u.auto = k.auto || null; }
+      if (u.id !== myId) { u.far = true; u.x = u.y = FAR; }      // until the first snapshot says it is near us
+      units[u.id] = u; S.units.push(u);
+    });
+    me = S.player = units[myId];
+    ackTp = 0; sendT = 0; driftT = 0;
+    E.use(S);
+    if (G.Vfx && G.Vfx.reset) { try { G.Vfx.reset(); } catch (e) { } }
+    if (G._buildModels) G._buildModels(S);
+    if (G._camReset) G._camReset(Math.atan2(-me.y, -me.x));
+    try { if (G._cam) { G._cam.pitch = G._cam.pitchT = 0.62; } } catch (e) { }      // dropping in: look down at the map
     N.active = true; N._msg = null; renderLobby(); changed();
     try { if (G.UI) G.UI.showHud(S); } catch (e) { console.error(e); }
     try { if (G.Audio) { G.Audio.init(); G.Audio.setAmbience('arena'); G.Audio.play('start'); } } catch (e) { }
@@ -345,18 +413,99 @@
           d.mine = d.u === me || d.src === me;
           if (d.u && (d.kind === 'dmg' || d.kind === 'crit') && !d.dot) d.u.flash = 1;
         } else if (name === 'victory') d.team = T(d.team);
-        else if (name === 'death' && d.u) {
+        else if (name === 'death' && d.u && !S.mode) {
           if (G.UI && G.UI.announce) G.UI.announce(d.u.name + ' has fallen', d.u.team === 1 ? 'good' : 'bad');
           if (G.Audio) G.Audio.play(d.u.team === 1 ? 'cheer' : 'gasp', { vol: 0.8 });
         }
+        if (S.mode && d.u && d.u.far) return;                    // about someone we cannot see
         if (G.Vfx && G.Vfx.emit) G.Vfx.emit(name, d);
-      } else if (ev[0] === 's') { if (G.Audio) G.Audio.play(ev[1], { pan: ev[2], vol: ev[3] }); }
+      } else if (ev[0] === 'f') { if (G.UI && G.UI.announce) G.UI.announce(ev[1], ev[2]); }      // Spoils of War: a line meant for this player only (pick-ups, levels, kills)
+      else if (ev[0] === 's') { if (G.Audio) G.Audio.play(ev[1], { pan: ev[2], vol: ev[3] }); }
       else if (ev[0] === 'a') { if (G.Audio) G.Audio.ability(ev[1], ev[2], { pan: ev[3], cls: ev[4] || undefined, vol: ev[5] }); }
     } catch (e) { if (!onEvent.w) { onEvent.w = 1; console.error('net event', e); } }
   }
 
+  function setCast(u, c) {
+    if (c) {
+      if (u.cast && u.cast.ab === c[0]) { u.cast.t = c[1]; u.cast.dur = c[2]; u.cast.target = units[c[3]] || null; }
+      else u.cast = { ab: c[0], t: c[1], dur: c[2], target: units[c[3]] || null };
+    } else u.cast = null;
+  }
+  function setAuras(u, list) {   // keeps object identity where possible
+    var old = u.auras, nw = [], k, j;
+    for (k = 0; k < list.length; k++) {
+      var r = list[k], ex = null;
+      for (j = 0; j < old.length; j++) if (old[j].id === r[0]) { ex = old[j]; break; }
+      var def = G.AURAS[r[0]]; if (!def) continue;
+      if (!ex) ex = { id: r[0], name: def.name, kind: def.kind, cc: def.cc || null, vis: def.vis, icon: def.icon, def: def, tickT: 0 };
+      ex.t = r[1]; ex.dur = r[2]; ex.src = units[r[3]] || null; ex.absorb = r[4];
+      nw.push(ex);
+    }
+    u.auras = nw;
+  }
+  // Spoils of War snapshot: u = [[id, motion|0, state|0]...] (changed units near us), g = ids that went out of range,
+  // me = own cooldowns etc., lo = own loadout when it changed, la/lr = loot added/removed, co = chests opened, sr = storm radius, tl = teams left
+  function onSnapSpoils(m) {
+    var i, r, u, q, st, wasSim = S.sim;
+    S.sim = S.phase = m.ph; S.phaseT = m.pt; S.time = m.tm;
+    S.winner = m.w == null ? null : (m.w < 0 ? -1 : T(m.w));
+    if (m.sr != null) S.storm.r = m.sr;
+    if (m.tl != null) S.teamsLeft = m.tl;
+    for (i = 0; i < m.u.length; i++) {
+      r = m.u[i]; u = units[r[0]]; if (!u) continue;
+      q = r[1]; st = r[2];
+      if (q) {
+        u.sx = q[0]; u.sy = q[1]; u.sz = q[2];
+        if (u !== me) { u.vx = q[3]; u.vy = q[4]; }
+        u.aim = q[5]; u.dir = q[6];
+        if (u.far) { u.far = false; u.x = u.sx; u.y = u.sy; u.z = u.sz; }
+      }
+      if (st) {
+        u.hp = st[0]; u.maxHp = st[1];
+        var alive = !!(st[3] & 1), gl = !!(st[3] & 8);
+        if (u.alive && !alive) { u.deadT = 0; u.selected = false; }
+        u.alive = alive; u.stealth = !!(st[3] & 2); u.dashing = !!(st[3] & 4);
+        if (u.glide && !gl) { u.jz = 0; u.vz = 0; }
+        u.glide = gl ? 190 : 0;
+        var an = ANIMS[st[4]] || 'idle';
+        if (u === me && alive && (an === 'idle' || an === 'run')) { /* decided locally from real movement */ }
+        else { if (an !== u.anim || Math.abs(u.animT - st[5]) > 0.25) u.animT = st[5]; u.anim = an; }
+        u.attackDur = st[6]; u.animAb = st[13] || null;
+        if (u !== me) u.target = units[st[7]] || null;
+        u.tp = st[8];
+        setCast(u, st[9]);
+        setAuras(u, st[10]);
+        if (u !== me) { if (st[11] > 0 && !(u.rollT > 0)) { u.rollT = st[11]; u.rollDur = C.DODGE_DUR; } u.rollYaw = st[12]; }
+        if (st[14]) u.level = st[14];
+        E.recomputeCC(u);
+        u.absorb = st[2];
+      }
+    }
+    if (m.g) for (i = 0; i < m.g.length; i++) { u = units[m.g[i]]; if (u && u !== me) { u.far = true; u.x = u.y = u.sx = u.sy = FAR; u.vx = u.vy = 0; u.target = null; u.cast = null; if (me.target === u) me.target = null; } }
+    if (m.me && me) {
+      q = m.me; me.gcd = q[0]; me.cds = q[1];
+      me.dr.stun.n = q[2][0]; me.dr.incap.n = q[2][1]; me.dr.root.n = q[2][2];
+      if (q[3] != null) me.stam = q[3];
+      me.res = q[4]; me.level = q[5]; me.xp = q[6]; me.lvlMul = 1 + 0.05 * (q[5] - 1);
+      if (m.lo) { me.loadout = m.lo[0]; me.ranks = m.lo[1] || {}; }
+      me.loadVer = q[7];
+    }
+    if (m.la) for (i = 0; i < m.la.length; i++) {
+      q = m.la[i];
+      if (!loot[q[0]]) { loot[q[0]] = { id: q[0], ab: q[1], tier: G.Spoils ? G.Spoils.tierOf(q[1]) : 'common', x: q[2], y: q[3], t: q[4], dur: q[5] }; S.loot.push(loot[q[0]]); }
+    }
+    if (m.lr) for (i = 0; i < m.lr.length; i++) { q = loot[m.lr[i]]; if (q) { delete loot[m.lr[i]]; var li = S.loot.indexOf(q); if (li >= 0) S.loot.splice(li, 1); } }
+    if (m.co) for (i = 0; i < m.co.length; i++) for (var ci = 0; ci < S.chests.length; ci++) if (S.chests[ci].id === m.co[i] && !S.chests[ci].open) { S.chests[ci].open = true; S.chests[ci].openT = S.t; }
+    snapWorld(m);
+    if (wasSim !== 'over' && S.sim === 'over') {
+      S.done = true;
+      try { if (G.Audio) { G.Audio.play(S.winner === 0 ? 'victory' : 'defeat'); if (S.winner === 0) G.Audio.play('cheer'); } } catch (e) { }
+    }
+  }
+
   function onSnap(m) {
     if (!S) return;
+    if (S.mode) return onSnapSpoils(m);
     var i, a, u, k;
     var wasSim = S.sim;
     S.sim = S.phase = m.ph; S.phaseT = m.pt; S.time = m.tm; S.gate = m.g; S.dampening = m.d;
@@ -398,10 +547,17 @@
       E.recomputeCC(u);
       u.absorb = a[10];
     }
+    snapWorld(m);
+    if (wasSim !== 'over' && S.sim === 'over') {
+      try { if (G.Audio) { G.Audio.play(S.winner === 0 ? 'victory' : 'defeat'); if (S.winner === 0) G.Audio.play('cheer'); } } catch (e) { }
+    }
+  }
+  function snapWorld(m) {   // projectiles, zones and events (same in both snapshot formats; absent lists mean "none")
+    var i, a, k, mp = m.p || [], mz = m.z || [], mev = m.e || [];
     // projectiles
     var seen = {}, list = [];
-    for (i = 0; i < m.p.length; i++) {
-      a = m.p[i]; var p = projs[a[0]];
+    for (i = 0; i < mp.length; i++) {
+      a = mp[i]; var p = projs[a[0]];
       if (!p) {
         var ab = G.ABILITIES[a[2]];
         p = projs[a[0]] = { ab: a[2], kind: a[1], x: a[3], y: a[4], z: ((units[a[6]] && units[a[6]].z) || 0) + 48, px: a[3], py: a[4], tx: a[3], ty: a[4], target: units[a[5]] || null, src: units[a[6]] || null, team: 0, t: 0, color: ab ? ab.color : G.SCHOOLS.physical, speed: a[7] };
@@ -412,18 +568,15 @@
     S.projectiles = list;
     // zones
     seen = {}; list = [];
-    for (i = 0; i < m.z.length; i++) {
-      a = m.z[i]; var z = zones[a[0]];
+    for (i = 0; i < mz.length; i++) {
+      a = mz[i]; var z = zones[a[0]];
       if (!z) z = zones[a[0]] = { kind: 'trap', zid: a[0], x: a[1], y: a[2], r: a[3], src: null };
       z.t = a[4]; z.arm = a[5]; z.dur = a[6]; z.team = T(a[7]); z.armed = !!a[8]; z.ab = a[9]; z.x0 = a[10]; z.y0 = a[11];
       seen[a[0]] = 1; list.push(z);
     }
     for (k in zones) if (!seen[k]) delete zones[k];
     S.zones = list;
-    for (i = 0; i < m.e.length; i++) onEvent(m.e[i]);
-    if (wasSim !== 'over' && S.sim === 'over') {
-      try { if (G.Audio) { G.Audio.play(S.winner === 0 ? 'victory' : 'defeat'); if (S.winner === 0) G.Audio.play('cheer'); } } catch (e) { }
-    }
+    for (i = 0; i < mev.length; i++) onEvent(mev[i]);
   }
 
   function collide(u) {
@@ -433,7 +586,7 @@
       if (d2 < rr * rr) { var dl = Math.sqrt(d2) || 1; u.x = obs[i].x + dx / dl * rr; u.y = obs[i].y + dy / dl * rr; }
     }
     G.clampArena(u, G.UNIT_R + 4);
-    if (S.sim === 'prep') { if (u.sTeam === 0) u.x = Math.min(u.x, -G.map.penX); else u.x = Math.max(u.x, G.map.penX); }
+    if (S.sim === 'prep' && !S.mode) { if (u.sTeam === 0) u.x = Math.min(u.x, -G.map.penX); else u.x = Math.max(u.x, G.map.penX); }
   }
 
   // called every frame by main instead of the local engine
@@ -446,6 +599,7 @@
     for (i = 0; i < us.length; i++) {
       u = us[i];
       if (u.flash > 0) u.flash = Math.max(0, u.flash - dt * 5);
+      if (u.far) continue;                                         // not being sent to us right now (Spoils of War, out of range)
       if (!u.alive) { u.deadT += dt; u.animT += dt; u.anim = 'dead'; u.x = u.sx; u.y = u.sy; u.z = G.groundH(u.x, u.y); continue; }
       if (u.gcd > 0) u.gcd = Math.max(0, u.gcd - dt);
       if (u.rollT > 0) u.rollT = Math.max(0, u.rollT - dt);
@@ -459,6 +613,7 @@
         if (Math.abs(tx - u.x) + Math.abs(ty - u.y) > 260) { u.x = u.sx; u.y = u.sy; }
         else { u.x += (tx - u.x) * f; u.y += (ty - u.y) * f; }
         u.z = u.sz;
+        if (S.mode) u.jz = Math.max(0, u.sz - G.groundH(u.x, u.y));
       }
     }
     if (me) {
@@ -477,19 +632,23 @@
           var rf = Math.min(1, rl.t / C.DODGE_DUR), re = 1 - (1 - rf) * (1 - rf), step = (re - rl.e) * C.DODGE_DIST; rl.e = re;
           me.x += rl.dx * step; me.y += rl.dy * step;
           if (rf >= 1) me.roll = null;
-        } else if (mx || my) { var sp = G.CLASSES[me.cls].speed * cc.slow; me.x += mx * sp * dt; me.y += my * sp * dt; }
+        } else if (mx || my) { var sp = (me.speed || G.CLASSES[me.cls].speed) * cc.slow * (me.glide ? 2.6 : 1); me.x += mx * sp * dt; me.y += my * sp * dt; }
         collide(me);
         var ddx = me.x - me.sx, ddy = me.y - me.sy;
         if (ddx * ddx + ddy * ddy > 200 * 200) { driftT += dt; if (driftT > 0.7) { me.x = me.sx; me.y = me.sy; driftT = 0; } } else driftT = 0;
       }
-      if (!me.dashing && (me.jz > 0 || me.vz > 0)) { me.jz += me.vz * dt; me.vz -= 980 * dt; if (me.jz <= 0) { me.jz = 0; me.vz = 0; } }
+      if (me.glide) {                      // Spoils of War drop-in: steer freely, the server owns the descent
+        var gz = Math.max(0, me.sz - G.groundH(me.sx, me.sy));
+        me.jz = Math.max(0, me.jz - me.glide * dt); me.vz = 0;
+        if (Math.abs(me.jz - gz) > 70) me.jz = gz;
+      } else if (!me.dashing && (me.jz > 0 || me.vz > 0)) { me.jz += me.vz * dt; me.vz -= 980 * dt; if (me.jz <= 0) { me.jz = 0; me.vz = 0; } }
       me.z = G.groundH(me.x, me.y) + me.jz;
       if (dt > 0) { var nvx = (me.x - ox) / dt, nvy = (me.y - oy) / dt; me.vx += (nvx - me.vx) * Math.min(1, dt * 14); me.vy += (nvy - me.vy) * Math.min(1, dt * 14); }
       if (me.alive && (me.anim === 'idle' || me.anim === 'run')) {
         var want = Math.sqrt(me.vx * me.vx + me.vy * me.vy) > 30 ? 'run' : 'idle';
         if (want !== me.anim) { me.anim = want; me.animT = 0; }
       }
-      if (me.target && (!me.target.alive || !C.visible(me, me.target))) me.target = null;
+      if (me.target && (!me.target.alive || me.target.far || !C.visible(me, me.target))) me.target = null;
       if (me.friend && !me.friend.alive) me.friend = null;
       sendT -= dt;
       if (sendT <= 0) {
@@ -507,6 +666,7 @@
       if (d > step) { p.x += dx / d * step; p.y += dy / d * step; p.z += ((tg.z || 0) + 48 - p.z) * Math.min(1, step / d); } else { p.x = tg.x; p.y = tg.y; }
     }
     for (i = 0; i < S.zones.length; i++) S.zones[i].t += dt;
+    if (S.loot) for (i = 0; i < S.loot.length; i++) S.loot[i].t += dt;
   };
 
   // dodge roll in an online match: start it instantly on this client, tell the server (which spends stamina and grants the dodge window)
@@ -531,6 +691,12 @@
 
   function onEnd(result) {
     if (!N.active || !S) return;
+    if (result && result.mode === 'spoils') {   // already written from this player's point of view by the server (placement, own team, top rivals)
+      result.online = true; result.autoReturn = 8;
+      S.placement = result.placement || 0;
+      try { if (G.UI) G.UI.showResult(result); } catch (e) { console.error(e); }
+      return;
+    }
     var b = S.bracket, rating = (G.profile && G.profile.rating[b]) || 1500;
     var r = {
       win: result.winner === myTeam, bracket: b, duration: result.duration, ratingBefore: rating, ratingAfter: rating,

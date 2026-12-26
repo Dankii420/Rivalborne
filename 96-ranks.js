@@ -1,10 +1,11 @@
-/* 96-ranks.js — leaderboards: win/loss records vs each AI difficulty and for online 1v1 / 2v2 / 3v3.
+/* 96-ranks.js — leaderboards: win/loss records vs each AI difficulty and for online 1v1 / 2v2 / 3v3, plus the
+   Spoils of War boards (Solo / Duos / Trios / Squads: wins, podiums, games, kills, best placement).
    Records live on the game server (/api/...), so this only works on the hosted version. */
 (function () {
   'use strict';
   var G = window.G, R = G.Ranks = {};
   var hosted = /^https?:$/.test(location.protocol);
-  var uid = '', root = null, data = null, state = 'idle', tabA = 'normal', tabB = 2;
+  var uid = '', root = null, data = null, state = 'idle', tabA = 'normal', tabB = 2, tabC = 1;
   try { uid = localStorage.getItem('aca_uid') || ''; } catch (e) { }
   if (!/^[a-z0-9]{16,40}$/.test(uid)) {
     uid = ''; for (var i = 0; i < 24; i++) uid += 'abcdefghijklmnopqrstuvwxyz0123456789'[Math.floor(Math.random() * 36)];
@@ -22,13 +23,25 @@
     } catch (e) { }
   };
 
+  /* Spoils of War result: teamSize 1-4, placement 1 = your team won, out of nTeams teams. */
+  R.reportSpoils = function (teamSize, placement, nTeams, kills) {
+    if (!hosted) return;
+    try {
+      var n = Math.round(+nTeams) || 0, p = Math.round(+placement) || 0, k = Math.round(+kills) || 0;
+      if (p > n && n >= 2) p = n;
+      fetch('/api/spoils', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ uid: uid, name: R.name(), teamSize: Math.round(+teamSize) || 0, placement: p, nTeams: n, kills: Math.max(0, Math.min(60, k)) }) }).catch(function () { });
+    } catch (e) { }
+  };
+
   var CSS = [
     '.rk{max-width:74em;margin:0 auto;padding:.4em 0 2em;font-size:1em;color:#e8e0d0}',
     '.rk h3{font:700 1.25em Georgia,serif;letter-spacing:.16em;color:#e6c574;margin:0 0 .5em;text-transform:uppercase}',
     '.rk-grid{display:grid;grid-template-columns:1fr 1fr;gap:1.3em}',
     '@media(max-width:900px){.rk-grid{grid-template-columns:1fr}}',
     '.rk-card{background:linear-gradient(180deg,rgba(29,25,36,.94),rgba(18,16,23,.94));border:1px solid #6d5a2c;border-radius:5px;padding:1em 1.2em;min-height:20em}',
-    '.rk-tabs{display:flex;gap:.4em;margin-bottom:.7em}',
+    '.rk-tabs{display:flex;gap:.4em;margin-bottom:.7em;flex-wrap:wrap}',
+    '.rk-wide{margin-top:1.3em;min-height:0;overflow-x:auto}',
     '.rk-tabs button,.rk-top button{cursor:pointer;pointer-events:auto;background:#261f2e;border:1px solid #6d5a2c;color:#f2e8d2;border-radius:4px;padding:.45em .9em;font:600 .9em system-ui,sans-serif}',
     '.rk-tabs button.on{border-color:#ffe08a;background:#4a3a16;color:#fff3c4}',
     '.rk table{width:100%;border-collapse:collapse;font-size:.95em}',
@@ -53,6 +66,20 @@
       var tr = h('tr', r.me ? 'me' : null, tb), tot = r.w + r.l;
       h('td', 'n', tr, String(i + 1)); h('td', null, tr, r.name + (r.me ? ' (you)' : ''));
       h('td', 'n', tr, String(r.w)); h('td', 'n', tr, String(r.l)); h('td', 'n', tr, tot ? Math.round(r.w / tot * 100) + '%' : '–');
+    });
+  }
+
+  function spoilsTable(parent, rows) {
+    if (!rows || !rows.length) { h('div', 'rk-empty', parent, 'No matches recorded yet. Be the first on the board.'); return; }
+    var t = h('table', null, parent), hr = h('tr', null, h('thead', null, t));
+    ['#', 'Name', 'Wins', 'Podiums', 'Games', 'Win %', 'Kills', 'Best'].forEach(function (x, i) { h('th', i === 1 ? null : 'n', hr, x); });
+    var tb = h('tbody', null, t);
+    rows.forEach(function (r, i) {
+      var tr = h('tr', r.me ? 'me' : null, tb), g = r.games || 0;
+      h('td', 'n', tr, String(i + 1)); h('td', null, tr, r.name + (r.me ? ' (you)' : ''));
+      h('td', 'n', tr, String(r.wins || 0)); h('td', 'n', tr, String(r.podiums || 0)); h('td', 'n', tr, String(g));
+      h('td', 'n', tr, g ? Math.round((r.wins || 0) / g * 100) + '%' : '–');
+      h('td', 'n', tr, String(r.kills || 0)); h('td', 'n', tr, r.best ? '#' + r.best : '–');
     });
   }
 
@@ -81,6 +108,13 @@
     var tb = h('div', 'rk-tabs', b);
     [1, 2, 3].forEach(function (n) { h('button', tabB === n ? 'on' : null, tb, n + 'v' + n).addEventListener('click', function () { tabB = n; render(); }); });
     table(b, data && data.online ? data.online[tabB] : []);
+    var c = h('div', 'rk-card rk-wide', w); h('h3', null, c, 'Spoils of War');
+    var tc = h('div', 'rk-tabs', c);
+    [[1, 'Solo'], [2, 'Duos'], [3, 'Trios'], [4, 'Squads']].forEach(function (d) {
+      h('button', tabC === d[0] ? 'on' : null, tc, d[1]).addEventListener('click', function () { tabC = d[0]; render(); });
+    });
+    spoilsTable(c, data && data.spoils ? data.spoils[tabC] : []);
+    h('div', 'rk-note', c, 'Podium: top 3 in Solo, top 2 in Duos, Trios and Squads. Best is your highest finish. Ranked by wins, then podiums, then kills.').style.marginTop = '.8em';
     h('div', 'rk-note', w, 'Versus AI counts solo matches of any bracket at that difficulty. Online counts every match played in an online room, including ones with AI filling empty slots.').style.marginTop = '1em';
   }
 

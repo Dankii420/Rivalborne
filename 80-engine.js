@@ -330,7 +330,7 @@
           var us = S.units;
           for (var k = 0; k < us.length; k++) {
             var e = us[k];
-            if (e.alive && e.team !== u.team && G.dist(u, e) <= f.r + G.UNIT_R) applyFx(u, ab, f.fx, 0, e, null, ctx);
+            if (e.alive && e.team !== u.team && G.dist(u, e) <= f.r + G.UNIT_R && aoeOk(u, e)) applyFx(u, ab, f.fx, 0, e, null, ctx);
           }
           break;
         case 'trap':
@@ -352,6 +352,15 @@
     }
   }
 
+  // Spoils of War: an area ability only catches fighters you are actually fighting (your target, someone targeting you,
+  // or anyone who traded blows with your team in the last 8 s), so farming creatures next to a stranger does not start a war.
+  function aoeOk(u, e) {
+    if (!S.mode || e.isMob || u.isMob) return true;
+    if (u.target === e || e.target === u) return true;
+    if (e.lastHitBy && e.lastHitBy.team === u.team && S.t - e.lastHurt < 8) return true;
+    if (u.lastHitBy && u.lastHitBy.team === e.team && S.t - u.lastHurt < 8) return true;
+    return false;
+  }
   function spawnProj(u, ab, t, ctx, auto) {
     S.projectiles.push({
       ab: auto ? 'auto' : ab.id, kind: auto ? auto.proj : ab.proj,
@@ -429,7 +438,7 @@
     for (var i = 0; i < u.auras.length; i++) emit('auraOff', { u: u, aura: u.auras[i], broke: false });
     u.auras.length = 0; u.stealth = false; u.absorb = 0; u.deadT = 0; u.vx = u.vy = 0;
     u.anim = 'dead'; u.animT = 0; u.selected = false;
-    if (src && src !== u) src.stats.kills++;
+    if (src && src !== u) { src.stats.kills++; if (!u.isMob) src.stats.pk = (src.stats.pk || 0) + 1; }
     emit('death', { u: u });
     sfx('death', u);
     if (S && S.mode && G.Spoils) { try { G.Spoils.onKill(u, src); } catch (e) { console.error('spoils kill', e); } }

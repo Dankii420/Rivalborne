@@ -356,10 +356,10 @@
     'float fb3(vec3 p){ return n3(p) * 0.55 + n3(p * 2.1 + 5.3) * 0.28 + n3(p * 4.3 + 1.7) * 0.17; }'].join('\n');
   function matStorm() {
     return new T3.ShaderMaterial({
-      uniforms: { uTime: { value: 0 }, uA: { value: lin(0xff6a14) }, uB: { value: lin(0x8a35d8) }, uAsh: { value: lin(0x3a2440) } },
+      uniforms: { uTime: { value: 0 }, uGain: { value: 1 }, uA: { value: lin(0xff6a14) }, uB: { value: lin(0x8a35d8) }, uAsh: { value: lin(0x3a2440) } },
       vertexShader: 'varying vec2 vUv; varying vec3 vW; void main(){ vUv = uv; vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }',
       fragmentShader: [
-        'varying vec2 vUv; varying vec3 vW; uniform float uTime; uniform vec3 uA; uniform vec3 uB; uniform vec3 uAsh;',
+        'varying vec2 vUv; varying vec3 vW; uniform float uTime; uniform float uGain; uniform vec3 uA; uniform vec3 uB; uniform vec3 uAsh;',
         NOISE3,
         'void main(){ float h = vUv.y;',
         ' float n1 = fb3(vW * vec3(0.0042, 0.0030, 0.0042) + vec3(uTime * 0.03, -uTime * 0.22, uTime * 0.02));',
@@ -371,6 +371,7 @@
         ' float baseGlow = exp(-h * 9.0);',
         ' vec3 hot = mix(uB, uA, clamp(baseGlow * 1.3 + streak * 0.9 + (1.0 - h) * 0.45 + (n2 - 0.5) * 0.6, 0.0, 1.0));',
         ' vec3 em = hot * (0.07 + streak * 1.25 + baseGlow * 1.7 + n2 * 0.08) + vec3(1.0, 0.62, 0.25) * sparks * 2.6;',
+        ' em *= uGain; body *= mix(0.8, 1.0, uGain);      // seen from inside the ring the wall is dimmer, so it frames the fight instead of glaring',
         ' vec3 col = mix(uAsh, uB * 0.22, n2 * 0.8) * body + em * top * 0.8;',
         ' gl_FragColor = vec4(col, body);',
         ' #include <tonemapping_fragment>',
@@ -731,7 +732,7 @@
     var cw = geoChest(false), cgd = geoChest(true);
     var mWood = new T3.MeshStandardMaterial({ vertexColors: true, roughness: 0.75, metalness: 0.05, side: T3.DoubleSide });
     var mGold = new T3.MeshStandardMaterial({ vertexColors: true, roughness: 0.4, metalness: 0.1, emissive: lin(0x6a4200), emissiveIntensity: 0.55, side: T3.DoubleSide });
-    W.chest = { wb: inst(cw.body, mWood, 16, true, true), wl: inst(cw.lid, mWood, 16, true, true), gb: inst(cgd.body, mGold, 16, true, true), gl: inst(cgd.lid, mGold, 16, true, true) };
+    W.chest = { wb: inst(cw.body, mWood, 40, true, true), wl: inst(cw.lid, mWood, 40, true, true), gb: inst(cgd.body, mGold, 40, true, true), gl: inst(cgd.lid, mGold, 40, true, true) };
     for (var ck in W.chest) { _c.setRGB(1, 1, 1); W.chest[ck].setColorAt(0, _c); W.chest[ck].count = 0; W.chest[ck].visible = false; root.add(W.chest[ck]); }
 
     W.casters = [mTrunk, mTier, mRock, mPil, mBlock, W.chest.wb, W.chest.wl, W.chest.gb, W.chest.gl];
@@ -800,6 +801,8 @@
         W.storm.visible = W.ring.visible = true;
         W.storm.position.set(st.x, 0, st.y); W.storm.scale.set(r, STORM_H, r);
         W.storm.material.uniforms.uTime.value = t;
+        var cdx = camera ? camera.position.x - st.x : 0, cdz = camera ? camera.position.z - st.y : 0, inside = cdx * cdx + cdz * cdz < r * r;
+        var ug = W.storm.material.uniforms.uGain; ug.value += ((inside ? 0.42 : 1) - ug.value) * Math.min(1, (dt || 0.016) * 3);
         W.ring.position.set(st.x, 1.6, st.y); W.ring.material.uniforms.uR.value = r; W.ring.material.uniforms.uTime.value = t;
         W.ring.material.uniforms.uW.value = Math.min(90, 30 + r * 0.5);
         us.set(st.x, st.y, r, 1);
@@ -825,7 +828,7 @@
       // ---- chests
       var ch = S && S.chests, cn = { wb: 0, wl: 0, gb: 0, gl: 0 }, C = W.chest;
       if (ch && ch.length) {
-        for (i = 0; i < ch.length && i < 16; i++) {
+        for (i = 0; i < ch.length && i < 40; i++) {
           var c = ch[i]; if (!c || !isFinite(c.x) || !isFinite(c.y)) continue;
           var gold = c.kind === 'gilded', bm = gold ? C.gb : C.wb, lm = gold ? C.gl : C.wl, bi = gold ? cn.gb++ : cn.wb++, ry = -(c.rot || 0) + PI / 2, op = 0;
           if (gold) cn.gl++; else cn.wl++;

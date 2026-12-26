@@ -104,14 +104,19 @@
   G.unitModel = function (u) { return models.get(u) || null; };
   G._buildModels = function (S) { buildModels(S); keys = {}; };
   G._camReset = function (yaw) { cam.yaw = cam.yawT = yaw || 0; cam.pitch = cam.pitchT = 0.36; cam.dist = cam.distT = cam.boom = 330; cam.snap = true; };
-  var charOpts = { alpha: 1, preview: false };
+  var charOpts = { alpha: 1, preview: false }, frameNo = 0;
   function syncModels(S, dt, t) {
-    var us = S.units, p = S.player, lazyBuilt = false;
+    var us = S.units, p = S.player, lazyBuilt = false; frameNo++;
     for (var i = 0; i < us.length; i++) {
       var u = us[i], m = models.get(u);
       u.hidden = !!(p && !C.visible(p, u));
       if (S.mode) {                          // cull by distance from the camera's subject; build lazily (at most one new model a frame)
-        var cdx = u.x - focus.x, cdy = u.y - focus.z, far = cdx * cdx + cdy * cdy > (m ? 1750 * 1750 : 1600 * 1600);
+        var cdx = u.x - focus.x, cdy = u.y - focus.z, cd2 = cdx * cdx + cdy * cdy, far = cd2 > (m ? 1500 * 1500 : 1380 * 1380);
+        if (u.isMob && !u.alive && u.deadT > 7) {          // creature corpses sink out of the way and free their model
+          u.hidden = true;
+          if (m) { if (m.parent) m.parent.remove(m); if (!m.userData.fallback && G.Chars3D) safe('chars.dispose', function () { G.Chars3D.dispose(m); }); models.delete(u); m = null; }
+          continue;
+        }
         if (far) u.hidden = true;
         else if (!m && !u.hidden && !lazyBuilt) { m = makeModel(u); lazyBuilt = true; }
       }
@@ -123,7 +128,10 @@
         m.rotation.z = u.alive ? 0 : Math.PI / 2; m.position.y += u.alive ? 0 : 14;
       } else {
         charOpts.alpha = u.stealth ? 0.38 : 1;
-        safe('chars.update', function () { G.Chars3D.update(m, u, dt, t, charOpts); });
+        // big-map modes: animate distant characters every other frame (halves their cost; not noticeable at that range)
+        var adt = dt;
+        if (S.mode && cd2 > 800 * 800) { if ((frameNo + i) & 1) continue; adt = dt * 2; }
+        safe('chars.update', function () { G.Chars3D.update(m, u, adt, t, charOpts); });
         if (u.scale && u.scale !== 1) m.scale.setScalar(u.scale);
       }
     }
@@ -158,7 +166,12 @@
   var DIFF_IDX = { easy: 0, normal: 1, hard: 2 };
   function finishMatch(S) {
     S.resultShown = true;
-    if (S.mode) { var mr = E.result(); safe('ui.showResult', function () { G.UI && G.UI.showResult(mr); }); return; }   // other game modes are unrated
+    if (S.mode) {
+      var mr = E.result(), me = S.player;
+      if (G.Ranks && G.Ranks.reportSpoils && !(G.Net && G.Net.active)) safe('ranks', function () { G.Ranks.reportSpoils(S.teamSize, mr.placement, mr.teams, me ? (me.stats.pk || 0) : 0); });
+      safe('ui.showResult', function () { G.UI && G.UI.showResult(mr); });
+      return;
+    }
     var r = E.result(), b = S.bracket, d = DIFF_IDX[S.cfg.difficulty] == null ? 1 : DIFF_IDX[S.cfg.difficulty];
     var dk = store.rating[S.cfg.difficulty] ? S.cfg.difficulty : 'normal';
     var before = store.rating[dk][b] || 1500, delta;
@@ -374,8 +387,17 @@
 
   /* ---------- camera ---------- */
   var focus = { x: 0, y: 0, z: 0 };
+  // Spoils of War: once you are down, the camera follows a living team-mate
+  function spectated(S, p) {
+    if (!S.mode || !p || p.alive || p.deadT < 1.6) { S.spec = null; return p; }
+    var sp = S.spec, us = S.units, best = null, bd = 1e12;
+    if (sp && sp.alive) return sp;
+    for (var i = 0; i < us.length; i++) { var u = us[i]; if (!u.alive || u.isMob || u.team !== p.team) continue; var d = G.dist(u, p); if (d < bd) { bd = d; best = u; } }
+    if (best && best !== sp) { S.spec = best; cam.snap = true; safe('ui.announce', function () { G.UI && G.UI.announce && G.UI.announce('Spectating ' + best.name, 'good'); }); }
+    return best || p;
+  }
   function updateCamera(S, dt) {
-    var p = S.player, wantX, wantY, wantZ, lookX, lookY, lookZ;
+    var p = spectated(S, S.player), wantX, wantY, wantZ, lookX, lookY, lookZ;
     if (p && S.phase !== 'menu') {
       var fx = Math.cos(cam.yaw), fz = Math.sin(cam.yaw), rx = -fz, rz = fx;
       var cp = Math.cos(cam.pitch), sp = Math.sin(cam.pitch);

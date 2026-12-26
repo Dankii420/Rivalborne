@@ -24,7 +24,8 @@ const UP_URL = (process.env.UPSTASH_REDIS_REST_URL || '').replace(/\/$/, ''), UP
 const PERSISTENT = !!(UP_URL && UP_TOK) || !!process.env.LEADERBOARD_PERSISTENT_DISK;
 const DATA_DIR = process.env.DATA_DIR || path.join(ROOT, 'data'), DATA_FILE = path.join(DATA_DIR, 'leaderboard.json'), DB_KEY = 'rivalborne:leaderboard';
 let db = { players: {} }, dbReady = false, saveTimer = null;
-const lastSolo = new Map();
+const lastSolo = new Map(), lastSpoils = new Map();
+const SPOILS_RATE_MS = Math.max(0, +process.env.SPOILS_RATE_MS || 60000);      // one offline Spoils report per uid per minute
 async function dbLoad() {
   try {
     if (UP_URL && UP_TOK) {
@@ -65,13 +66,49 @@ function board(kind, key, uid) {
   if (mine && top.indexOf(mine) < 0) top.push(mine);
   return top;
 }
+/* Spoils of War: per player, per team size (1 Solo, 2 Duos, 3 Trios, 4 Squads): g games, w wins (placement 1),
+   p podiums (Solo: top 3; team modes: top 2), k kills, b best placement (0 = none yet). Older data has no `spoils`
+   section on a player; it is created the first time they finish a Spoils match. */
+const SPOILS_SIZES = [1, 2, 3, 4];
+const spoilsInt = (v, lo, hi) => typeof v === 'number' && Number.isInteger(v) && v >= lo && v <= hi;
+function spoilsValid(teamSize, placement, nTeams, kills) {
+  return spoilsInt(teamSize, 1, 4) && spoilsInt(nTeams, 2, 12) && spoilsInt(placement, 1, nTeams) && spoilsInt(kills, 0, 60);
+}
+function recordSpoils(uid, name, teamSize, placement, nTeams, kills) {
+  if (!dbReady || !/^[a-z0-9]{16,40}$/.test(String(uid || ''))) return false;
+  if (!spoilsValid(teamSize, placement, nTeams, kills)) return false;
+  if (Object.keys(db.players).length > 20000 && !db.players[uid]) return false;
+  const p = db.players[uid] || (db.players[uid] = { name: 'Player', solo: { easy: blank(), normal: blank(), hard: blank() }, online: { 1: blank(), 2: blank(), 3: blank() } });
+  p.name = cleanName(name); p.t = Date.now();
+  if (!p.spoils || typeof p.spoils !== 'object') p.spoils = {};
+  let s = p.spoils[teamSize];
+  if (!s || typeof s !== 'object') s = p.spoils[teamSize] = { g: 0, w: 0, p: 0, k: 0, b: 0 };
+  s.g = (s.g | 0) + 1; s.k = (s.k | 0) + kills;
+  if (placement === 1) s.w = (s.w | 0) + 1;
+  if (placement <= (teamSize === 1 ? 3 : 2)) s.p = (s.p | 0) + 1;
+  if (!s.b || placement < s.b) s.b = placement;
+  dbSave();
+  return true;
+}
+function spoilsBoard(teamSize, uid) {
+  const rows = [];
+  for (const id in db.players) {
+    const p = db.players[id], s = p.spoils && p.spoils[teamSize];
+    if (s && s.g > 0) rows.push({ name: p.name, games: s.g, wins: s.w | 0, podiums: s.p | 0, kills: s.k | 0, best: s.b | 0, winRate: Math.round((s.w | 0) / s.g * 1000) / 10, me: id === uid });
+  }
+  rows.sort((a, b) => b.wins - a.wins || b.podiums - a.podiums || b.kills - a.kills || a.games - b.games);
+  const top = rows.slice(0, 50), mine = rows.find(r => r.me);
+  if (mine && top.indexOf(mine) < 0) top.push(mine);
+  return top;
+}
 function api(req, res, url) {
   const json = (code, o) => { res.writeHead(code, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }); res.end(JSON.stringify(o)); };
   if (url === '/api/leaderboard' && req.method === 'GET') {
     const uid = (/[?&]uid=([a-z0-9]{16,40})/.exec(req.url || '') || [])[1] || '';
     return json(200, { persistent: PERSISTENT,
       solo: { easy: board('solo', 'easy', uid), normal: board('solo', 'normal', uid), hard: board('solo', 'hard', uid) },
-      online: { 1: board('online', 1, uid), 2: board('online', 2, uid), 3: board('online', 3, uid) } });
+      online: { 1: board('online', 1, uid), 2: board('online', 2, uid), 3: board('online', 3, uid) },
+      spoils: { 1: spoilsBoard(1, uid), 2: spoilsBoard(2, uid), 3: spoilsBoard(3, uid), 4: spoilsBoard(4, uid) } });
   }
   if (url === '/api/solo' && req.method === 'POST') {
     let body = '';
@@ -83,6 +120,21 @@ function api(req, res, url) {
       if (now - last < 8000) return json(429, { ok: false });      // a real match takes longer than this
       lastSolo.set(m.uid, now); if (lastSolo.size > 50000) lastSolo.clear();
       record(m.uid, m.name, 'solo', m.difficulty, !!m.win);
+      json(200, { ok: true });
+    });
+    return;
+  }
+  if (url === '/api/spoils' && req.method === 'POST') {
+    let body = '';
+    req.on('data', c => { body += c; if (body.length > 2000) req.destroy(); });
+    req.on('end', () => {
+      let m; try { m = JSON.parse(body); } catch (e) { return json(400, { ok: false }); }
+      if (!m || typeof m !== 'object' || typeof m.uid !== 'string' || !/^[a-z0-9]{16,40}$/.test(m.uid)) return json(400, { ok: false });
+      if (!spoilsValid(m.teamSize, m.placement, m.nTeams, m.kills)) return json(400, { ok: false });
+      const now = Date.now(), last = lastSpoils.get(m.uid) || 0;
+      if (now - last < SPOILS_RATE_MS) return json(429, { ok: false });      // a real Spoils match takes minutes
+      lastSpoils.set(m.uid, now); if (lastSpoils.size > 50000) lastSpoils.clear();
+      recordSpoils(m.uid, m.name, m.teamSize, m.placement, m.nTeams, m.kills);
       json(200, { ok: true });
     });
     return;
@@ -116,11 +168,11 @@ const server = http.createServer((req, res) => {
 const ENGINE_FILES = ['00-core.js', '10-data.js', '60-ai.js', '80-engine.js'];
 const SRC = fs.existsSync(path.join(ROOT, 'src', '00-core.js')) ? path.join(ROOT, 'src') : ROOT;
 const scripts = ENGINE_FILES.map(f => new vm.Script(fs.readFileSync(path.join(SRC, f), 'utf8'), { filename: f }));
-function makeEngine(room) {
+function makeEngine(room, list) {
   const sb = { console, Math, Date, JSON, performance: { now: () => Date.now() }, setTimeout, clearTimeout };
   sb.window = sb;
   vm.createContext(sb);
-  scripts.forEach(s => s.runInContext(sb));
+  (list || scripts).forEach(s => s.runInContext(sb));
   const G = sb.G;
   const DROP = { cheer: 1, gasp: 1, victory: 1, defeat: 1, error: 1, start: 1 };
   G.Vfx = { emit: (n, d) => { room.events.push(['v', n, ser(d)]); } };
@@ -156,6 +208,7 @@ function code4() {
 function send(ws, obj) { if (ws.readyState === 1) ws.send(JSON.stringify(obj)); }
 function roomInfo(room) {
   return { t: 'room', code: room.code, host: room.host, bracket: room.bracket, difficulty: room.difficulty, playing: !!room.G,
+    game: room.game || 'arena', teamSize: room.teamSize || 2, nTeams: room.game === 'spoils' ? spTeams(room.teamSize) : 2, spoils: SPOILS_OK,
     players: [...room.players.values()].map(p => ({ pid: p.pid, name: p.name, cls: p.cls, team: p.team })) };
 }
 function broadcastRoom(room) { const info = roomInfo(room); room.players.forEach(p => send(p.ws, Object.assign({ you: p.pid }, info))); }
@@ -267,6 +320,206 @@ function tick(room) {
   if (S.time > 900) { stopMatch(room); broadcastRoom(room); }
 }
 
+/* ---------- Spoils of War rooms (separate game mode: up to 12 fighters on the big map, humans + bots) ----------
+   Same room/lobby system as the arena. The match runs 85-spoils.js on top of the engine; because the map holds ~60 units,
+   every client gets its own snapshot: only units near its fighter (plus team-mates), and only the parts of a unit that changed. */
+const SPOILS_OK = fs.existsSync(path.join(SRC, '85-spoils.js'));
+const TEST_HOOKS = !!process.env.RB_TEST;      // enables {t:'test'} messages for the automated online tests
+const TEST_SPEED = TEST_HOOKS ? Math.min(20, Math.max(1, +process.env.RB_SPEED || 1)) : 1;   // tests may run Spoils matches faster than real time
+const SP_IN2 = 1900 * 1900, SP_OUT2 = 2050 * 2050, SP_EV2 = 1500 * 1500;
+let spScripts = null;
+function spoilsScripts() {
+  if (!spScripts) spScripts = ENGINE_FILES.concat(['85-spoils.js']).map(f => new vm.Script(fs.readFileSync(path.join(SRC, f), 'utf8'), { filename: f }));
+  return spScripts;
+}
+const spTeams = size => Math.max(2, Math.floor(12 / size));
+const roomCap = room => room.game === 'spoils' ? 12 : 6;
+function spFreeTeam(room) { const n = spTeams(room.teamSize); for (let t = 0; t < n; t++) if (teamCount(room, t) < room.teamSize) return t; return -1; }
+// after the host changes the game or the team size: seat everyone again in join order
+function reseat(room) {
+  const ps = [...room.players.values()];
+  ps.forEach(p => { p.team = -1; });
+  ps.forEach((p, i) => {
+    if (room.game === 'spoils') p.team = Math.floor(i / room.teamSize);
+    else p.team = teamCount(room, 0) <= teamCount(room, 1) && teamCount(room, 0) < 3 ? 0 : 1;
+  });
+}
+function evPos(d) {
+  const u = d.u || d.target || d.src || d.zone;
+  if (u && typeof u.x === 'number' && typeof u.y === 'number') return u;
+  if (typeof d.x === 'number' && typeof d.y === 'number') return d;
+  return null;
+}
+function startSpoils(room) {
+  const size = room.teamSize, nTeams = spTeams(size);
+  const G = makeEngine(room, spoilsScripts());
+  const DROP = { cheer: 1, gasp: 1, victory: 1, defeat: 1, error: 1, start: 1 }, GLOBAL = { fight: 1 };
+  room.sev = []; room.lastPos = null;
+  // world events carry a position so each client only hears/sees what happens near its fighter
+  G.Vfx = { emit: (n, d) => {
+    if (d.zone && !d.zone.zid) d.zone.zid = room.zid++;
+    const q = evPos(d); if (q) room.lastPos = { x: q.x, y: q.y };
+    room.sev.push({ x: q ? q.x : null, y: q ? q.y : 0, ev: ['v', n, ser(d)] });
+  } };
+  const snd = ev => { const q = room.lastPos; if (q) room.sev.push({ x: q.x, y: q.y, ev }); else if (GLOBAL[ev[1]]) room.sev.push({ x: null, y: 0, ev }); };
+  G.Audio = {
+    play: (n, o) => { if (!DROP[n]) snd(['s', n, 0, o && o.vol != null ? o.vol : 1]); },
+    ability: (ab, ph, o) => { snd(['a', ab, ph, 0, (o && o.cls) || 0, o && o.vol != null ? o.vol : 1]); }
+  };
+  // pick-up / level-up / kill-feed lines and their sounds go only to the player they are about
+  const owner = u => { const p = u && u.pid ? room.players.get(u.pid) : null; return p && p.unit === u && p.pev ? p : null; };
+  G.Spoils.feedFor = (u, text, kind) => { const p = owner(u); if (p) p.pev.push(['f', String(text), kind || 'good']); };
+  G.Spoils.sfxFor = (u, name, vol) => { const p = owner(u); if (p) p.pev.push(['s', name, 0, vol == null ? 1 : vol]); };
+  const slots = [];
+  room.players.forEach(p => { if (p.team >= 0 && p.team < nTeams) slots.push({ team: p.team, cls: p.cls, name: p.name, pid: p.pid }); });
+  room.G = G; room.events = []; room.tick = 0; room.zid = 1; room.pidn = 1; room.ended = false;
+  room.lootIds = new Set(); room.chestOpen = new Set(); room.overSeen = false;
+  const S = G.Engine.newMatch({ mode: 'spoils', teamSize: size, difficulty: room.difficulty, noPlayer: true, slots }, false);
+  const st = S.storm;
+  const units = S.units.map(x => [x.id, x.team, x.cls, x.name, Math.round(x.maxHp), x.human ? 1 : 0, r1(x.x), r1(x.y), (x.isMob ? 1 : 0) | (x.elite ? 2 : 0), x.scale || 1, x.kind || 0, x.speed || 0, r1(x.jz || 0), r2(x.aim)]);
+  const chests = S.chests.map(c => [c.id, r1(c.x), r1(c.y), c.kind === 'gilded' ? 1 : 0, r2(c.rot)]);
+  const now = Date.now();
+  room.players.forEach(p => {
+    const u = S.units.find(x => x.pid === p.pid);
+    p.unit = u || null; p.pos = null; p.seen = new Map(); p.pev = []; p.resultSent = false; p.outT = 0; p.loadVerSent = -1; p.streamUntil = 0; p.bytes = 0; p.bytesT = now;
+    send(p.ws, { t: 'start', mode: 'spoils', you: u ? u.id : null, map: 'wilds', bracket: size, teamSize: size, nTeams,
+      storm: { x: st.x, y: st.y, r: st.r, r0: st.r0, r1: st.r1, wait: st.wait, dur: st.dur }, chests, units });
+  });
+  room.last = now;
+  room.timer = setInterval(() => tickSpoils(room), TICK_MS);
+  broadcastRoom(room);
+}
+// one unit → [motion JSON, state JSON, state key]. Motion and state are sent separately and only when they differ from what
+// that client last got; the key leaves out values that merely count up/down (the client advances those itself).
+function spRec(S, u) {
+  const fl = (u.alive ? 1 : 0) | (u.stealth ? 2 : 0) | (u.dash ? 4 : 0) | (u.glide ? 8 : 0), an = ANIMS.indexOf(u.anim), loop = u.anim === 'idle' || u.anim === 'run' || u.anim === 'dead';
+  const m = '[' + r1(u.x) + ',' + r1(u.y) + ',' + r1(u.z || 0) + ',' + Math.round(u.vx) + ',' + Math.round(u.vy) + ',' + r2(u.aim) + ',' + u.dir + ']';
+  const hp = Math.round(u.hp), mhp = Math.round(u.maxHp), ab = Math.round(u.absorb), tg = u.target ? u.target.id : 0, c = u.cast, ctg = c && c.target ? c.target.id : 0;
+  let ak = '';
+  const auras = u.auras.map(a => { const src = a.src ? a.src.id : 0, abs = Math.round(a.absorb || 0); ak += a.id + ':' + Math.round((S.t + a.t) * 2) + ':' + a.dur + ':' + src + ':' + abs + ';'; return [a.id, r2(a.t), a.dur, src, abs]; });
+  const s = JSON.stringify([hp, mhp, ab, fl, an, r2(u.animT), u.attackDur, tg, u.tp, c ? [c.ab, r2(c.t), c.dur, ctg] : 0, auras, r2(u.rollT), r2(u.rollYaw), u.animAb || 0, u.level || 0]);
+  const k = hp + '|' + mhp + '|' + ab + '|' + fl + '|' + an + '|' + (loop ? 0 : Math.round((S.t - u.animT) * 4)) + '|' + u.attackDur + '|' + tg + '|' + u.tp + '|' + (c ? c.ab + ':' + c.dur + ':' + ctg + ':' + Math.round((S.t - c.t) * 4) : 0) + '|' + ak + '|' +
+    (u.rollT > 0 ? Math.round((S.t + u.rollT) * 4) : 0) + '|' + (u.animAb || 0) + '|' + (u.level || 0);
+  return [m, s, k];
+}
+function spSend(room) {
+  const G = room.G, S = G.state, us = S.units, n = us.length;
+  S.projectiles.forEach(p => { if (!p.pid) p.pid = room.pidn++; });
+  S.zones.forEach(z => { if (!z.zid) z.zid = room.zid++; });
+  // loot and chests change rarely: everyone gets the same small deltas
+  let la, lr, co;
+  const cur = new Set();
+  S.loot.forEach(L => { cur.add(L.id); if (!room.lootIds.has(L.id)) (la || (la = [])).push([L.id, L.ab, r1(L.x), r1(L.y), r1(L.t), L.dur]); });
+  room.lootIds.forEach(id => { if (!cur.has(id)) (lr || (lr = [])).push(id); });
+  room.lootIds = cur;
+  S.chests.forEach(c => { if (c.open && !room.chestOpen.has(c.id)) { room.chestOpen.add(c.id); (co || (co = [])).push(c.id); } });
+  const head = JSON.stringify({ t: 's', n: room.tick, ph: S.sim, pt: r2(S.phaseT), tm: r1(S.time), w: S.winner, sr: Math.round(S.storm.r), tl: S.teamsLeft, la, lr, co }).slice(0, -1);
+  const recs = new Array(n);
+  for (let i = 0; i < n; i++) recs[i] = spRec(S, us[i]);
+  const sev = room.sev;
+  room.players.forEach(p => {
+    const u = p.unit;
+    if (!u || !p.seen) return;
+    const seen = p.seen, parts = [], gone = [];
+    for (let i = 0; i < n; i++) {
+      const o = us[i], dx = o.x - u.x, dy = o.y - u.y, had = seen.get(o.id);
+      if (!(o === u || o.team === u.team || dx * dx + dy * dy < (had ? SP_OUT2 : SP_IN2))) { if (had) { seen.delete(o.id); gone.push(o.id); } continue; }
+      const c = had || { m: '', k: '' }, r = recs[i], mc = c.m !== r[0], sc = c.k !== r[2];
+      if (!had) seen.set(o.id, c);
+      if (!mc && !sc) continue;
+      c.m = r[0]; c.k = r[2];
+      parts.push('[' + o.id + ',' + (mc ? r[0] : 0) + ',' + (sc ? r[1] : 0) + ']');
+    }
+    const cds = {}; for (const k in u.cds) if (u.cds[k] > 0) cds[k] = r1(u.cds[k]);
+    const me = [r2(u.gcd), cds, [u.dr.stun.n, u.dr.incap.n, u.dr.root.n], Math.round(u.stam), Math.round(u.res), u.level || 1, Math.round(u.xp || 0), u.loadVer || 0];
+    let extra = '';
+    if (p.loadVerSent !== (u.loadVer || 0)) { p.loadVerSent = u.loadVer || 0; extra += ',"lo":' + JSON.stringify([u.loadout, u.ranks || {}]); }
+    if (gone.length) extra += ',"g":' + JSON.stringify(gone);
+    const near = q => { const dx = q.x - u.x, dy = q.y - u.y; return dx * dx + dy * dy < SP_IN2; };
+    const pr = S.projectiles.filter(near).map(q => [q.pid, q.kind, q.ab, r1(q.x), r1(q.y), q.target ? q.target.id : 0, q.src ? q.src.id : 0, q.speed]);
+    const zs = S.zones.filter(near).map(z => [z.zid, r1(z.x), r1(z.y), z.r, r2(z.t), z.arm, z.dur, z.team, z.armed ? 1 : 0, z.ab, r1(z.x0 || z.x), r1(z.y0 || z.y)]);
+    const ev = [];
+    for (let i = 0; i < sev.length; i++) { const e = sev[i]; if (e.x === null) ev.push(e.ev); else { const dx = e.x - u.x, dy = e.y - u.y; if (dx * dx + dy * dy < SP_EV2) ev.push(e.ev); } }
+    for (let i = 0; i < p.pev.length; i++) ev.push(p.pev[i]);
+    p.pev.length = 0;
+    const msg = head + ',"u":[' + parts.join(',') + '],"me":' + JSON.stringify(me) + extra + (pr.length ? ',"p":' + JSON.stringify(pr) : '') + (zs.length ? ',"z":' + JSON.stringify(zs) : '') + (ev.length ? ',"e":' + JSON.stringify(ev) : '') + '}';
+    p.bytes += msg.length;
+    if (p.ws.readyState === 1) p.ws.send(msg);
+  });
+  room.sev = [];
+}
+function spResult(room, p) {
+  const G = room.G, S = G.state, u = p.unit;
+  let result;
+  try { result = G.Spoils.result(S, u); } catch (e) { console.error('spoils result', e); result = { win: false, mode: 'spoils', bracket: 1, duration: S.time, placement: S.nTeams, teams: S.nTeams, units: [] }; }
+  result.final = S.sim === 'over';
+  p.resultSent = true; p.streamUntil = Date.now() + 10000;
+  try { if (typeof recordSpoils === 'function' && p.uid) recordSpoils(p.uid, p.name, room.teamSize, result.placement, S.nTeams, u.stats.kills); } catch (e) { console.error('recordSpoils', e); }
+  send(p.ws, { t: 'end', result });
+}
+function tickSpoils(room) {
+  const G = room.G;
+  if (!G) return;
+  const S = G.state, now = Date.now();
+  const dt = Math.min(0.1, (now - room.last) / 1000); room.last = now;
+  room.lastPos = null;
+  try {
+    const keep = TEST_HOOKS ? () => { for (const x of S.units) if (x.testImmortal && x.alive) x.hp = x.maxHp; } : null;
+    if (TEST_SPEED > 1) for (let i = 0; i < TEST_SPEED; i++) { if (keep) keep(); G.Engine.update(TICK_MS / 1000); } else { if (keep) keep(); G.Engine.update(dt); }
+    // client-reported positions (own movement is client-predicted, as in the arena; the server keeps forced movement and CC)
+    room.players.forEach(p => {
+      const u = p.unit, q = p.pos;
+      if (!u || !q || !u.alive || !u.human) return;
+      const cc = u.ccs;
+      if (q.ack !== u.tp || u.dash || cc.stun || cc.incap || cc.fear || cc.root) return;
+      const dx = q.x - u.x, dy = q.y - u.y;
+      if (dx * dx + dy * dy > 170 * 170 || !G.inArena(q.x, q.y, 10)) return;
+      u.x = q.x; u.y = q.y;
+    });
+    room.tick++;
+    if (S.sim === 'over' && !room.overSeen) { room.overSeen = true; if (S.winner > 0) room.sev.push({ x: null, y: 0, ev: ['v', 'victory', { team: S.winner }] }); }   // the engine only announces team 0's win
+    if (room.tick % SNAP_EVERY === 0) spSend(room);
+    // a human whose whole team is out gets their result straight away; the match goes on for everyone else
+    const tp = S.teamPlace || {}, over = S.sim === 'over' && S.phaseT > 3;
+    let active = 0;
+    room.players.forEach(p => {
+      if (!p.unit) return;
+      if (p.resultSent) { if (now > p.streamUntil) p.unit = null; return; }
+      const out = S.sim !== 'over' && tp[p.unit.team] > 1;
+      if (out && !p.outT) p.outT = S.t;
+      if (over || (out && S.t - p.outT > 2.5)) spResult(room, p); else active++;
+    });
+    if (over || active === 0 || S.time > 900) {
+      room.ended = true;
+      room.players.forEach(p => { if (p.unit && !p.resultSent) spResult(room, p); });
+      stopMatch(room); broadcastRoom(room);
+    }
+  } catch (e) { console.error('spoils tick error', e); }
+}
+// test-only helpers (RB_TEST=1): give an ability, drop loot at your feet, grant xp, move the clock, kill fighters, read byte counters
+function testHook(p, m) {
+  const room = p.room, u = p.unit;
+  if (!room || !room.G || !u) return;
+  const G = room.G, S = G.state;
+  if (m.op === 'stats') return send(p.ws, { t: 'stats', bytes: p.bytes || 0, secs: (Date.now() - (p.bytesT || Date.now())) / 1000, units: S.units.length, seen: p.seen ? p.seen.size : 0 });
+  if (!S.mode) return;
+  if (m.op === 'reset') { p.bytes = 0; p.bytesT = Date.now(); }
+  else if (m.op === 'give') G.Spoils.give(u, String(m.ab));
+  else if (m.op === 'loot' && G.ABILITIES[m.ab] && G.Spoils.tierOf(m.ab)) S.loot.push({ id: S.lootId++, ab: m.ab, tier: G.Spoils.tierOf(m.ab), x: u.x, y: u.y, t: 0.4, dur: 75 });
+  else if (m.op === 'xp') G.Spoils.addXp(S, u, +m.n || 100);
+  else if (m.op === 'time') S.time = Math.max(S.time, +m.s || 0);
+  else if (m.op === 'immortal') u.testImmortal = true;
+  else if (m.op === 'land') S.units.forEach(x => { if (x.glide) x.jz = 1; });
+  else if (m.op === 'kill' && (m.who === 'team' || m.who === 'rivals' || m.who === 'bots')) {
+    const mine = m.who === 'team';     // 'team' = your own team, 'rivals' = every other fighter, 'bots' = rival teams without a human
+    const humanTeams = {}; S.units.forEach(x => { if (x.human) humanTeams[x.team] = 1; });
+    S.units.forEach(x => {
+      if (x.isMob || !x.alive) return;
+      if (mine ? x.team === u.team : (x.team !== u.team && (m.who !== 'bots' || !humanTeams[x.team]))) { x.noDrop = true; G.Engine.kill(x, m.who === 'rivals' || m.who === 'bots' ? u : null); }
+    });
+  }
+}
+
 /* ---------- sockets ---------- */
 const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 8 * 1024 });
 wss.on('connection', ws => {
@@ -283,33 +536,50 @@ wss.on('connection', ws => {
         if (room) leave(p);
         p.name = cleanName(m.name); if (CLASSES.includes(m.cls)) p.cls = m.cls; p.team = 0; p.uid = typeof m.uid === 'string' ? m.uid : '';
         const r = { code: code4(), host: p.pid, bracket: [1, 2, 3].includes(m.bracket) ? m.bracket : 2, difficulty: ['easy', 'normal', 'hard'].includes(m.difficulty) ? m.difficulty : 'normal',
-          players: new Map(), G: null, timer: null, events: [] };
+          players: new Map(), G: null, timer: null, events: [],
+          game: m.game === 'spoils' && SPOILS_OK ? 'spoils' : 'arena', teamSize: [1, 2, 3, 4].includes(m.teamSize) ? m.teamSize : 2 };
         rooms.set(r.code, r); r.players.set(p.pid, p); p.room = r;
         broadcastRoom(r); break;
       }
       case 'join': {
         const r = rooms.get(String(m.code || '').toUpperCase().trim());
         if (!r) return send(ws, { t: 'err', msg: 'No room with that code.' });
-        if (r.players.size >= 6) return send(ws, { t: 'err', msg: 'That room is full.' });
+        if (r.players.size >= roomCap(r) && !r.players.has(p.pid)) return send(ws, { t: 'err', msg: 'That room is full.' });
         if (room) leave(p);
         p.name = cleanName(m.name); if (CLASSES.includes(m.cls)) p.cls = m.cls; p.uid = typeof m.uid === 'string' ? m.uid : '';
-        p.team = teamCount(r, 0) <= teamCount(r, 1) && teamCount(r, 0) < 3 ? 0 : 1;
+        p.team = -1;
+        if (r.game === 'spoils') p.team = Math.max(0, spFreeTeam(r));
+        else p.team = teamCount(r, 0) <= teamCount(r, 1) && teamCount(r, 0) < 3 ? 0 : 1;
         r.players.set(p.pid, p); p.room = r;
         broadcastRoom(r); break;
       }
       case 'set': {
         if (!room || room.G) return;
         if (CLASSES.includes(m.cls)) p.cls = m.cls;
-        if ((m.team === 0 || m.team === 1) && m.team !== p.team && teamCount(room, m.team) < 3) p.team = m.team;
+        if (room.game === 'spoils') { if (Number.isInteger(m.team) && m.team >= 0 && m.team < spTeams(room.teamSize) && m.team !== p.team && teamCount(room, m.team) < room.teamSize) p.team = m.team; }
+        else if ((m.team === 0 || m.team === 1) && m.team !== p.team && teamCount(room, m.team) < 3) p.team = m.team;
         if (typeof m.name === 'string') p.name = cleanName(m.name);
         if (room.host === p.pid) {
           if ([1, 2, 3].includes(m.bracket)) room.bracket = m.bracket;
           if (['easy', 'normal', 'hard'].includes(m.difficulty)) room.difficulty = m.difficulty;
+          // game mode: the arena (two teams) or Spoils of War (teams of 1-4, up to 12 players)
+          const game = m.game === 'spoils' && SPOILS_OK ? 'spoils' : m.game === 'arena' ? 'arena' : room.game;
+          const size = [1, 2, 3, 4].includes(m.teamSize) ? m.teamSize : room.teamSize;
+          if (game !== room.game || (size !== room.teamSize && game === 'spoils')) {
+            if (game === 'arena' && room.players.size > 6) { send(ws, { t: 'err', msg: 'The arena holds 6 players at most. This room has ' + room.players.size + '.' }); }
+            else { room.game = game; room.teamSize = size; reseat(room); }
+          } else room.teamSize = size;
         }
         broadcastRoom(room); break;
       }
       case 'start': {
         if (!room || room.G || room.host !== p.pid) return;
+        if (room.game === 'spoils') {
+          let bad = false; room.players.forEach(q => { if (!(q.team >= 0 && q.team < spTeams(room.teamSize)) || teamCount(room, q.team) > room.teamSize) bad = true; });
+          if (bad) reseat(room);
+          try { startSpoils(room); } catch (e) { console.error('spoils start error', e); stopMatch(room); send(ws, { t: 'err', msg: 'Could not start the match.' }); broadcastRoom(room); }
+          break;
+        }
         if (teamCount(room, 0) > room.bracket || teamCount(room, 1) > room.bracket)
           return send(ws, { t: 'err', msg: 'Too many players on one team for ' + room.bracket + 'v' + room.bracket + '. Pick a bigger bracket or switch teams.' });
         startMatch(room); break;
@@ -338,6 +608,8 @@ wss.on('connection', ws => {
       case 'stop': { const u = p.unit; if (u && room && room.G) room.G.Combat.stopCast(u); break; }
       case 'atk': { const u = p.unit; if (u && room && room.G) room.G.Combat.startAttack(u); break; }
       case 'jump': { const u = p.unit; if (u && room && room.G) room.G.Combat.jump(u); break; }
+      case 'dodge': { /* the dodge roll was removed from the game; ignore the message */ break; }
+      case 'test': { if (TEST_HOOKS) { try { testHook(p, m); } catch (e) { console.error('test hook error', e); } } break; }
     }
   });
 });
