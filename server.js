@@ -1,4 +1,4 @@
-/* Ashen Crown Arena — game server.
+/* Rivalborne — game server.
    Serves the game's static files and runs authoritative online matches over WebSockets (/ws).
    Each room runs the same combat engine + AI as the single-player game inside its own vm context. */
 'use strict';
@@ -267,4 +267,4 @@ wss.on('connection', ws => {
 // drop dead connections
 setInterval(() => { wss.clients.forEach(ws => { ws.ping(); }); }, 20000);
 
-server.listen(PORT, () => console.log('Ashen Crown Arena server listening on port ' + PORT));
+server.listen(PORT, () => console.log('Rivalborne server listening on port ' + PORT));

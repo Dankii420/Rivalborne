@@ -1,4 +1,4 @@
-# Ashen Crown Arena
+# Rivalborne
 
 3D third-person arena PvP browser game (1v1 / 2v2 / 3v3) with online rooms.
 

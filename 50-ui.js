@@ -596,7 +596,7 @@
     /* ---- navigation bar ---- */
     var nav = el('div', 'ac-nav', menuEl);
     var logo = el('div', 'ac-logo', nav);
-    el('div', 'ac-title', logo, 'ASHEN CROWN ARENA');
+    el('div', 'ac-title', logo, 'RIVALBORNE');
     el('div', 'ac-tag', logo, 'Blood on the sand. Glory in the ash.');
     var tabs = el('div', 'ac-tabs', nav); tabs.setAttribute('role', 'tablist');
     var pages = el('div', 'ac-pages', menuEl);

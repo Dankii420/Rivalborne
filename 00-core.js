@@ -17,7 +17,7 @@
   function lerp01(a, b, t) { return a + (b - a) * (t < 0 ? 0 : t > 1 ? 1 : t); }
   G.MAPS = {
     crown: {
-      id: 'crown', name: 'Ashen Crown Colosseum', arena: { rx: 820, ry: 820, square: true },
+      id: 'crown', name: 'Kingsfall Colosseum', arena: { rx: 820, ry: 820, square: true },
       obstacles: G.OBSTACLES, spawnX: 655, penX: 590, flat: true,
       height: function () { return 0; }
     },

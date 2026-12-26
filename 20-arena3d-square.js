@@ -1,5 +1,5 @@
 /* 20-arena3d-square.js — SQUARE variant (floor half extents from G.ARENA.rx / .ry, default 820 x 820; pillars from G.OBSTACLES).
-   "Ashen Crown Arena" 3D environment: sky, lights, floor, wall, gates, stands, crowd, pillars, props.
+   "Rivalborne" 3D environment: sky, lights, floor, wall, gates, stands, crowd, pillars, props.
    API: G.Arena3D.build(scene, renderer, opts) · G.Arena3D.update(dt, t, state, camera, focus) · G.Arena3D.setQuality(q)
    Extra (optional): G.Arena3D.menuOrbit(t, camera) — a cinematic orbit path that stays inside the bowl.
    Everything is procedural. Static geometry is merged by material; repeated things are instanced. */
