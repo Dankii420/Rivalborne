@@ -369,6 +369,7 @@
     for (i = 0; i < src.auras.length; i++) if (src.auras[i].def.dmgDone) amt *= src.auras[i].def.dmgDone;
     for (i = 0; i < tgt.auras.length; i++) if (tgt.auras[i].def.dmgTaken) amt *= tgt.auras[i].def.dmgTaken;
     amt *= G.DMG_MUL;   // global damage tuning (see 10-data.js)
+    if (S.bracket === 1 && G.DUEL) { var dm = G.DUEL[src.cls] && G.DUEL[src.cls][tgt.cls]; if (dm) amt *= dm; }   // 1v1 only: per-matchup duel tuning
     if (src.team === 1 && !S.demo) amt *= S.diff.dmgMul;
     var crit = !dot && Math.random() < G.CRIT.chance;
     if (crit) amt *= G.CRIT.mul;

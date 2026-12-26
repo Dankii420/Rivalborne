@@ -291,6 +291,14 @@
   /* ---- Exact numbers for tooltips, generated from the tables above so they can never drift from the real values ---- */
   G.DMG_MUL = 1.25;      // global damage tuning applied by the engine to every hit and tick
   G.CRIT = { chance: 0.14, mul: 1.5 };
+  /* 1v1 duel tuning: damage multiplier for [attacker][defender], applied ONLY in the 1v1 bracket (2v2/3v3 untouched).
+     Found by tools/duel.js, which searches for the value where bot-vs-bot duels come out even. */
+  G.DUEL = {vanguard:{arcanist:0.892,lightwarden:0.829,blightcaller:1.021,shade:0.933,ranger:1.141},
+    arcanist:{vanguard:1.121,lightwarden:0.824,blightcaller:0.971,shade:1.038,ranger:1.057},
+    lightwarden:{vanguard:1.207,arcanist:1.213,ranger:0.984,shade:1.184,blightcaller:1.317},
+    blightcaller:{vanguard:0.979,arcanist:1.029,ranger:0.895,shade:0.956,lightwarden:0.76},
+    shade:{ranger:1.21,vanguard:1.071,arcanist:0.964,lightwarden:0.845,blightcaller:1.046},
+    ranger:{shade:0.826,lightwarden:1.016,blightcaller:1.117,vanguard:0.876,arcanist:0.946}};
   function fmt(n) { return String(Math.round(n / 5) * 5).replace(/\B(?=(\d{3})+(?!\d))/g, ','); }
   function rng(a) { return fmt(a[0] * G.DMG_MUL) + '–' + fmt(a[1] * G.DMG_MUL); }
   function numbersFor(list, out) {
