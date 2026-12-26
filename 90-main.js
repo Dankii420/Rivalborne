@@ -310,9 +310,15 @@
     if (document.pointerLockElement === canvas) { try { document.exitPointerLock(); } catch (err) { } }
     try { canvas.releasePointerCapture(e.pointerId); } catch (err) { }
     var S = G.state;
-    if (mouse.moved <= 5 && mouse.button === 0 && S && S.player && S.phase !== 'menu') {
-      var u = pickUnit(S, mouse.cx, mouse.cy);
-      if (u) G.Input.setTarget(u);
+    if (mouse.moved <= 5 && S && S.player && S.phase !== 'menu' && (mouse.button === 0 || mouse.button === 2)) {
+      var u = pickUnit(S, mouse.cx, mouse.cy), p = S.player;
+      if (u) {
+        G.Input.setTarget(u);
+        if (mouse.button === 2 && u.team !== p.team && p.target === u) {     // right-click an enemy: target it and start auto-attacking
+          C.startAttack(p);
+          if (G.Net && G.Net.active) G.Net.send({ t: 'atk' });
+        }
+      } else if (mouse.button === 0) { p.target = null; p.autoOn = false; }   // left-click empty ground: clear your target
     }
   }
   function onWheel(e) {

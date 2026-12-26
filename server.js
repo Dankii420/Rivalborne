@@ -336,6 +336,7 @@ wss.on('connection', ws => {
         break;
       }
       case 'stop': { const u = p.unit; if (u && room && room.G) room.G.Combat.stopCast(u); break; }
+      case 'atk': { const u = p.unit; if (u && room && room.G) room.G.Combat.startAttack(u); break; }
       case 'jump': { const u = p.unit; if (u && room && room.G) room.G.Combat.jump(u); break; }
     }
   });

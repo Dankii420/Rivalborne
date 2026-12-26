@@ -173,6 +173,7 @@
     startDash(u, p.x, p.y, Math.max(120, d / u.rollDur), 'roll', null);
     return true;
   };
+  C.startAttack = function (u) { if (u && u.alive && u.target && !u.stealth) u.autoOn = true; };
   C.jump = function (u) {
     if (!u || !u.alive || u.dash || u.jz > 0 || u.ccs.stun || u.ccs.incap || u.ccs.root) return false;
     u.vz = 340; u.jz = 0.01;
@@ -205,6 +206,7 @@
     lockAnim(u, ab.anim === 'attack' || ab.cast > 0 ? 'attack' : 'cast', ab.anim === 'attack' ? 0.42 : 0.34);
     if (t && t !== u) face(u, t);
     u.lastAct = ab.id;
+    if (ab.target === 'enemy' && hasFx(ab, 'dmg')) u.autoOn = true;     // attacking starts auto-attack
     if (ab.proj) {
       spawnProj(u, ab, t, ctx);
       emit('launch', { u: u, ab: ab.id, kind: ab.proj });
@@ -462,7 +464,7 @@
     if (def.stealth) {
       tgt.stealth = true; sfx('stealth', tgt);
       tgt.stealthGrace = S.t + 1.5;
-      if (tgt.isPlayer || tgt.human) tgt.target = null;   // drop your own target so auto-attacks cannot pull you back out
+      tgt.autoOn = false;   // entering stealth stops auto-attack; your target stays locked
       var us = S.units;
       for (var k = 0; k < us.length; k++) {
         if (us[k].team !== tgt.team && us[k].target === tgt) { us[k].target = null; if (us[k].cast && us[k].cast.target === tgt) stopCast(us[k]); }
@@ -518,7 +520,7 @@
       dr: { stun: { n: 0, t: 0 }, incap: { n: 0, t: 0 }, root: { n: 0, t: 0 } },
       move: { x: 0, y: 0 }, deadT: 0, scale: 1,
       swingT: 0.6, animLock: 0, lockAnim: null, dash: null, z: 0, jz: 0, gz: 0, vz: 0, tp: 0, human: false, stam: 100, stamT: 0, rollT: 0, rollDur: 0.42, rollYaw: 0, fearT: 0, fearA: 0,
-      brain: null, lastHitBy: null, lastHurt: -99, lastDealt: -99, oocT: 0, lastAct: null, queued: null
+      autoOn: false, brain: null, lastHitBy: null, lastHurt: -99, lastDealt: -99, oocT: 0, lastAct: null, queued: null
     };
   }
 
@@ -661,6 +663,7 @@
     } else u.oocT = 0;
     // target validity
     if (u.target && (!u.target.alive || !C.visible(u, u.target))) { u.target = null; }
+    if (!u.target) u.autoOn = false;
     if (u.friend && !u.friend.alive) u.friend = null;
 
     // movement
@@ -741,7 +744,8 @@
     // auto-attack
     if (u.swingT > 0) u.swingT -= dt;
     var au = cls.auto, tg = u.target;
-    if (au && S.sim === 'fight' && u.swingT <= 0 && tg && tg.alive && tg.team !== u.team && !u.stealth && !u.cast && !u.dash &&
+    // players only auto-attack once they have engaged (used an attack, or right-clicked the enemy); merely having a target does nothing
+    if (au && ((!u.isPlayer && !u.human) || u.autoOn) && S.sim === 'fight' && u.swingT <= 0 && tg && tg.alive && tg.team !== u.team && !u.stealth && !u.cast && !u.dash &&
       !(cc.stun || cc.incap || cc.fear) && !hasBreakable(tg)) {
       var dd = G.dist(u, tg);
       if (dd <= au.range + 6 && (au.kind === 'melee' || C.los(u.x, u.y, tg.x, tg.y))) {

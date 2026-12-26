@@ -370,7 +370,7 @@
       if (u.alive && !alive) { u.deadT = 0; u.selected = false; }
       var wasStealth = u.stealth;
       u.alive = alive; u.stealth = !!(a[11] & 2); u.dashing = !!(a[11] & 4);
-      if (u === me && u.stealth && !wasStealth) u.target = null;   // entering stealth drops your target (no accidental auto-attacks)
+      void wasStealth;   // target stays locked through stealth; the server stops auto-attack
       var an = ANIMS[a[12]] || 'idle';
       if (u === me && alive && (an === 'idle' || an === 'run')) { /* decided locally from real movement */ }
       else { if (an !== u.anim || Math.abs(u.animT - a[13]) > 0.25) u.animT = a[13]; u.anim = an; }
