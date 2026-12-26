@@ -24,15 +24,31 @@
   }
 
   /* ---------- profile ---------- */
-  G.profile = { rating: { 1: 1500, 2: 1500, 3: 1500 }, wins: 0, losses: 0 };
+  // Ratings and records are kept separately for each AI difficulty (and bracket).
+  var DIFFS = ['easy', 'normal', 'hard'];
+  var store = { v: 2, rating: {}, wins: {}, losses: {} };
+  DIFFS.forEach(function (d) { store.rating[d] = { 1: 1500, 2: 1500, 3: 1500 }; store.wins[d] = { 1: 0, 2: 0, 3: 0 }; store.losses[d] = { 1: 0, 2: 0, 3: 0 }; });
   try {
     var saved = JSON.parse(localStorage.getItem(PROFILE_KEY) || 'null');
-    if (saved && saved.rating) {
-      [1, 2, 3].forEach(function (b) { if (typeof saved.rating[b] === 'number') G.profile.rating[b] = saved.rating[b]; });
-      G.profile.wins = saved.wins | 0; G.profile.losses = saved.losses | 0;
+    if (saved && saved.v === 2) {
+      DIFFS.forEach(function (d) { [1, 2, 3].forEach(function (b) {
+        if (saved.rating && saved.rating[d] && typeof saved.rating[d][b] === 'number') store.rating[d][b] = saved.rating[d][b];
+        if (saved.wins && saved.wins[d]) store.wins[d][b] = saved.wins[d][b] | 0;
+        if (saved.losses && saved.losses[d]) store.losses[d][b] = saved.losses[d][b] | 0;
+      }); });
+    } else if (saved && saved.rating) {      // older save: one shared rating, carry it over as the Gladiator rating
+      [1, 2, 3].forEach(function (b) { if (typeof saved.rating[b] === 'number') store.rating.normal[b] = saved.rating[b]; });
     }
   } catch (e) { }
-  function saveProfile() { try { localStorage.setItem(PROFILE_KEY, JSON.stringify(G.profile)); } catch (e) { } }
+  function saveProfile() { try { localStorage.setItem(PROFILE_KEY, JSON.stringify(store)); } catch (e) { } }
+  function curDiff() { var d = G.UI && G.UI.getSel ? G.UI.getSel().difficulty : 'normal'; return store.rating[d] ? d : 'normal'; }
+  // G.profile shows the numbers for the difficulty currently selected in the menu
+  G.profile = {
+    get rating() { return store.rating[curDiff()]; },
+    get wins() { return store.wins[curDiff()]; },
+    get losses() { return store.losses[curDiff()]; },
+    all: store
+  };
 
   /* ---------- maps: each map has its own scene (environment + lights); units and effects move between them ---------- */
   var scenes = {}, arenaMod = null, vfxObjs = [], curMapId = null;
@@ -132,13 +148,15 @@
   function finishMatch(S) {
     S.resultShown = true;
     var r = E.result(), b = S.bracket, d = DIFF_IDX[S.cfg.difficulty] == null ? 1 : DIFF_IDX[S.cfg.difficulty];
-    var before = G.profile.rating[b] || 1500, delta;
+    var dk = store.rating[S.cfg.difficulty] ? S.cfg.difficulty : 'normal';
+    var before = store.rating[dk][b] || 1500, delta;
     if (r.win) delta = [12, 18, 25][d] + Math.max(0, Math.round((1500 - before) / 40));
     else delta = -[14, 11, 8][d];
     var after = Math.max(0, before + delta);
-    G.profile.rating[b] = after;
-    if (r.win) G.profile.wins++; else G.profile.losses++;
+    store.rating[dk][b] = after;
+    if (r.win) store.wins[dk][b]++; else store.losses[dk][b]++;
     saveProfile();
+    if (G.Ranks && G.Ranks.reportSolo) safe('ranks', function () { G.Ranks.reportSolo(dk, b, r.win); });
     r.ratingBefore = before; r.ratingAfter = after;
     safe('ui.showResult', function () { G.UI && G.UI.showResult(r); });
   }

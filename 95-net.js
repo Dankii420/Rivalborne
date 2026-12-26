@@ -179,7 +179,7 @@
       h('div', 'ac-nl-hint', c1, 'You get a four-letter code and an invite link to share.').style.textAlign = 'left';
       h('button', 'ac-btn ac-prim ac-nl-gold', c1, 'Create Room').addEventListener('click', function () {
         var s = N._cfg || uiSel(); N._cfg = null;
-        send({ t: 'create', name: myName, cls: curCls(), bracket: s.bracket || lastCfg.bracket, difficulty: s.difficulty || lastCfg.difficulty });
+        send({ t: 'create', uid: (G.Ranks && G.Ranks.uid) || '', name: myName, cls: curCls(), bracket: s.bracket || lastCfg.bracket, difficulty: s.difficulty || lastCfg.difficulty });
       });
       var c2 = h('div', 'ac-panel ac-nl-card', two); h('div', 'ac-h', c2, 'Join a room');
       h('div', 'ac-nl-hint', c2, 'Type the code your friend sent you.').style.textAlign = 'left';
@@ -191,7 +191,7 @@
       var doJoin = function () {
         var v = (code.value || '').trim().toUpperCase();
         if (!/^[A-Z]{4}$/.test(v)) { lobbyMsg('A room code is four letters, for example ABCD.', true); return; }
-        send({ t: 'join', code: v, name: myName, cls: curCls() });
+        send({ t: 'join', code: v, uid: (G.Ranks && G.Ranks.uid) || '', name: myName, cls: curCls() });
       };
       jb.addEventListener('click', doJoin);
       code.addEventListener('keydown', function (e) { if (e.key === 'Enter') doJoin(); e.stopPropagation(); });

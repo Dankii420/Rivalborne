@@ -16,9 +16,84 @@ const CLASSES = ['vanguard', 'arcanist', 'shade', 'lightwarden', 'ranger', 'blig
 const DPS = ['vanguard', 'arcanist', 'shade', 'ranger', 'blightcaller'];
 const ANIMS = ['idle', 'run', 'cast', 'attack', 'hit', 'stun', 'dead'];
 
+/* ---------- leaderboard storage ----------
+   Records are kept in memory and saved to a database when one is configured (Upstash Redis REST: set the
+   UPSTASH_REDIS_REST_URL and UPSTASH_REDIS_REST_TOKEN environment variables), otherwise to a local file,
+   which hosts with temporary disks (e.g. free Render) wipe on every restart. */
+const UP_URL = (process.env.UPSTASH_REDIS_REST_URL || '').replace(/\/$/, ''), UP_TOK = process.env.UPSTASH_REDIS_REST_TOKEN || '';
+const PERSISTENT = !!(UP_URL && UP_TOK) || !!process.env.LEADERBOARD_PERSISTENT_DISK;
+const DATA_DIR = process.env.DATA_DIR || path.join(ROOT, 'data'), DATA_FILE = path.join(DATA_DIR, 'leaderboard.json'), DB_KEY = 'rivalborne:leaderboard';
+let db = { players: {} }, dbReady = false, saveTimer = null;
+const lastSolo = new Map();
+async function dbLoad() {
+  try {
+    if (UP_URL && UP_TOK) {
+      const r = await fetch(UP_URL + '/get/' + DB_KEY, { headers: { Authorization: 'Bearer ' + UP_TOK } });
+      const j = await r.json();
+      if (j && j.result) db = JSON.parse(j.result);
+    } else if (fs.existsSync(DATA_FILE)) db = JSON.parse(fs.readFileSync(DATA_FILE, 'utf8'));
+  } catch (e) { console.error('leaderboard load failed', e.message); }
+  if (!db || typeof db.players !== 'object') db = { players: {} };
+  dbReady = true;
+}
+function dbSave() {
+  if (saveTimer) return;
+  saveTimer = setTimeout(async () => {
+    saveTimer = null;
+    const body = JSON.stringify(db);
+    try {
+      if (UP_URL && UP_TOK) await fetch(UP_URL + '/set/' + DB_KEY, { method: 'POST', headers: { Authorization: 'Bearer ' + UP_TOK }, body });
+      else { fs.mkdirSync(DATA_DIR, { recursive: true }); fs.writeFileSync(DATA_FILE, body); }
+    } catch (e) { console.error('leaderboard save failed', e.message); }
+  }, 1500);
+}
+const blank = () => ({ w: 0, l: 0 });
+function record(uid, name, kind, key, win) {
+  if (!dbReady || !/^[a-z0-9]{16,40}$/.test(String(uid || ''))) return;
+  if (Object.keys(db.players).length > 20000 && !db.players[uid]) return;
+  const p = db.players[uid] || (db.players[uid] = { name: 'Player', solo: { easy: blank(), normal: blank(), hard: blank() }, online: { 1: blank(), 2: blank(), 3: blank() } });
+  p.name = cleanName(name); p.t = Date.now();
+  const slot = p[kind] && p[kind][key]; if (!slot) return;
+  if (win) slot.w++; else slot.l++;
+  dbSave();
+}
+function board(kind, key, uid) {
+  const rows = [];
+  for (const id in db.players) { const p = db.players[id], s = p[kind] && p[kind][key]; if (s && s.w + s.l > 0) rows.push({ name: p.name, w: s.w, l: s.l, me: id === uid }); }
+  rows.sort((a, b) => b.w - a.w || (b.w / (b.w + b.l)) - (a.w / (a.w + a.l)) || a.l - b.l);
+  const top = rows.slice(0, 50), mine = rows.find(r => r.me);
+  if (mine && top.indexOf(mine) < 0) top.push(mine);
+  return top;
+}
+function api(req, res, url) {
+  const json = (code, o) => { res.writeHead(code, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }); res.end(JSON.stringify(o)); };
+  if (url === '/api/leaderboard' && req.method === 'GET') {
+    const uid = (/[?&]uid=([a-z0-9]{16,40})/.exec(req.url || '') || [])[1] || '';
+    return json(200, { persistent: PERSISTENT,
+      solo: { easy: board('solo', 'easy', uid), normal: board('solo', 'normal', uid), hard: board('solo', 'hard', uid) },
+      online: { 1: board('online', 1, uid), 2: board('online', 2, uid), 3: board('online', 3, uid) } });
+  }
+  if (url === '/api/solo' && req.method === 'POST') {
+    let body = '';
+    req.on('data', c => { body += c; if (body.length > 2000) req.destroy(); });
+    req.on('end', () => {
+      let m; try { m = JSON.parse(body); } catch (e) { return json(400, { ok: false }); }
+      if (!m || !['easy', 'normal', 'hard'].includes(m.difficulty) || ![1, 2, 3].includes(m.bracket)) return json(400, { ok: false });
+      const now = Date.now(), last = lastSolo.get(m.uid) || 0;
+      if (now - last < 8000) return json(429, { ok: false });      // a real match takes longer than this
+      lastSolo.set(m.uid, now); if (lastSolo.size > 50000) lastSolo.clear();
+      record(m.uid, m.name, 'solo', m.difficulty, !!m.win);
+      json(200, { ok: true });
+    });
+    return;
+  }
+  json(404, { ok: false });
+}
+
 /* ---------- static files ---------- */
 const server = http.createServer((req, res) => {
   let url = decodeURIComponent((req.url || '/').split('?')[0]);
+  if (url.indexOf('/api/') === 0) return api(req, res, url);
   if (url === '/healthz') { res.writeHead(200); return res.end('ok'); }
   if (url === '/favicon.ico') { res.writeHead(204); return res.end(); }
   if (url === '/') url = '/index.html';
@@ -184,6 +259,7 @@ function tick(room) {
     room.ended = true;
     const result = G.Engine.result();
     result.winner = S.winner;
+    room.players.forEach(p => { if (p.unit && p.uid) record(p.uid, p.name, 'online', room.bracket, p.unit.team === S.winner); });
     room.players.forEach(p => send(p.ws, { t: 'end', result }));
     stopMatch(room);
     broadcastRoom(room);
@@ -205,7 +281,7 @@ wss.on('connection', ws => {
     switch (m.t) {
       case 'create': {
         if (room) leave(p);
-        p.name = cleanName(m.name); if (CLASSES.includes(m.cls)) p.cls = m.cls; p.team = 0;
+        p.name = cleanName(m.name); if (CLASSES.includes(m.cls)) p.cls = m.cls; p.team = 0; p.uid = typeof m.uid === 'string' ? m.uid : '';
         const r = { code: code4(), host: p.pid, bracket: [1, 2, 3].includes(m.bracket) ? m.bracket : 2, difficulty: ['easy', 'normal', 'hard'].includes(m.difficulty) ? m.difficulty : 'normal',
           players: new Map(), G: null, timer: null, events: [] };
         rooms.set(r.code, r); r.players.set(p.pid, p); p.room = r;
@@ -216,7 +292,7 @@ wss.on('connection', ws => {
         if (!r) return send(ws, { t: 'err', msg: 'No room with that code.' });
         if (r.players.size >= 6) return send(ws, { t: 'err', msg: 'That room is full.' });
         if (room) leave(p);
-        p.name = cleanName(m.name); if (CLASSES.includes(m.cls)) p.cls = m.cls;
+        p.name = cleanName(m.name); if (CLASSES.includes(m.cls)) p.cls = m.cls; p.uid = typeof m.uid === 'string' ? m.uid : '';
         p.team = teamCount(r, 0) <= teamCount(r, 1) && teamCount(r, 0) < 3 ? 0 : 1;
         r.players.set(p.pid, p); p.room = r;
         broadcastRoom(r); break;
@@ -267,4 +343,5 @@ wss.on('connection', ws => {
 // drop dead connections
 setInterval(() => { wss.clients.forEach(ws => { ws.ping(); }); }, 20000);
 
+dbLoad();
 server.listen(PORT, () => console.log('Rivalborne server listening on port ' + PORT));

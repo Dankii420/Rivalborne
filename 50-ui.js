@@ -20,7 +20,7 @@
 
   var root = null, inited = false;
   var sel = { bracket: 2, cls: 'vanguard', difficulty: 'normal', allies: ['auto', 'auto'], muted: false, page: 'play', volume: null };
-  var PAGES = [['play', 'Play'], ['classes', 'Classes'], ['online', 'Online'], ['settings', 'Settings'], ['howto', 'How to Play']];
+  var PAGES = [['play', 'Play'], ['classes', 'Classes'], ['online', 'Online'], ['ranks', 'Leaderboards'], ['settings', 'Settings'], ['howto', 'How to Play']];
   var page = 'play', pageAsked = false;
   var M = null;      // menu refs
   var H = null;      // hud refs (rebuilt per match)
@@ -839,6 +839,7 @@
     var was = page; page = name;
     if (sel.page !== name) { sel.page = name; savePrefs(); }
     if (!M) return;
+    if (name === 'ranks' && G.Ranks && G.Ranks.show) { try { G.Ranks.show(M.pages.ranks); } catch (e) { /* ignore */ } }
     for (i = 0; i < PAGES.length; i++) {
       var id = PAGES[i][0], on = id === name;
       M.tabs[id].classList.toggle('ac-on', on);
