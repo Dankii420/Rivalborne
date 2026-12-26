@@ -1,0 +1,240 @@
+/* 10-data.js — classes, abilities, auras. Pure data; the engine interprets `fx` effect lists. */
+(function () {
+  'use strict';
+  var G = window.G;
+
+  G.SCHOOLS = {
+    physical: '#d9c7a3', fire: '#ff7a2e', frost: '#7fd4ff', arcane: '#c07bff',
+    holy: '#ffe27a', shadow: '#8d6bff', nature: '#7ddc6a'
+  };
+
+  G.CLASSES = {
+    vanguard: {
+      id: 'vanguard', name: 'Vanguard', role: 'Melee Bruiser', armor: 'Plate', difficulty: 1,
+      color: '#c8442b', accent: '#e9b44c',
+      look: 'Hulking plate-armoured warrior: horned great-helm, layered pauldrons, tattered crimson tabard and cape, wielding a massive two-handed greatsword.',
+      blurb: 'Charges in, stuns, and grinds enemies down. Rage builds as you deal and take damage.',
+      hp: 15400, speed: 232,
+      resource: { name: 'Rage', color: '#d8402c', max: 100, start: 0, regen: 0, onHitTaken: 3 },
+      auto: { kind: 'melee', range: 100, swing: 1.8, dmg: [290, 360], school: 'physical', gain: 9 },
+      abilities: ['rending_blow', 'bull_rush', 'crippling_sweep', 'executioners_arc', 'skullcrack', 'iron_resolve']
+    },
+    arcanist: {
+      id: 'arcanist', name: 'Arcanist', role: 'Ranged Caster', armor: 'Cloth', difficulty: 3,
+      color: '#5aa9ff', accent: '#c07bff',
+      look: 'Slender spellcaster: deep-blue and violet layered robes with silver rune trim, high collar, pointed hood, floating crystal-topped staff, glowing hands.',
+      blurb: 'Fire and frost from range. Fragile, but roots, slows and teleports keep enemies away.',
+      hp: 13400, speed: 222,
+      resource: { name: 'Mana', color: '#3f8cff', max: 100, start: 100, regen: 2.2 },
+      auto: null,
+      abilities: ['ember_lance', 'glacial_spike', 'frost_shackle', 'stasis_prism', 'spell_rift', 'phase_step']
+    },
+    shade: {
+      id: 'shade', name: 'Shade', role: 'Melee Assassin', armor: 'Leather', difficulty: 2,
+      color: '#b9c24a', accent: '#6a4bd6',
+      look: 'Lean hooded assassin: dark charcoal leathers with buckled straps, face-mask and deep cowl, flowing short scarf, twin curved daggers, glowing green eyes.',
+      blurb: 'Strikes from the shadows with stuns and poison. Starts every match in stealth.',
+      hp: 14200, speed: 242,
+      resource: { name: 'Energy', color: '#f2d33c', max: 100, start: 100, regen: 10 },
+      auto: { kind: 'melee', range: 100, swing: 1.35, dmg: [240, 300], school: 'physical', gain: 0 },
+      abilities: ['viper_strike', 'nerve_strike', 'shadowstep', 'throat_jab', 'veil', 'phantom_guard']
+    },
+    lightwarden: {
+      id: 'lightwarden', name: 'Lightwarden', role: 'Healer', armor: 'Cloth', difficulty: 2,
+      color: '#f4d77a', accent: '#ffffff',
+      look: 'Serene battle-priest: white and gold vestments with a long stole, sun-disc halo mantle behind the head, ornate golden censer-mace in one hand, an open tome in the other.',
+      blurb: 'Keeps the team alive with heals and shields, and can still smite. Essential in 2v2 and 3v3.',
+      hp: 13600, speed: 222,
+      resource: { name: 'Mana', color: '#3f8cff', max: 100, start: 100, regen: 1.1 },
+      auto: null,
+      abilities: ['mending_light', 'renewing_bloom', 'aegis_of_dawn', 'radiant_lash', 'purify', 'blinding_radiance']
+    },
+    ranger: {
+      id: 'ranger', name: 'Ranger', role: 'Ranged Marksman', armor: 'Mail', difficulty: 2,
+      color: '#6fbf5a', accent: '#d8a657',
+      look: 'Wiry wilderness archer: forest-green hooded cloak with a feathered shoulder, scaled mail tunic, leather bracers, quiver of fletched arrows, tall recurve longbow.',
+      blurb: 'Relentless arrows on the move. Traps, slows and a backwards leap control the distance.',
+      hp: 14800, speed: 228,
+      resource: { name: 'Focus', color: '#e08a3c', max: 100, start: 100, regen: 7.5 },
+      auto: { kind: 'ranged', range: 640, swing: 2.0, dmg: [380, 460], school: 'physical', gain: 0, proj: 'arrow', projSpeed: 1500 },
+      abilities: ['piercing_shot', 'quick_volley', 'hobbling_shot', 'amber_trap', 'vault', 'wild_aspect']
+    }
+  };
+  G.CLASS_ORDER = ['vanguard', 'arcanist', 'shade', 'lightwarden', 'ranger'];
+
+  /* ---- Auras (buffs / debuffs). Referenced by abilities via fx:{t:'aura', id} ----
+     kind: 'buff'|'debuff'
+     cc: 'stun'|'incap'|'fear'|'root'|'silence'|null   (slow is expressed via `speed`)
+     dr: diminishing-returns category ('stun'|'incap'|'root') or absent
+     breakOnDamage: aura is removed when the unit takes direct damage
+     magic: removable by Purify            speed: move-speed multiplier
+     dmgTaken / dmgDone / healTaken: multipliers
+     dot / hot: {amount, every, school}    absorb: damage shield amount
+     vis: visual key for the VFX module (see CONTRACT.md)                         */
+  G.AURAS = {
+    deep_wound:     { name: 'Deep Wound', kind: 'debuff', dur: 6, dot: { amount: 100, every: 1, school: 'physical' }, healTaken: 0.7, vis: 'bleed', icon: 'rending_blow' },
+    bull_rush_stun: { name: 'Trampled', kind: 'debuff', dur: 1.5, cc: 'stun', dr: 'stun', vis: 'stun', icon: 'bull_rush' },
+    crippled:       { name: 'Crippled', kind: 'debuff', dur: 6, speed: 0.5, vis: 'slow', icon: 'crippling_sweep' },
+    iron_resolve:   { name: 'Iron Resolve', kind: 'buff', dur: 8, dmgTaken: 0.55, vis: 'iron', icon: 'iron_resolve' },
+    interrupted:    { name: 'Interrupted', kind: 'debuff', dur: 3, cc: 'silence', vis: 'silence', icon: 'skullcrack' },
+
+    chilled:        { name: 'Chilled', kind: 'debuff', dur: 5, speed: 0.5, magic: true, vis: 'chill', icon: 'glacial_spike' },
+    frost_shackle:  { name: 'Frost Shackle', kind: 'debuff', dur: 3.5, cc: 'root', dr: 'root', magic: true, vis: 'iceroot', icon: 'frost_shackle' },
+    stasis_prism:   { name: 'Stasis Prism', kind: 'debuff', dur: 4, cc: 'incap', dr: 'incap', breakOnDamage: true, magic: true, vis: 'prism', icon: 'stasis_prism' },
+    phase_ward:     { name: 'Phase Ward', kind: 'buff', dur: 5, absorb: 1800, magic: true, vis: 'arcaneward', icon: 'phase_step' },
+
+    venom:          { name: 'Crippling Venom', kind: 'debuff', dur: 5, speed: 0.6, dot: { amount: 85, every: 1, school: 'nature' }, vis: 'poison', icon: 'viper_strike' },
+    nerve_strike:   { name: 'Nerve Strike', kind: 'debuff', dur: 2.5, cc: 'stun', dr: 'stun', vis: 'stun', icon: 'nerve_strike' },
+    veil:           { name: 'Veil', kind: 'buff', dur: 10, stealth: true, speed: 1.15, vis: 'stealth', icon: 'veil' },
+    shadow_haste:   { name: 'Shadow Haste', kind: 'buff', dur: 2.5, speed: 1.4, vis: 'haste', icon: 'shadowstep' },
+    phantom_guard:  { name: 'Phantom Guard', kind: 'buff', dur: 5, dmgTaken: 0.4, vis: 'phantom', icon: 'phantom_guard' },
+
+    renewing_bloom: { name: 'Renewing Bloom', kind: 'buff', dur: 8, hot: { amount: 190, every: 1 }, magic: true, vis: 'bloom', icon: 'renewing_bloom' },
+    aegis_of_dawn:  { name: 'Aegis of Dawn', kind: 'buff', dur: 12, absorb: 1400, magic: true, vis: 'aegis', icon: 'aegis_of_dawn' },
+    sear:           { name: 'Sear', kind: 'debuff', dur: 4, dot: { amount: 140, every: 1, school: 'holy' }, magic: true, vis: 'sear', icon: 'radiant_lash' },
+    blinded:        { name: 'Blinded', kind: 'debuff', dur: 3, cc: 'fear', dr: 'incap', breakOnDamage: true, magic: true, vis: 'blind', icon: 'blinding_radiance' },
+
+    hobbled:        { name: 'Hobbled', kind: 'debuff', dur: 6, speed: 0.45, vis: 'slow', icon: 'hobbling_shot' },
+    amber_trap:     { name: 'Encased in Amber', kind: 'debuff', dur: 3.5, cc: 'incap', dr: 'incap', breakOnDamage: true, magic: true, vis: 'amber', icon: 'amber_trap' },
+    wild_aspect:    { name: 'Wild Aspect', kind: 'buff', dur: 6, dmgTaken: 0.65, speed: 1.3, vis: 'wild', icon: 'wild_aspect' },
+
+    unbound:        { name: 'Unbound', kind: 'buff', dur: 1.5, ccImmune: true, vis: 'unbound', icon: 'unbound' }
+  };
+
+  /* ---- Abilities ----
+     target: 'enemy' | 'ally' (ally incl. self) | 'self' | 'ground' | 'dir' (direction of movement/mouse)
+     range: max distance to target (0 for self)   cast: seconds (0 = instant)
+     cd: cooldown s   cost: resource   offGcd: does not trigger / respect the 1.0s global cooldown
+     school: colours + silence rules (silence blocks every non-physical ability)
+     proj: projectile visual key (travels from caster to target, effects apply on arrival)
+     fx: effect list applied on hit:
+       {t:'dmg', amt:[min,max], execute:{below:0.3,mul:2}}      {t:'heal', amt:[min,max]}
+       {t:'aura', id, on:'target'|'self'}                        {t:'interrupt', lock:sec}
+       {t:'charge'}  rush to target       {t:'blink', dist}      {t:'behind'} teleport behind target
+       {t:'leap', dist} jump away         {t:'aoe', r, fx:[...]} apply nested fx to enemies around caster
+       {t:'trap', r, arm, dur, fx:[...]}  place ground trap at point
+       {t:'dispel'}  remove magic debuffs {t:'breakcc'}          {t:'res', amt} gain resource
+       {t:'breakroots'} remove roots/slows from self            */
+  var A = G.ABILITIES = {
+    /* ===== Vanguard ===== */
+    rending_blow: { name: 'Rending Blow', cls: 'vanguard', school: 'physical', target: 'enemy', range: 100, cast: 0, cd: 0, cost: 25,
+      anim: 'attack', fx: [{ t: 'dmg', amt: [700, 810] }, { t: 'aura', id: 'deep_wound' }],
+      desc: 'A brutal overhead cut. Leaves a Deep Wound that bleeds for 6 sec and reduces healing taken by 30%.' },
+    bull_rush: { name: 'Bull Rush', cls: 'vanguard', school: 'physical', target: 'enemy', range: 560, minRange: 130, cast: 0, cd: 16, cost: 0, offGcd: true,
+      anim: 'attack', fx: [{ t: 'charge' }, { t: 'dmg', amt: [220, 280] }, { t: 'aura', id: 'bull_rush_stun' }, { t: 'res', amt: 20 }],
+      desc: 'Charge to an enemy, stunning them for 1.5 sec and generating 20 Rage.' },
+    crippling_sweep: { name: 'Crippling Sweep', cls: 'vanguard', school: 'physical', target: 'self', range: 0, cast: 0, cd: 8, cost: 15,
+      anim: 'attack', fx: [{ t: 'aoe', r: 125, fx: [{ t: 'dmg', amt: [430, 520] }, { t: 'aura', id: 'crippled' }] }],
+      desc: 'Spin your blade in a wide arc, damaging all nearby enemies and slowing them by 50% for 6 sec.' },
+    executioners_arc: { name: "Executioner's Arc", cls: 'vanguard', school: 'physical', target: 'enemy', range: 100, cast: 0, cd: 6, cost: 30,
+      anim: 'attack', fx: [{ t: 'dmg', amt: [1050, 1230], execute: { below: 0.3, mul: 1.8 } }],
+      desc: 'A devastating finishing swing. Deals 80% more damage to enemies below 30% health.' },
+    skullcrack: { name: 'Skullcrack', cls: 'vanguard', school: 'physical', target: 'enemy', range: 100, cast: 0, cd: 14, cost: 0, offGcd: true,
+      anim: 'attack', fx: [{ t: 'dmg', amt: [150, 200] }, { t: 'interrupt', lock: 3 }],
+      desc: 'Pommel strike that interrupts spellcasting and silences the target for 3 sec if it was casting.' },
+    iron_resolve: { name: 'Iron Resolve', cls: 'vanguard', school: 'physical', target: 'self', range: 0, cast: 0, cd: 50, cost: 0, offGcd: true,
+      anim: 'cast', fx: [{ t: 'aura', id: 'iron_resolve', on: 'self' }],
+      desc: 'Brace yourself, reducing all damage taken by 45% for 8 sec.' },
+
+    /* ===== Arcanist ===== */
+    ember_lance: { name: 'Ember Lance', cls: 'arcanist', school: 'fire', target: 'enemy', range: 640, cast: 1.5, cd: 0, cost: 3,
+      anim: 'cast', proj: 'firebolt', projSpeed: 1100, fx: [{ t: 'dmg', amt: [1100, 1260] }],
+      desc: 'Hurl a lance of searing flame. Your hardest-hitting spell, but you must stand still to cast it.' },
+    glacial_spike: { name: 'Glacial Spike', cls: 'arcanist', school: 'frost', target: 'enemy', range: 640, cast: 0, cd: 6, cost: 4,
+      anim: 'cast', proj: 'icespike', projSpeed: 1300, fx: [{ t: 'dmg', amt: [560, 640] }, { t: 'aura', id: 'chilled' }],
+      desc: 'Instantly launch a shard of ice, chilling the target and slowing it by 50% for 5 sec.' },
+    frost_shackle: { name: 'Frost Shackle', cls: 'arcanist', school: 'frost', target: 'self', range: 0, cast: 0, cd: 18, cost: 5,
+      anim: 'cast', fx: [{ t: 'aoe', r: 185, fx: [{ t: 'dmg', amt: [260, 320] }, { t: 'aura', id: 'frost_shackle' }] }],
+      desc: 'Burst of frost roots every enemy near you in place for 3.5 sec.' },
+    stasis_prism: { name: 'Stasis Prism', cls: 'arcanist', school: 'arcane', target: 'enemy', range: 600, cast: 1.5, cd: 16, cost: 6,
+      anim: 'cast', fx: [{ t: 'aura', id: 'stasis_prism' }],
+      desc: 'Seal an enemy inside a crystal prism, incapacitating it for 4 sec. Any damage shatters the prism.' },
+    spell_rift: { name: 'Spell Rift', cls: 'arcanist', school: 'arcane', target: 'enemy', range: 640, cast: 0, cd: 22, cost: 2, offGcd: true,
+      anim: 'cast', fx: [{ t: 'interrupt', lock: 4 }],
+      desc: 'Tear apart an enemy spell, interrupting the cast and silencing the target for 4 sec.' },
+    phase_step: { name: 'Phase Step', cls: 'arcanist', school: 'arcane', target: 'dir', range: 0, cast: 0, cd: 15, cost: 2, offGcd: true,
+      anim: 'cast', fx: [{ t: 'breakroots' }, { t: 'blink', dist: 310 }, { t: 'aura', id: 'phase_ward', on: 'self' }],
+      desc: 'Teleport forward, breaking roots and slows, and gain a ward that absorbs 1,800 damage for 5 sec.' },
+
+    /* ===== Shade ===== */
+    viper_strike: { name: 'Viper Strike', cls: 'shade', school: 'physical', target: 'enemy', range: 100, cast: 0, cd: 0, cost: 40,
+      anim: 'attack', fx: [{ t: 'dmg', amt: [720, 840] }, { t: 'aura', id: 'venom' }],
+      desc: 'Twin envenomed slashes. Poisons the target for 5 sec, slowing it by 40%. Deals 50% more damage from stealth.' },
+    nerve_strike: { name: 'Nerve Strike', cls: 'shade', school: 'physical', target: 'enemy', range: 100, cast: 0, cd: 20, cost: 25,
+      anim: 'attack', fx: [{ t: 'dmg', amt: [200, 260] }, { t: 'aura', id: 'nerve_strike' }],
+      desc: 'A precise jab that stuns the target for 2.5 sec.' },
+    shadowstep: { name: 'Shadowstep', cls: 'shade', school: 'shadow', target: 'enemy', range: 520, cast: 0, cd: 18, cost: 0, offGcd: true, keepStealth: true,
+      anim: 'cast', fx: [{ t: 'behind' }, { t: 'aura', id: 'shadow_haste', on: 'self' }],
+      desc: 'Step through shadow to appear behind an enemy, then move 40% faster for 2.5 sec. Does not break stealth.' },
+    throat_jab: { name: 'Throat Jab', cls: 'shade', school: 'physical', target: 'enemy', range: 100, cast: 0, cd: 12, cost: 0, offGcd: true,
+      anim: 'attack', fx: [{ t: 'dmg', amt: [120, 160] }, { t: 'interrupt', lock: 3 }],
+      desc: 'A quick jab that interrupts spellcasting and silences the target for 3 sec if it was casting.' },
+    veil: { name: 'Veil', cls: 'shade', school: 'shadow', target: 'self', range: 0, cast: 0, cd: 40, cost: 0, offGcd: true, keepStealth: true,
+      anim: 'cast', fx: [{ t: 'breakroots' }, { t: 'aura', id: 'veil', on: 'self' }],
+      desc: 'Vanish into stealth for up to 10 sec. Enemies lose you as a target. Attacking or taking damage breaks stealth.' },
+    phantom_guard: { name: 'Phantom Guard', cls: 'shade', school: 'shadow', target: 'self', range: 0, cast: 0, cd: 40, cost: 0, offGcd: true,
+      anim: 'cast', fx: [{ t: 'aura', id: 'phantom_guard', on: 'self' }],
+      desc: 'Become half-shadow, reducing all damage taken by 60% for 5 sec.' },
+
+    /* ===== Lightwarden ===== */
+    mending_light: { name: 'Mending Light', cls: 'lightwarden', school: 'holy', target: 'ally', range: 640, cast: 1.8, cd: 0, cost: 9,
+      anim: 'cast', fx: [{ t: 'heal', amt: [1450, 1700] }],
+      desc: 'A strong, steady heal for you or an ally. Must stand still to cast.' },
+    renewing_bloom: { name: 'Renewing Bloom', cls: 'lightwarden', school: 'nature', target: 'ally', range: 640, cast: 0, cd: 8, cost: 6,
+      anim: 'cast', fx: [{ t: 'heal', amt: [180, 220] }, { t: 'aura', id: 'renewing_bloom' }],
+      desc: 'Instantly heal an ally a little, then for 190 more every second for 8 sec.' },
+    aegis_of_dawn: { name: 'Aegis of Dawn', cls: 'lightwarden', school: 'holy', target: 'ally', range: 640, cast: 0, cd: 15, cost: 8,
+      anim: 'cast', fx: [{ t: 'aura', id: 'aegis_of_dawn' }],
+      desc: 'Wrap an ally in a golden shield that absorbs 1,400 damage for 12 sec.' },
+    radiant_lash: { name: 'Radiant Lash', cls: 'lightwarden', school: 'holy', target: 'enemy', range: 640, cast: 0, cd: 3, cost: 2,
+      anim: 'cast', proj: 'holybolt', projSpeed: 1300, fx: [{ t: 'dmg', amt: [720, 820] }, { t: 'aura', id: 'sear' }],
+      desc: 'Lash an enemy with burning light, then sear it for 4 sec.' },
+    purify: { name: 'Purify', cls: 'lightwarden', school: 'holy', target: 'ally', range: 640, cast: 0, cd: 10, cost: 4,
+      anim: 'cast', fx: [{ t: 'dispel' }, { t: 'heal', amt: [100, 140] }],
+      desc: 'Cleanse an ally of magical roots, slows, prisons and blinds, and heal them slightly. Cannot remove stuns.' },
+    blinding_radiance: { name: 'Blinding Radiance', cls: 'lightwarden', school: 'holy', target: 'self', range: 0, cast: 0, cd: 30, cost: 6,
+      anim: 'cast', fx: [{ t: 'aoe', r: 200, fx: [{ t: 'aura', id: 'blinded' }] }],
+      desc: 'A flash of light blinds every enemy near you, sending them wandering for 3 sec. Damage ends the effect.' },
+
+    /* ===== Ranger ===== */
+    piercing_shot: { name: 'Piercing Shot', cls: 'ranger', school: 'physical', target: 'enemy', range: 680, cast: 1.5, cd: 0, cost: 35,
+      anim: 'cast', proj: 'heavyarrow', projSpeed: 1700, fx: [{ t: 'dmg', amt: [1300, 1480] }],
+      desc: 'Draw fully and loose a heavy arrow for massive damage. Must stand still to aim.' },
+    quick_volley: { name: 'Quick Volley', cls: 'ranger', school: 'physical', target: 'enemy', range: 640, cast: 0, cd: 5, cost: 25,
+      anim: 'attack', proj: 'volley', projSpeed: 1500, fx: [{ t: 'dmg', amt: [680, 780] }],
+      desc: 'Loose three arrows in a heartbeat. Usable while moving.' },
+    hobbling_shot: { name: 'Hobbling Shot', cls: 'ranger', school: 'physical', target: 'enemy', range: 640, cast: 0, cd: 6, cost: 10,
+      anim: 'attack', proj: 'arrow', projSpeed: 1500, fx: [{ t: 'dmg', amt: [260, 320] }, { t: 'aura', id: 'hobbled' }],
+      desc: 'A low shot to the leg that slows the target by 55% for 6 sec.' },
+    amber_trap: { name: 'Amber Trap', cls: 'ranger', school: 'nature', target: 'ground', range: 520, cast: 0, cd: 22, cost: 10,
+      anim: 'cast', fx: [{ t: 'trap', r: 62, arm: 0.8, dur: 18, fx: [{ t: 'aura', id: 'amber_trap' }] }],
+      desc: 'Toss a trap to the ground at your cursor. The first enemy to step on it is encased in amber for 3.5 sec. Damage breaks it.' },
+    vault: { name: 'Vault', cls: 'ranger', school: 'physical', target: 'dir', range: 0, cast: 0, cd: 14, cost: 0, offGcd: true,
+      anim: 'cast', fx: [{ t: 'breakroots' }, { t: 'leap', dist: 330 }],
+      desc: 'Leap backwards away from your target, breaking roots and slows.' },
+    wild_aspect: { name: 'Wild Aspect', cls: 'ranger', school: 'nature', target: 'self', range: 0, cast: 0, cd: 35, cost: 0, offGcd: true,
+      anim: 'cast', fx: [{ t: 'aura', id: 'wild_aspect', on: 'self' }],
+      desc: 'Channel the wild: take 35% less damage and move 30% faster for 6 sec.' },
+
+    /* ===== Everyone ===== */
+    unbound: { name: 'Unbound', cls: 'all', school: 'physical', target: 'self', range: 0, cast: 0, cd: 90, cost: 0, offGcd: true, usableWhileCC: true, keepStealth: true,
+      anim: 'cast', fx: [{ t: 'breakcc' }, { t: 'aura', id: 'unbound', on: 'self' }],
+      desc: 'Break free of every stun, root, prison, blind, silence and slow. Use it wisely: 90 sec cooldown.' }
+  };
+  Object.keys(A).forEach(function (id) { A[id].id = id; A[id].color = G.SCHOOLS[A[id].school]; });
+  Object.keys(G.AURAS).forEach(function (id) { G.AURAS[id].id = id; });
+  G.abilitiesFor = function (cls) { return G.CLASSES[cls].abilities.concat(['unbound']); };
+
+  G.NAMES = {
+    vanguard: ['Korgath', 'Brannoc', 'Ulfreda', 'Thane Varr', 'Grishka', 'Dunmar'],
+    arcanist: ['Ysolde', 'Maelis', 'Quillon', 'Aerith Vale', 'Orrin', 'Zephra'],
+    shade: ['Nyx', 'Sable', 'Vesk', 'Whisper', 'Corvin', 'Ashlen'],
+    lightwarden: ['Seraphine', 'Aldous', 'Liora', 'Brother Cael', 'Merrow', 'Evandir'],
+    ranger: ['Fenwick', 'Tamsin', 'Hale', 'Rowan Thorn', 'Kestrel', 'Bryn']
+  };
+  G.DIFFICULTY = {
+    easy:   { label: 'Recruit',  react: 0.9,  mistake: 0.35, dmgMul: 0.8 },
+    normal: { label: 'Gladiator', react: 0.45, mistake: 0.15, dmgMul: 1.0 },
+    hard:   { label: 'Champion', react: 0.2,  mistake: 0.04, dmgMul: 1.08 }
+  };
+})();

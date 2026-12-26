@@ -14,4 +14,4 @@ New > Web Service > pick this repo. Build command `npm install`, start command `
 
 ## Layout
 - `server.js` — static file server + authoritative WebSocket game server (`/ws`)
-- `index.html`, `src/`, `lib/` — the game client (three.js r148 in `lib/`)
+- `index.html` + the numbered `.js` files — the game client (`three.min.js` is three.js r148)

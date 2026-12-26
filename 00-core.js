@@ -1,0 +1,49 @@
+/* 00-core.js — namespace, constants, math helpers. Loaded first. */
+(function () {
+  'use strict';
+  var G = window.G = window.G || {};
+  G.TAU = Math.PI * 2;
+  // World: origin at arena centre. +x right, +y down (toward the viewer).
+  G.ARENA = { rx: 820, ry: 820, square: true };   // walkable floor: a square with these half-extents
+  G.VIEW = { w: 1920, h: 1080, cx: 0, cy: -80 };  // design view: x[-960,960] y[-620,460]
+  // Pillars (line-of-sight blockers + collision). r = footprint radius, h = drawn height.
+  G.OBSTACLES = [
+    { id: 0, x: -340, y: -340, r: 46, h: 230 },
+    { id: 1, x: 340, y: -340, r: 46, h: 230 },
+    { id: 2, x: -340, y: 340, r: 46, h: 230 },
+    { id: 3, x: 340, y: 340, r: 46, h: 230 }
+  ];
+  G.UNIT_R = 18;        // unit collision radius
+  G.UNIT_H = 84;        // approx drawn height of a character at scale 1 (feet at y, head at y-84)
+  G.MELEE = 100;        // melee range (centre to centre)
+  G.KEYS = ['1', '2', '3', '4', 'Q', 'E', 'R']; // slots 0-5 = class abilities, slot 6 = Unbound
+  G.TEAM_COLORS = ['#4aa3ff', '#ff5a4a'];       // 0 = player team (azure), 1 = enemy (crimson)
+  G.TEAM_NAMES = ['Azure Pact', 'Crimson Host'];
+
+  G.clamp = function (v, a, b) { return v < a ? a : v > b ? b : v; };
+  G.lerp = function (a, b, t) { return a + (b - a) * t; };
+  G.rand = function (a, b) { return a + Math.random() * (b - a); };
+  G.randi = function (a, b) { return Math.floor(a + Math.random() * (b - a + 1)); };
+  G.pick = function (arr) { return arr[Math.floor(Math.random() * arr.length)]; };
+  G.dist = function (a, b) { var dx = a.x - b.x, dy = a.y - b.y; return Math.sqrt(dx * dx + dy * dy); };
+  G.dist2 = function (ax, ay, bx, by) { var dx = ax - bx, dy = ay - by; return Math.sqrt(dx * dx + dy * dy); };
+  G.ease = {
+    outCubic: function (t) { return 1 - Math.pow(1 - t, 3); },
+    inCubic: function (t) { return t * t * t; },
+    inOut: function (t) { return t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2; },
+    outBack: function (t) { var c = 1.70158; return 1 + (c + 1) * Math.pow(t - 1, 3) + c * Math.pow(t - 1, 2); }
+  };
+  G.inArena = function (x, y, margin) {
+    var rx = G.ARENA.rx - (margin || 0), ry = G.ARENA.ry - (margin || 0);
+    if (G.ARENA.square) return x >= -rx && x <= rx && y >= -ry && y <= ry;
+    return (x * x) / (rx * rx) + (y * y) / (ry * ry) <= 1;
+  };
+  // keep a point inside the floor (mutates and returns it)
+  G.clampArena = function (p, margin) {
+    var rx = G.ARENA.rx - (margin || 0), ry = G.ARENA.ry - (margin || 0);
+    if (G.ARENA.square) { p.x = p.x < -rx ? -rx : p.x > rx ? rx : p.x; p.y = p.y < -ry ? -ry : p.y > ry ? ry : p.y; return p; }
+    var q = (p.x * p.x) / (rx * rx) + (p.y * p.y) / (ry * ry);
+    if (q > 1) { q = Math.sqrt(q); p.x /= q; p.y /= q; }
+    return p;
+  };
+})();

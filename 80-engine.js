@@ -1,0 +1,850 @@
+/* 80-engine.js — combat rules, match flow, simulation. DOM-free (also runs headless in Node for balance sims). */
+(function () {
+  'use strict';
+  var G = window.G, A = G.ABILITIES, AU = G.AURAS;
+  var C = G.Combat = {}, E = G.Engine = {};
+  var S = null, nextId = 1;
+  var DR_MULT = [1, 0.5, 0.25];
+  var DAMP_DELAY = { 1: 15, 2: 20, 3: 30 };
+  var CC_TEXT = { stun: 'Stunned', incap: 'Incapacitated', fear: 'Blinded', root: 'Rooted', silence: 'Silenced' };
+
+  /* ---------- outbound hooks (all optional so the sim can run headless) ---------- */
+  function emit(n, d) {
+    if (G.Vfx && G.Vfx.emit) { try { G.Vfx.emit(n, d); } catch (e) { if (!emit.warned) { emit.warned = 1; console.error('vfx', n, e); } } }
+  }
+  function sfx(name, u, vol) {
+    if (!S || S.demo || !G.Audio || !G.Audio.play) return;
+    try { G.Audio.play(name, { pan: u ? G.clamp(u.x / 900, -1, 1) : 0, vol: vol == null ? 1 : vol }); } catch (e) { }
+  }
+  function sfxAb(abId, phase, u) {
+    if (!S || S.demo || !G.Audio || !G.Audio.ability) return;
+    try {
+      var o = { pan: u ? G.clamp(u.x / 900, -1, 1) : 0 };
+      if (abId.indexOf('auto_') === 0) { o.cls = abId.slice(5); o.vol = 0.6; abId = 'auto'; }
+      G.Audio.ability(abId, phase, o);
+    } catch (e) { }
+  }
+  function announce(text, kind) { if (S && !S.demo && G.UI && G.UI.announce) G.UI.announce(text, kind); }
+  function text(u, str, kind, mine, src) { emit('text', { x: u.x, y: u.y - 96, str: str, kind: kind, mine: !!mine, u: u, src: src || null }); }
+
+  /* ---------- queries ---------- */
+  C.los = function (x1, y1, x2, y2) {
+    var obs = G.OBSTACLES, dx = x2 - x1, dy = y2 - y1, len2 = dx * dx + dy * dy;
+    for (var i = 0; i < obs.length; i++) {
+      var o = obs[i], t = len2 > 0 ? ((o.x - x1) * dx + (o.y - y1) * dy) / len2 : 0;
+      t = t < 0 ? 0 : t > 1 ? 1 : t;
+      var px = x1 + dx * t - o.x, py = y1 + dy * t - o.y, r = o.r - 6;
+      if (px * px + py * py < r * r) return false;
+    }
+    return true;
+  };
+  var REVEAL = 110;   // a stealthed enemy this close is spotted
+  C.visible = function (viewer, u) {
+    if (!u.stealth || !viewer || viewer.team === u.team) return true;
+    var dx = viewer.x - u.x, dy = viewer.y - u.y;
+    return dx * dx + dy * dy < REVEAL * REVEAL;
+  };
+  C.enemies = function (u) {
+    var out = [], us = S.units;
+    for (var i = 0; i < us.length; i++) if (us[i].alive && us[i].team !== u.team && C.visible(u, us[i])) out.push(us[i]);
+    return out;
+  };
+  C.allies = function (u) {
+    var out = [], us = S.units;
+    for (var i = 0; i < us.length; i++) if (us[i].alive && us[i].team === u.team) out.push(us[i]);
+    return out;
+  };
+  C.cdLeft = function (u, abId) { return u.cds[abId] || 0; };
+  C.drCount = function (u, cat) { var d = u.dr[cat]; return d ? d.n : 0; };
+  C.hasAura = function (u, id) {
+    for (var i = 0; i < u.auras.length; i++) if (u.auras[i].id === id) return u.auras[i];
+    return null;
+  };
+  C.isCC = function (u) { return u.ccs.stun || u.ccs.incap || u.ccs.fear; };
+  C.dist = G.dist;
+
+  function hasFx(ab, t) { for (var i = 0; i < ab.fx.length; i++) if (ab.fx[i].t === t) return true; return false; }
+  function hasBreakable(u) {
+    for (var i = 0; i < u.auras.length; i++) if (u.auras[i].def.breakOnDamage) return true;
+    return false;
+  }
+  function hoverAlly(u) {
+    var us = S.units;
+    for (var i = 0; i < us.length; i++) if (us[i].hover && us[i].alive && us[i].team === u.team) return us[i];
+    return null;
+  }
+  function resolveTarget(u, ab, target) {
+    var t;
+    if (ab.target === 'enemy') {
+      t = target || u.target;
+      if (!t || !t.alive || t.team === u.team || !C.visible(u, t)) return null;
+      return t;
+    }
+    if (ab.target === 'ally') {
+      t = target;
+      if (!t || !t.alive || t.team !== u.team) t = null;
+      if (!t && u.isPlayer) t = hoverAlly(u) || (u.friend && u.friend.alive ? u.friend : null);
+      return t || u;
+    }
+    return u;
+  }
+
+  C.canCast = function (u, abId, target, point) {
+    var ab = A[abId];
+    if (!ab || !S) return 'cd';
+    if (!u.alive) return 'dead';
+    if (S.sim !== 'fight') return 'phase';
+    if (ab.cls !== 'all' && ab.cls !== u.cls) return 'cd';
+    var cc = u.ccs;
+    if (u.dash) return 'cc';
+    if ((cc.stun || cc.incap || cc.fear) && !ab.usableWhileCC) return 'cc';
+    if (cc.silence && ab.school !== 'physical') return 'silenced';
+    if ((u.cds[abId] || 0) > 0) return 'cd';
+    if (!ab.offGcd && u.gcd > 0) return 'gcd';
+    if (u.cast && !ab.offGcd) return 'casting';
+    if (u.res < ab.cost) return 'res';
+    if (ab.target === 'enemy' || ab.target === 'ally') {
+      var t = resolveTarget(u, ab, target);
+      if (!t) return 'notarget';
+      if (t !== u) {
+        var d = G.dist(u, t);
+        if (d > ab.range + 4) return 'range';
+        if (ab.minRange && d < ab.minRange) return 'tooclose';
+        if (ab.range > G.MELEE + 5 && !C.los(u.x, u.y, t.x, t.y)) return 'los';
+      }
+    } else if (ab.target === 'ground') {
+      if (!point) return 'notarget';
+      if (!C.los(u.x, u.y, point.x, point.y)) return 'los';
+    }
+    if (cc.root && hasFx(ab, 'charge')) return 'cc';
+    return null;
+  };
+
+  C.cast = function (u, abId, target, point) {
+    var ab = A[abId];
+    if (!ab) return 'cd';
+    if (ab.target === 'ground' && point) {
+      var dx = point.x - u.x, dy = point.y - u.y, d = Math.sqrt(dx * dx + dy * dy);
+      if (d > ab.range) { point = { x: u.x + dx / d * ab.range, y: u.y + dy / d * ab.range }; }
+      else point = { x: point.x, y: point.y };
+      var guard = 0;
+      G.clampArena(point, 30);
+    }
+    var r = C.canCast(u, abId, target, point);
+    if (r) return r;
+    var t = resolveTarget(u, ab, target);
+    if (ab.cast > 0) {
+      u.cast = { ab: abId, t: 0, dur: ab.cast, target: t, point: point || null };
+      if (!ab.offGcd) { u.gcd = u.gcdMax = 1; }
+      if (t && t !== u) face(u, t);
+      emit('castStart', { u: u, ab: abId });
+      sfxAb(abId, 'cast', u);
+      return null;
+    }
+    fire(u, ab, t, point);
+    return null;
+  };
+
+  C.stopCast = function (u) { stopCast(u, false); };
+  C.jump = function (u) {
+    if (!u || !u.alive || u.dash || u.z > 0 || u.ccs.stun || u.ccs.incap || u.ccs.root) return false;
+    u.vz = 340; u.z = 0.01;
+    return true;
+  };
+  function stopCast(u, interrupted) {
+    if (!u.cast) return;
+    var id = u.cast.ab;
+    u.cast = null;
+    emit('castEnd', { u: u, ab: id, ok: false, interrupted: !!interrupted });
+  }
+
+  function face(u, t) {
+    var dx = t.x - u.x;
+    if (Math.abs(dx) > 4) u.dir = dx > 0 ? 1 : -1;
+    u.aim = Math.atan2(t.y - u.y, t.x - u.x);
+  }
+  function lockAnim(u, anim, dur) {
+    u.lockAnim = anim; u.animLock = dur; u.anim = anim; u.animT = 0;
+    if (anim === 'attack') u.attackDur = dur;
+  }
+
+  /* ---------- firing & effects ---------- */
+  function fire(u, ab, t, point) {
+    u.res = Math.max(0, u.res - ab.cost);
+    if (ab.cd > 0) u.cds[ab.id] = ab.cd;
+    if (!ab.offGcd && !(ab.cast > 0)) { u.gcd = u.gcdMax = 1; }
+    var ctx = { stealth: u.stealth };
+    if (u.stealth && !ab.keepStealth) breakStealth(u);
+    lockAnim(u, ab.anim === 'attack' || ab.cast > 0 ? 'attack' : 'cast', ab.anim === 'attack' ? 0.42 : 0.34);
+    if (t && t !== u) face(u, t);
+    u.lastAct = ab.id;
+    if (ab.proj) {
+      spawnProj(u, ab, t, ctx);
+      emit('launch', { u: u, ab: ab.id, kind: ab.proj });
+      sfxAb(ab.id, 'launch', u);
+      return;
+    }
+    var isCharge = hasFx(ab, 'charge');
+    if (ab.target === 'enemy' && ab.range <= G.MELEE + 5) emit('melee', { u: u, target: t, ab: ab.id });
+    sfxAb(ab.id, 'launch', u);
+    if (!isCharge && (ab.target === 'enemy' || ab.target === 'ally') && t) {
+      emit('impact', { ab: ab.id, kind: null, x: t.x, y: t.y, target: t, src: u });
+      if (ab.range > G.MELEE + 5) sfxAb(ab.id, 'impact', t);
+    }
+    applyFx(u, ab, ab.fx, 0, t, point, ctx);
+  }
+
+  function inPillar(x, y, pad) {
+    var obs = G.OBSTACLES;
+    for (var i = 0; i < obs.length; i++) {
+      var dx = x - obs[i].x, dy = y - obs[i].y, r = obs[i].r + pad;
+      if (dx * dx + dy * dy < r * r) return true;
+    }
+    return false;
+  }
+  function findSpot(u, dx, dy, dist) {
+    var l = Math.sqrt(dx * dx + dy * dy) || 1; dx /= l; dy /= l;
+    for (var d = dist; d > 0; d -= 16) {
+      var x = u.x + dx * d, y = u.y + dy * d;
+      if (G.inArena(x, y, G.UNIT_R + 6) && !inPillar(x, y, G.UNIT_R + 4)) return { x: x, y: y };
+    }
+    return { x: u.x, y: u.y };
+  }
+  function startDash(u, x, y, speed, kind, onEnd) {
+    var d = G.dist2(u.x, u.y, x, y);
+    u.dash = { x0: u.x, y0: u.y, x1: x, y1: y, t: 0, dur: Math.max(0.08, d / speed), kind: kind, onEnd: onEnd || null };
+    u.tp++;
+    stopCast(u);
+  }
+
+  function applyFx(u, ab, list, i0, t, point, ctx) {
+    for (var i = i0; i < list.length; i++) {
+      var f = list[i], amt, x0 = u.x, y0 = u.y, p, dx, dy, l;
+      switch (f.t) {
+        case 'dmg':
+          if (t && t.alive) {
+            amt = G.rand(f.amt[0], f.amt[1]);
+            if (f.execute && t.hp / t.maxHp < f.execute.below) amt *= f.execute.mul;
+            if (ctx && ctx.stealth && ab.id === 'viper_strike') amt *= 1.5;
+            damage(u, t, amt, ab.school, ab.id, null);
+          }
+          break;
+        case 'heal':
+          if (t && t.alive) heal(u, t, G.rand(f.amt[0], f.amt[1]), ab.id);
+          break;
+        case 'aura':
+          applyAura(u, f.on === 'self' ? u : t, f.id);
+          break;
+        case 'interrupt':
+          if (t && t.alive) interrupt(u, t, f.lock);
+          break;
+        case 'res':
+          u.res = Math.min(u.maxRes, u.res + f.amt);
+          break;
+        case 'charge':
+          if (!t) break;
+          dx = u.x - t.x; dy = u.y - t.y; l = Math.sqrt(dx * dx + dy * dy) || 1;
+          p = { x: t.x + dx / l * 54, y: t.y + dy / l * 54 };
+          emit('blink', { u: u, ab: ab.id, x0: x0, y0: y0, x1: p.x, y1: p.y });
+          (function (rest) {
+            startDash(u, p.x, p.y, 1900, 'charge', function () {
+              if (t.alive) { emit('impact', { ab: ab.id, kind: null, x: t.x, y: t.y, target: t, src: u }); sfxAb(ab.id, 'impact', t); }
+              applyFx(u, ab, list, rest, t, point, ctx);
+            });
+          })(i + 1);
+          return;
+        case 'blink':
+          if (point) { dx = point.x - u.x; dy = point.y - u.y; }
+          else if (u.move.x || u.move.y) { dx = u.move.x; dy = u.move.y; }
+          else if (u.isPlayer && G.Input && G.Input.mouse) { dx = G.Input.mouse.x - u.x; dy = G.Input.mouse.y - u.y; }
+          else if (u.target) { dx = u.x - u.target.x; dy = u.y - u.target.y; }
+          else { dx = u.dir; dy = 0; }
+          p = findSpot(u, dx, dy, f.dist);
+          u.x = p.x; u.y = p.y; u.tp++;
+          emit('blink', { u: u, ab: ab.id, x0: x0, y0: y0, x1: p.x, y1: p.y });
+          sfx('blink', u);
+          break;
+        case 'behind':
+          if (!t) break;
+          dx = t.x - u.x; dy = t.y - u.y; l = Math.sqrt(dx * dx + dy * dy) || 1;
+          p = { x: t.x + dx / l * 50, y: t.y + dy / l * 50 };
+          if (!G.inArena(p.x, p.y, G.UNIT_R + 4) || inPillar(p.x, p.y, G.UNIT_R)) p = { x: t.x - dx / l * 50, y: t.y - dy / l * 50 };
+          u.x = p.x; u.y = p.y; u.tp++; face(u, t);
+          emit('blink', { u: u, ab: ab.id, x0: x0, y0: y0, x1: p.x, y1: p.y });
+          sfx('blink', u);
+          break;
+        case 'leap':
+          var tg = u.target && u.target.alive ? u.target : null;
+          if (point) { dx = point.x - u.x; dy = point.y - u.y; }
+          else if (tg) { dx = u.x - tg.x; dy = u.y - tg.y; }
+          else { dx = -u.dir; dy = 0; }
+          p = findSpot(u, dx, dy, f.dist);
+          emit('blink', { u: u, ab: ab.id, x0: x0, y0: y0, x1: p.x, y1: p.y });
+          startDash(u, p.x, p.y, Math.max(600, G.dist2(u.x, u.y, p.x, p.y) / 0.34), 'leap', null);
+          break;
+        case 'aoe':
+          emit('aoe', { u: u, ab: ab.id, x: u.x, y: u.y, r: f.r });
+          var us = S.units;
+          for (var k = 0; k < us.length; k++) {
+            var e = us[k];
+            if (e.alive && e.team !== u.team && G.dist(u, e) <= f.r + G.UNIT_R) applyFx(u, ab, f.fx, 0, e, null, ctx);
+          }
+          break;
+        case 'trap':
+          if (point) {
+            S.zones.push({ kind: 'trap', ab: ab.id, x: point.x, y: point.y, r: f.r, t: 0, arm: f.arm, dur: f.dur, team: u.team, src: u, armed: false, fx: f.fx, x0: u.x, y0: u.y });
+            sfx('trap', u);
+          }
+          break;
+        case 'dispel':
+          if (t) removeAuras(t, function (a) { return a.def.magic && a.kind === 'debuff'; }, true);
+          break;
+        case 'breakcc':
+          removeAuras(u, function (a) { return a.kind === 'debuff' && (a.cc || (a.def.speed && a.def.speed < 1)); }, true);
+          break;
+        case 'breakroots':
+          removeAuras(u, function (a) { return a.kind === 'debuff' && (a.cc === 'root' || (a.def.speed && a.def.speed < 1)); }, true);
+          break;
+      }
+    }
+  }
+
+  function spawnProj(u, ab, t, ctx, auto) {
+    S.projectiles.push({
+      ab: auto ? 'auto' : ab.id, kind: auto ? auto.proj : ab.proj,
+      x: u.x + u.dir * 20, y: u.y, z: 48, px: u.x, py: u.y, tx: t.x, ty: t.y,
+      target: t, src: u, team: u.team, t: 0,
+      color: auto ? G.SCHOOLS.physical : ab.color, speed: auto ? auto.projSpeed : ab.projSpeed,
+      abObj: auto ? null : ab, auto: auto || null, ctx: ctx
+    });
+  }
+
+  /* ---------- damage / healing / auras ---------- */
+  function damage(src, tgt, amt, school, abId, opts) {
+    if (!tgt.alive) return;
+    var dot = opts && opts.dot, i, a;
+    for (i = 0; i < src.auras.length; i++) if (src.auras[i].def.dmgDone) amt *= src.auras[i].def.dmgDone;
+    for (i = 0; i < tgt.auras.length; i++) if (tgt.auras[i].def.dmgTaken) amt *= tgt.auras[i].def.dmgTaken;
+    amt *= 1.25;   // global damage tuning
+    if (src.team === 1 && !S.demo) amt *= S.diff.dmgMul;
+    var crit = !dot && Math.random() < 0.14;
+    if (crit) amt *= 1.5;
+    amt = Math.round(amt);
+    var absorbed = 0;
+    for (i = tgt.auras.length - 1; i >= 0 && absorbed < amt; i--) {
+      a = tgt.auras[i];
+      if (a.absorb > 0) {
+        var take = Math.min(a.absorb, amt - absorbed);
+        a.absorb -= take; absorbed += take;
+        if (a.absorb <= 0) { tgt.auras.splice(i, 1); emit('auraOff', { u: tgt, aura: a, broke: true }); }
+      }
+    }
+    var dealt = amt - absorbed;
+    tgt.hp -= dealt;
+    src.stats.dmg += amt;
+    tgt.lastHitBy = src;
+    tgt.lastHurt = S.t;
+    var mine = src.isPlayer || tgt.isPlayer;
+    if (!dot) {
+      removeAuras(tgt, function (x) { return x.def.breakOnDamage; }, false, true);
+      tgt.flash = 1;
+      if (dealt > tgt.maxHp * 0.04 && tgt.animLock <= 0 && !tgt.cast) lockAnim(tgt, 'hit', 0.18);
+      sfx(crit ? 'crit' : 'hit', tgt, mine ? 0.9 : 0.5);
+    }
+    if (tgt.stealth) breakStealth(tgt);
+    var rc = G.CLASSES[tgt.cls].resource;
+    if (rc.onHitTaken && !dot) tgt.res = Math.min(tgt.maxRes, tgt.res + rc.onHitTaken);
+    if (dealt > 0) emit('text', { x: tgt.x, y: tgt.y - 96, str: String(dealt), kind: crit ? 'crit' : 'dmg', mine: mine, u: tgt, src: src, dot: !!dot });
+    else if (absorbed > 0) emit('text', { x: tgt.x, y: tgt.y - 96, str: 'Absorb', kind: 'absorb', mine: mine, u: tgt, src: src });
+    if (tgt.hp <= 0) kill(tgt, src);
+  }
+
+  function heal(src, tgt, amt, abId) {
+    if (!tgt.alive) return;
+    for (var i = 0; i < tgt.auras.length; i++) if (tgt.auras[i].def.healTaken) amt *= tgt.auras[i].def.healTaken;
+    amt *= (1 - S.dampening);
+    var actual = Math.round(Math.min(amt, tgt.maxHp - tgt.hp));
+    if (actual <= 0) return;
+    tgt.hp += actual;
+    src.stats.heal += actual;
+    emit('heal', { target: tgt, amount: actual, ab: abId });
+    emit('text', { x: tgt.x, y: tgt.y - 96, str: '+' + actual, kind: 'heal', mine: src.isPlayer || tgt.isPlayer, u: tgt, src: src });
+  }
+
+  function kill(u, src) {
+    u.alive = false; u.hp = 0; u.cast = null; u.dash = null; u.z = 0; u.vz = 0;
+    for (var i = 0; i < u.auras.length; i++) emit('auraOff', { u: u, aura: u.auras[i], broke: false });
+    u.auras.length = 0; u.stealth = false; u.absorb = 0; u.deadT = 0; u.vx = u.vy = 0;
+    u.anim = 'dead'; u.animT = 0; u.selected = false;
+    if (src && src !== u) src.stats.kills++;
+    emit('death', { u: u });
+    sfx('death', u);
+    if (S && !S.demo) {
+      sfx(u.team === 1 ? 'cheer' : 'gasp', null, 0.8);
+      announce(u.name + ' has fallen', u.team === 1 ? 'good' : 'bad');
+    }
+  }
+
+  function breakStealth(u) {
+    u.stealth = false;
+    removeAuras(u, function (a) { return a.def.stealth; }, false);
+  }
+
+  function removeAuras(u, pred, showText, broke) {
+    var n = 0;
+    for (var i = u.auras.length - 1; i >= 0; i--) {
+      var a = u.auras[i];
+      if (pred(a)) { u.auras.splice(i, 1); n++; emit('auraOff', { u: u, aura: a, broke: !!broke || !!showText }); }
+    }
+    if (n) recomputeCC(u);
+    return n;
+  }
+
+  function applyAura(src, tgt, id, durOverride) {
+    var def = AU[id];
+    if (!def || !tgt || !tgt.alive) return false;
+    var hardCC = def.cc && def.cc !== 'silence';
+    if ((hardCC || (def.speed && def.speed < 1 && def.kind === 'debuff')) && C.hasAura(tgt, 'unbound')) {
+      if (hardCC) text(tgt, 'Immune', 'immune', src.isPlayer || tgt.isPlayer, src);
+      return false;
+    }
+    var dur = durOverride || def.dur;
+    if (def.dr) {
+      var d = tgt.dr[def.dr];
+      if (d.n >= 3) { text(tgt, 'Immune', 'immune', src.isPlayer || tgt.isPlayer, src); return false; }
+      dur *= DR_MULT[d.n]; d.n++; d.t = 16 + dur;
+    }
+    for (var i = tgt.auras.length - 1; i >= 0; i--) if (tgt.auras[i].id === id) tgt.auras.splice(i, 1);
+    var tick = def.dot ? def.dot.every : def.hot ? def.hot.every : 0;
+    var a = {
+      id: id, name: def.name, kind: def.kind, cc: def.cc || null, t: dur, dur: dur, src: src, vis: def.vis, icon: def.icon,
+      absorb: def.absorb ? Math.round(def.absorb * (1 - S.dampening)) : 0, tickT: tick, def: def
+    };
+    tgt.auras.push(a);
+    emit('auraOn', { u: tgt, aura: a });
+    if (hardCC && def.cc !== 'root') stopCast(tgt, true);
+    if (def.cc) {
+      if (hardCC) { src.stats.cc++; sfx('stun', tgt, 0.8); }
+      if (id !== 'interrupted') text(tgt, CC_TEXT[def.cc] || def.name, 'cc', src.isPlayer || tgt.isPlayer, src);
+    }
+    if (def.stealth) {
+      tgt.stealth = true; sfx('stealth', tgt);
+      var us = S.units;
+      for (var k = 0; k < us.length; k++) {
+        if (us[k].team !== tgt.team && us[k].target === tgt) { us[k].target = null; if (us[k].cast && us[k].cast.target === tgt) stopCast(us[k]); }
+      }
+      tgt.selected = false;
+    }
+    if (def.absorb) sfx('shield', tgt, 0.7);
+    recomputeCC(tgt);
+    return true;
+  }
+  E.applyAura = applyAura;
+  E.recomputeCC = recomputeCC;
+  E.use = function (state) { S = G.state = state; };      // netcode: point the rules at a mirrored state
+  C.resolve = function (u, abId, target) { var ab = A[abId]; return ab ? resolveTarget(u, ab, target) : null; };
+  E.makeAI = function (u, difficulty) { u.human = false; if (G.AI && G.AI.create) { try { u.brain = G.AI.create(u, difficulty || 'normal'); } catch (e) { } } };
+
+  function interrupt(src, tgt, lock) {
+    if (!tgt.cast) return;
+    stopCast(tgt, true);
+    applyAura(src, tgt, 'interrupted', lock);
+    src.stats.cc++;
+    emit('interrupt', { u: src, target: tgt });
+    sfx('interrupt', tgt);
+    text(tgt, 'Interrupted', 'cc', src.isPlayer || tgt.isPlayer, src);
+  }
+
+  function recomputeCC(u) {
+    var c = u.ccs; c.stun = c.incap = c.fear = c.root = c.silence = false; c.slow = 1;
+    var slow = 1, haste = 1, absorb = 0;
+    for (var i = 0; i < u.auras.length; i++) {
+      var a = u.auras[i];
+      if (a.cc) c[a.cc] = true;
+      var sp = a.def.speed;
+      if (sp) { if (sp < 1) slow = Math.min(slow, sp); else haste = Math.max(haste, sp); }
+      absorb += a.absorb || 0;
+    }
+    c.slow = slow * haste;
+    u.absorb = absorb;
+  }
+
+  /* ---------- match setup ---------- */
+  function mkUnit(cls, team, idx, n, isPlayer, name) {
+    var c = G.CLASSES[cls], ys = n === 1 ? [10] : n === 2 ? [10, 82] : [10, -62, 82];
+    var x = (team ? 1 : -1) * (n === 3 && idx === 0 ? 690 : 655);
+    return {
+      id: nextId++, team: team, cls: cls, name: name, isPlayer: !!isPlayer,
+      x: x, y: ys[idx], vx: 0, vy: 0, dir: team ? -1 : 1, aim: team ? Math.PI : 0,
+      alive: true, hp: c.hp, maxHp: c.hp, res: c.resource.start, maxRes: c.resource.max, absorb: 0,
+      anim: 'idle', animT: Math.random() * 3, attackDur: 0.4, cast: null, gcd: 0, gcdMax: 1, cds: {}, auras: [],
+      ccs: { stun: false, incap: false, fear: false, root: false, silence: false, slow: 1 },
+      stealth: false, target: null, friend: null, flash: 0, selected: false, hover: false,
+      stats: { dmg: 0, heal: 0, cc: 0, kills: 0 },
+      dr: { stun: { n: 0, t: 0 }, incap: { n: 0, t: 0 }, root: { n: 0, t: 0 } },
+      move: { x: 0, y: 0 }, deadT: 0, scale: 1,
+      swingT: 0.6, animLock: 0, lockAnim: null, dash: null, z: 0, vz: 0, tp: 0, human: false, fearT: 0, fearA: 0,
+      brain: null, lastHitBy: null, lastHurt: -99, lastAct: null, queued: null
+    };
+  }
+
+  var DPS = ['vanguard', 'arcanist', 'shade', 'ranger'];
+  function compose(n, lead, picks) {
+    // lead = fixed first class (player) or null. picks = optional explicit classes for the other slots.
+    var out = lead ? [lead] : [], i;
+    if (picks) for (i = 0; i < picks.length && out.length < n; i++) if (picks[i] && G.CLASSES[picks[i]]) out.push(picks[i]);
+    while (out.length < n) {
+      var hasHealer = out.indexOf('lightwarden') >= 0;
+      if (n > 1 && !hasHealer && out.length === n - 1 && (n === 3 || Math.random() < 0.6)) { out.push('lightwarden'); continue; }
+      var pool = DPS.filter(function (c) { return out.indexOf(c) < 0; });
+      out.push(G.pick(pool.length ? pool : DPS));
+    }
+    return out;
+  }
+  function composeEnemy(n, allies, picks) {
+    if (picks && picks.length) return compose(n, null, picks);
+    var healer = allies.indexOf('lightwarden') >= 0, out = [];
+    if (n === 1) return [G.pick(allies[0] === 'lightwarden' ? G.CLASS_ORDER : DPS)];
+    while (out.length < n - (healer ? 1 : 0)) {
+      var pool = DPS.filter(function (c) { return out.indexOf(c) < 0; });
+      out.push(G.pick(pool));
+    }
+    if (healer) out.push('lightwarden');
+    return out;
+  }
+
+  E.newMatch = function (cfg, demo) {
+    var n = cfg.bracket || 1, used = {}, i;
+    function nm(cls) {
+      var pool = G.NAMES[cls].filter(function (x) { return !used[x]; });
+      var v = G.pick(pool.length ? pool : G.NAMES[cls]); used[v] = 1; return v;
+    }
+    var t0 = compose(n, demo ? null : cfg.cls, cfg.allies);
+    var t1 = composeEnemy(n, t0, cfg.enemies);
+    S = G.state = {
+      phase: demo ? 'menu' : 'prep', sim: 'prep', demo: !!demo, phaseT: demo ? 1.5 : 6, time: 0, t: 0,
+      gate: 0, dampening: 0, bracket: n, units: [], player: null, projectiles: [], zones: [], winner: null,
+      cfg: cfg, diff: G.DIFFICULTY[cfg.difficulty] || G.DIFFICULTY.normal, resultShown: false
+    };
+    for (i = 0; i < n; i++) {
+      var p = !demo && i === 0;
+      var u = mkUnit(t0[i], 0, i, n, p, p ? 'You' : nm(t0[i]));
+      if (p) S.player = u;
+      S.units.push(u);
+    }
+    for (i = 0; i < n; i++) S.units.push(mkUnit(t1[i], 1, i, n, false, nm(t1[i])));
+    S.units.forEach(function (u) {
+      if (!u.isPlayer && G.AI && G.AI.create) {
+        try { u.brain = G.AI.create(u, demo ? 'normal' : (u.team === 1 ? cfg.difficulty : 'normal')); } catch (e) { console.error('ai create', e); }
+      }
+      if (u.cls === 'shade') applyAura(u, u, 'veil', S.phaseT + 14);
+      recomputeCC(u);
+    });
+    if (S.player) S.player.friend = null;
+    return S;
+  };
+
+  // Online rooms: slots = [{team, cls, name, human, pid}] (already padded with AI to bracket size per team)
+  E.newMatchCustom = function (cfg) {
+    var n = cfg.bracket || 1, cnt = [0, 0];
+    S = G.state = {
+      phase: 'prep', sim: 'prep', demo: false, net: true, phaseT: 7, time: 0, t: 0,
+      gate: 0, dampening: 0, bracket: n, units: [], player: null, projectiles: [], zones: [], winner: null,
+      cfg: cfg, diff: { label: 'Online', react: 0.45, mistake: 0.15, dmgMul: 1 }, resultShown: false
+    };
+    cfg.slots.forEach(function (sl) {
+      var u = mkUnit(sl.cls, sl.team, cnt[sl.team]++, n, false, sl.name);
+      u.human = !!sl.human; u.pid = sl.pid || null;
+      S.units.push(u);
+    });
+    S.units.forEach(function (u) {
+      if (!u.human && G.AI && G.AI.create) { try { u.brain = G.AI.create(u, cfg.difficulty || 'normal'); } catch (e) { console.error('ai create', e); } }
+      if (u.cls === 'shade') applyAura(u, u, 'veil', S.phaseT + 14);
+      recomputeCC(u);
+    });
+    return S;
+  };
+
+  /* ---------- per-frame simulation ---------- */
+  function fallbackAI(u) {
+    // only used if the AI module failed to load
+    var es = C.enemies(u), best = null, bd = 1e9, i;
+    for (i = 0; i < es.length; i++) { var d = G.dist(u, es[i]); if (d < bd) { bd = d; best = es[i]; } }
+    u.target = best; u.move.x = u.move.y = 0;
+    if (!best) return;
+    var want = G.CLASSES[u.cls].auto && G.CLASSES[u.cls].auto.kind === 'melee' ? 70 : 480;
+    if (!u.cast && bd > want) { u.move.x = (best.x - u.x) / bd; u.move.y = (best.y - u.y) / bd; }
+    var ids = G.CLASSES[u.cls].abilities;
+    var id = ids[Math.floor(Math.random() * ids.length)], ab = A[id];
+    if (ab.target === 'ground') C.cast(u, id, null, { x: best.x, y: best.y }); else C.cast(u, id);
+  }
+
+  function updateUnit(u, dt) {
+    var i, a, cls = G.CLASSES[u.cls];
+    if (!u.alive) { u.deadT += dt; u.animT += dt; u.anim = 'dead'; u.flash = 0; return; }
+    // timers
+    if (u.gcd > 0) u.gcd = Math.max(0, u.gcd - dt);
+    for (var k in u.cds) if (u.cds[k] > 0) u.cds[k] = Math.max(0, u.cds[k] - dt);
+    if (u.flash > 0) u.flash = Math.max(0, u.flash - dt * 5);
+    for (k in u.dr) { var d = u.dr[k]; if (d.n > 0) { d.t -= dt; if (d.t <= 0) d.n = 0; } }
+    // auras
+    for (i = u.auras.length - 1; i >= 0; i--) {
+      a = u.auras[i]; if (!a) continue;
+      a.t -= dt;
+      if (a.tickT > 0 && S.sim === 'fight') {
+        a.tickT -= dt;
+        if (a.tickT <= 0) {
+          if (a.def.dot) { a.tickT += a.def.dot.every; damage(a.src, u, a.def.dot.amount, a.def.dot.school, a.icon, { dot: true }); }
+          else if (a.def.hot) { a.tickT += a.def.hot.every; heal(a.src, u, a.def.hot.amount, a.icon); }
+          if (!u.alive) return;
+          if (u.auras[i] !== a) continue;
+        }
+      }
+      if (a.t <= 0) {
+        u.auras.splice(i, 1);
+        emit('auraOff', { u: u, aura: a, broke: false });
+        if (a.def.stealth) u.stealth = false;
+      }
+    }
+    recomputeCC(u);
+    var cc = u.ccs;
+    if (S.sim === 'fight') u.res = G.clamp(u.res + cls.resource.regen * dt, 0, u.maxRes);
+    // target validity
+    if (u.target && (!u.target.alive || !C.visible(u, u.target))) { u.target = null; }
+    if (u.friend && !u.friend.alive) u.friend = null;
+
+    // movement
+    var mx = 0, my = 0, ox = u.x, oy = u.y;
+    if (u.dash) {
+      var ds = u.dash; ds.t += dt;
+      var f = Math.min(1, ds.t / ds.dur);
+      u.x = ds.x0 + (ds.x1 - ds.x0) * f; u.y = ds.y0 + (ds.y1 - ds.y0) * f;
+      u.z = ds.kind === 'leap' ? Math.sin(f * Math.PI) * 46 : 0;
+      if (Math.abs(ds.x1 - ds.x0) > 6 && ds.kind === 'charge') u.dir = ds.x1 > ds.x0 ? 1 : -1;
+      if (f >= 1) { u.dash = null; u.z = 0; u.vz = 0; u.tp++; if (ds.onEnd) ds.onEnd(); }
+    } else {
+      if (cc.stun || cc.incap) { /* frozen */ }
+      else if (cc.fear) {
+        u.fearT -= dt;
+        if (u.fearT <= 0) { u.fearA = Math.random() * G.TAU; u.fearT = 0.55 + Math.random() * 0.4; }
+        mx = Math.cos(u.fearA) * 0.6; my = Math.sin(u.fearA) * 0.6;
+      } else {
+        mx = u.move.x; my = u.move.y;
+        var ml = Math.sqrt(mx * mx + my * my);
+        if (ml > 1) { mx /= ml; my /= ml; }
+      }
+      if (cc.root) { mx = my = 0; }
+      if ((mx || my) && u.cast && !cc.fear) stopCast(u, false);
+      if (mx || my) {
+        var sp = cls.speed * cc.slow;
+        u.x += mx * sp * dt; u.y += my * sp * dt;
+      }
+    }
+    // jumping (cosmetic hop, like any MMO): simple ballistic arc while not dashing
+    if (!u.dash && (u.z > 0 || u.vz > 0)) {
+      u.z += u.vz * dt; u.vz -= 980 * dt;
+      if (u.z <= 0) { u.z = 0; u.vz = 0; }
+    }
+    // collisions
+    var obs = G.OBSTACLES;
+    for (i = 0; i < obs.length; i++) {
+      var dx = u.x - obs[i].x, dy = u.y - obs[i].y, rr = obs[i].r + G.UNIT_R, d2 = dx * dx + dy * dy;
+      if (d2 < rr * rr) {
+        var dl = Math.sqrt(d2) || 1;
+        u.x = obs[i].x + dx / dl * rr; u.y = obs[i].y + dy / dl * rr;
+        if (u.dash && u.dash.kind === 'charge') { /* slide round */ }
+      }
+    }
+    G.clampArena(u, G.UNIT_R + 4);
+    if (S.sim === 'prep') { // stay in the starting pen until the gates open
+      if (u.team === 0) u.x = Math.min(u.x, -590); else u.x = Math.max(u.x, 590);
+    }
+    if (dt > 0) {
+      var nvx = (u.x - ox) / dt, nvy = (u.y - oy) / dt;
+      u.vx += (nvx - u.vx) * Math.min(1, dt * 14); u.vy += (nvy - u.vy) * Math.min(1, dt * 14);
+    }
+
+    // casting
+    if (u.cast) {
+      var cs = u.cast, ab = A[cs.ab], t = cs.target;
+      cs.t += dt;
+      if (t && t !== u) {
+        face(u, t);
+        if (!t.alive || !C.visible(u, t)) { stopCast(u, false); }
+      }
+      if (u.cast && cs.t >= cs.dur) {
+        u.cast = null;
+        var ok = true;
+        if (t && t !== u) {
+          if (G.dist(u, t) > ab.range * 1.25 || !C.los(u.x, u.y, t.x, t.y)) ok = false;
+        }
+        if (u.res < ab.cost) ok = false;
+        emit('castEnd', { u: u, ab: cs.ab, ok: ok });
+        if (ok) fire(u, ab, t, cs.point);
+        else if (u.isPlayer && G.UI && G.UI.error) G.UI.error('Target not in line of sight');
+      }
+    }
+
+    // auto-attack
+    if (u.swingT > 0) u.swingT -= dt;
+    var au = cls.auto, tg = u.target;
+    if (au && S.sim === 'fight' && u.swingT <= 0 && tg && tg.alive && tg.team !== u.team && !u.stealth && !u.cast && !u.dash &&
+      !(cc.stun || cc.incap || cc.fear) && !hasBreakable(tg)) {
+      var dd = G.dist(u, tg);
+      if (dd <= au.range + 6 && (au.kind === 'melee' || C.los(u.x, u.y, tg.x, tg.y))) {
+        u.swingT = au.swing;
+        face(u, tg);
+        if (u.animLock <= 0) lockAnim(u, 'attack', 0.36);
+        if (au.kind === 'melee') {
+          emit('melee', { u: u, target: tg, ab: 'auto' });
+          sfxAb('auto_' + u.cls, 'launch', u);
+          u.res = Math.min(u.maxRes, u.res + (au.gain || 0));
+          damage(u, tg, G.rand(au.dmg[0], au.dmg[1]), au.school, 'auto', null);
+        } else {
+          spawnProj(u, null, tg, null, au);
+          emit('launch', { u: u, ab: 'auto', kind: au.proj });
+          sfxAb('auto_' + u.cls, 'launch', u);
+        }
+      }
+    }
+
+    // facing + animation state
+    var spd = Math.sqrt(u.vx * u.vx + u.vy * u.vy);
+    if (!u.cast && u.animLock <= 0 && spd > 30 && Math.abs(u.vx) > 12) u.dir = u.vx > 0 ? 1 : -1;
+    else if (tg && tg.alive && spd < 30 && !C.isCC(u)) face(u, tg);
+    if (spd > 30 && !(tg && tg.alive)) u.aim = Math.atan2(u.vy, u.vx);
+    if (u.animLock > 0) u.animLock -= dt;
+    var want;
+    if (cc.stun || cc.incap) want = 'stun';
+    else if (u.cast) want = 'cast';
+    else if (u.animLock > 0) want = u.lockAnim;
+    else if (spd > 30 || u.dash) want = 'run';
+    else want = 'idle';
+    if (want !== u.anim) { u.anim = want; u.animT = 0; } else u.animT += dt;
+    if (u.cast) u.animT = u.cast.t;
+  }
+
+  function updateProjectiles(dt) {
+    var ps = S.projectiles;
+    for (var i = ps.length - 1; i >= 0; i--) {
+      var p = ps[i], t = p.target;
+      p.t += dt;
+      if (!t || !t.alive || p.t > 6) { ps.splice(i, 1); continue; }
+      p.tx = t.x; p.ty = t.y;
+      var dx = p.tx - p.x, dy = p.ty - p.y, d = Math.sqrt(dx * dx + dy * dy), step = p.speed * dt;
+      p.px = p.x; p.py = p.y;
+      if (d <= step + 14) {
+        p.x = p.tx; p.y = p.ty;
+        ps.splice(i, 1);
+        emit('impact', { ab: p.ab, kind: p.kind, x: t.x, y: t.y, target: t, src: p.src });
+        if (p.auto) {
+          sfxAb('auto_' + p.src.cls, 'impact', t);
+          damage(p.src, t, G.rand(p.auto.dmg[0], p.auto.dmg[1]), p.auto.school, 'auto', null);
+        } else {
+          sfxAb(p.ab, 'impact', t);
+          applyFx(p.src, p.abObj, p.abObj.fx, 0, t, null, p.ctx);
+        }
+      } else { p.x += dx / d * step; p.y += dy / d * step; }
+    }
+  }
+
+  function updateZones(dt) {
+    var zs = S.zones, us = S.units;
+    for (var i = zs.length - 1; i >= 0; i--) {
+      var z = zs[i];
+      z.t += dt;
+      if (!z.armed && z.t >= z.arm) { z.armed = true; emit('trapArmed', { zone: z }); }
+      if (z.t > z.dur) { zs.splice(i, 1); continue; }
+      if (!z.armed) continue;
+      for (var k = 0; k < us.length; k++) {
+        var u = us[k];
+        if (u.alive && u.team !== z.team && !u.dash && G.dist2(u.x, u.y, z.x, z.y) < z.r) {
+          zs.splice(i, 1);
+          emit('trapTrigger', { zone: z, target: u });
+          sfx('trap', u);
+          applyFx(z.src, A[z.ab], z.fx, 0, u, null, null);
+          break;
+        }
+      }
+    }
+  }
+
+  function separate() {
+    var us = S.units;
+    for (var i = 0; i < us.length; i++) for (var j = i + 1; j < us.length; j++) {
+      var a = us[i], b = us[j];
+      if (!a.alive || !b.alive || a.dash || b.dash) continue;
+      var dx = b.x - a.x, dy = b.y - a.y, d2 = dx * dx + dy * dy, min = 30;
+      if (d2 < min * min) {
+        var d = Math.sqrt(d2) || 0.01, push = (min - d) * 0.5;
+        if (d < 0.02) { dx = 1; dy = 0; d = 1; }
+        var fa = (a.ccs.stun || a.ccs.incap || a.ccs.root) ? 0 : 1, fb = (b.ccs.stun || b.ccs.incap || b.ccs.root) ? 0 : 1;
+        if (!fa && !fb) continue;
+        var ta = fa / (fa + fb), tb = fb / (fa + fb);
+        a.x -= dx / d * push * 2 * ta; a.y -= dy / d * push * 2 * ta;
+        b.x += dx / d * push * 2 * tb; b.y += dy / d * push * 2 * tb;
+      }
+    }
+  }
+
+  E.update = function (dt) {
+    if (!S) return;
+    var us = S.units, i, u;
+    S.t += dt;
+    if (S.sim === 'prep') {
+      S.phaseT -= dt;
+      if (S.phaseT <= 0) {
+        S.sim = 'fight'; S.phaseT = 0;
+        emit('gateOpen', {});
+        sfx('gate', null); sfx('fight', null);
+      }
+    } else if (S.gate < 1) S.gate = Math.min(1, S.gate + dt / 1.1);
+
+    if (S.sim === 'fight') {
+      S.time += dt;
+      var dd = DAMP_DELAY[S.bracket] || 40;
+      S.dampening = S.time > dd ? Math.min(1, (S.time - dd) / 75) : 0;
+      if (S.time > dd + 150) { // sudden death: the arena itself turns on everyone
+        S.sd = (S.sd || 0) + dt;
+        if (S.sd > 1) { S.sd = 0; for (i = 0; i < us.length; i++) if (us[i].alive) { us[i].hp -= us[i].maxHp * 0.05; if (us[i].hp <= 0) kill(us[i], null); } }
+      }
+      for (i = 0; i < us.length; i++) {
+        u = us[i];
+        if (u.alive && !u.isPlayer && !u.human) {
+          if (u.brain && G.AI && G.AI.update) {
+            try { G.AI.update(u.brain, u, S, dt); }
+            catch (e) { if (!E.aiWarn) { E.aiWarn = 1; console.error('ai update', e); } fallbackAI(u); }
+          } else if (Math.random() < 0.2) fallbackAI(u);
+        }
+      }
+    } else {
+      for (i = 0; i < us.length; i++) if (!us[i].isPlayer && !us[i].human) { us[i].move.x = us[i].move.y = 0; }
+    }
+    for (i = 0; i < us.length; i++) updateUnit(us[i], dt);
+    separate();
+    if (S.sim === 'fight') { updateProjectiles(dt); updateZones(dt); }
+
+    if (S.sim === 'fight') {
+      var a0 = 0, a1 = 0;
+      for (i = 0; i < us.length; i++) if (us[i].alive) { if (us[i].team === 0) a0++; else a1++; }
+      if (a0 === 0 || a1 === 0) {
+        S.sim = 'over'; S.phaseT = 0; S.winner = a0 > 0 ? 0 : 1;
+        S.projectiles.length = 0;
+        for (i = 0; i < us.length; i++) { us[i].cast = null; us[i].target = null; us[i].selected = false; }
+        emit('victory', { team: S.winner });
+        if (!S.demo) { sfx(S.winner === 0 ? 'victory' : 'defeat', null); if (S.winner === 0) sfx('cheer', null); }
+      }
+    } else if (S.sim === 'over') S.phaseT += dt;
+    S.phase = S.demo ? 'menu' : S.sim;
+  };
+
+  E.result = function () {
+    return {
+      win: S.winner === 0, bracket: S.bracket, duration: S.time,
+      units: S.units.map(function (u) {
+        return { id: u.id, name: u.name, cls: u.cls, team: u.team, isPlayer: u.isPlayer, dmg: Math.round(u.stats.dmg), heal: Math.round(u.stats.heal), cc: u.stats.cc, kills: u.stats.kills, alive: u.alive };
+      })
+    };
+  };
+  E.state = function () { return S; };
+})();

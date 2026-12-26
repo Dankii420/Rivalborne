@@ -22,9 +22,14 @@ const server = http.createServer((req, res) => {
   if (url === '/healthz') { res.writeHead(200); return res.end('ok'); }
   if (url === '/favicon.ico') { res.writeHead(204); return res.end(); }
   if (url === '/') url = '/index.html';
-  const file = path.normalize(path.join(ROOT, url));
-  const ok = file.startsWith(ROOT + path.sep) && (url === '/index.html' || url.startsWith('/src/') || url.startsWith('/lib/'));
-  if (!ok) { res.writeHead(404); return res.end('Not found'); }
+  // files may live in src/ and lib/ or all flat next to server.js; only .html/.js game files are served
+  const name = path.basename(url);
+  const PRIVATE = { 'server.js': 1, 'package.json': 1, 'package-lock.json': 1 };
+  let file = null;
+  if (/^[\w.\-]+\.(html|js)$/.test(name) && !PRIVATE[name]) {
+    for (const dir of ['', 'src', 'lib']) { const f = path.join(ROOT, dir, name); if (fs.existsSync(f)) { file = f; break; } }
+  }
+  if (!file) { res.writeHead(404); return res.end('Not found'); }
   fs.readFile(file, (err, data) => {
     if (err) { res.writeHead(404); return res.end('Not found'); }
     res.writeHead(200, { 'Content-Type': MIME[path.extname(file)] || 'application/octet-stream', 'Cache-Control': 'no-cache' });
@@ -34,7 +39,8 @@ const server = http.createServer((req, res) => {
 
 /* ---------- engine sandbox ---------- */
 const ENGINE_FILES = ['00-core.js', '10-data.js', '60-ai.js', '80-engine.js'];
-const scripts = ENGINE_FILES.map(f => new vm.Script(fs.readFileSync(path.join(ROOT, 'src', f), 'utf8'), { filename: f }));
+const SRC = fs.existsSync(path.join(ROOT, 'src', '00-core.js')) ? path.join(ROOT, 'src') : ROOT;
+const scripts = ENGINE_FILES.map(f => new vm.Script(fs.readFileSync(path.join(SRC, f), 'utf8'), { filename: f }));
 function makeEngine(room) {
   const sb = { console, Math, Date, JSON, performance: { now: () => Date.now() }, setTimeout, clearTimeout };
   sb.window = sb;
@@ -164,7 +170,7 @@ function tick(room) {
       if (q.ack !== u.tp || u.dash || cc.stun || cc.incap || cc.fear || cc.root) return;
       const dx = q.x - u.x, dy = q.y - u.y;
       if (dx * dx + dy * dy > 170 * 170 || !G.inArena(q.x, q.y, 10)) return;
-      if (S.sim === 'prep' && (u.team === 0 ? q.x > -555 : q.x < 555)) return;
+      if (S.sim === 'prep' && (u.team === 0 ? q.x > -585 : q.x < 585)) return;
       u.x = q.x; u.y = q.y;
     });
   } catch (e) { console.error('tick error', e); }

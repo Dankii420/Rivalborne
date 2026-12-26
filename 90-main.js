@@ -1,0 +1,512 @@
+/* 90-main.js — boot, 3D renderer + third-person camera, input, match flow glue. Loaded last. */
+(function () {
+  'use strict';
+  var G = window.G, C = G.Combat, E = G.Engine;
+  var canvas, overlay, octx, uiRoot, renderer, scene, camera;
+  var keys = {}, lastCfg = null, last = 0, ema = 16, slowT = 0, graceT = 5;
+  var quality = 2, pixelScale = 1, cssW = 1, cssH = 1, dpr = 1;
+  var warned = {};
+  var models = new Map();           // Unit → Chars3D model (or fallback mesh)
+  var PROFILE_KEY = 'ashen-crown-arena-profile-v1';
+
+  // camera rig (angles in sim space: forward = (cos yaw, sin yaw))
+  var cam = { yawT: 0, pitchT: 0.36, distT: 330, boom: 330, yaw: 0, pitch: 0.36, dist: 330, x: 0, y: 300, z: 600, tx: 0, ty: 60, tz: 0, orbit: 0, snap: true };
+  var mouse = { cx: 0, cy: 0, down: false, button: 0, sx: 0, sy: 0, moved: 0, inside: false };
+  var v3 = null, v3b = null, ray = null, ndc = null, groundPlane = null;
+
+  function safe(name, fn) {
+    try { return fn(); } catch (e) { if (!warned[name]) { warned[name] = 1; console.error('[' + name + ']', e); } }
+  }
+
+  /* ---------- profile ---------- */
+  G.profile = { rating: { 1: 1500, 2: 1500, 3: 1500 }, wins: 0, losses: 0 };
+  try {
+    var saved = JSON.parse(localStorage.getItem(PROFILE_KEY) || 'null');
+    if (saved && saved.rating) {
+      [1, 2, 3].forEach(function (b) { if (typeof saved.rating[b] === 'number') G.profile.rating[b] = saved.rating[b]; });
+      G.profile.wins = saved.wins | 0; G.profile.losses = saved.losses | 0;
+    }
+  } catch (e) { }
+  function saveProfile() { try { localStorage.setItem(PROFILE_KEY, JSON.stringify(G.profile)); } catch (e) { } }
+
+  /* ---------- unit models ---------- */
+  function fallbackModel(u) {
+    var g = new THREE.Group();
+    var m = new THREE.Mesh(new THREE.CylinderGeometry(16, 18, 64, 10), new THREE.MeshStandardMaterial({ color: G.CLASSES[u.cls].color }));
+    m.position.y = 32; m.castShadow = true; g.add(m);
+    var h = new THREE.Mesh(new THREE.SphereGeometry(13, 12, 10), new THREE.MeshStandardMaterial({ color: G.TEAM_COLORS[u.team] }));
+    h.position.y = 74; g.add(h);
+    g.userData.fallback = true;
+    return g;
+  }
+  function clearModels() {
+    models.forEach(function (m) {
+      scene.remove(m);
+      if (!m.userData.fallback && G.Chars3D) safe('chars.dispose', function () { G.Chars3D.dispose(m); });
+    });
+    models.clear();
+  }
+  function buildModels(S) {
+    clearModels();
+    S.units.forEach(function (u) {
+      var m = null;
+      if (G.Chars3D) m = safe('chars.create', function () { return G.Chars3D.create(u.cls, u.team); });
+      if (!m) m = fallbackModel(u);
+      scene.add(m); models.set(u, m);
+    });
+  }
+  G.unitModel = function (u) { return models.get(u) || null; };
+  G._buildModels = function (S) { buildModels(S); keys = {}; };
+  G._camReset = function (yaw) { cam.yaw = cam.yawT = yaw || 0; cam.pitch = cam.pitchT = 0.36; cam.dist = cam.distT = cam.boom = 330; cam.snap = true; };
+  var charOpts = { alpha: 1, preview: false };
+  function syncModels(S, dt, t) {
+    var us = S.units, p = S.player;
+    for (var i = 0; i < us.length; i++) {
+      var u = us[i], m = models.get(u);
+      u.hidden = !!(p && !C.visible(p, u));
+      if (!m) continue;
+      m.visible = !u.hidden;
+      if (u.hidden) continue;
+      if (m.userData.fallback) {
+        m.position.set(u.x, u.z || 0, u.y);
+        m.rotation.z = u.alive ? 0 : Math.PI / 2; m.position.y += u.alive ? 0 : 14;
+      } else {
+        charOpts.alpha = u.stealth ? 0.38 : 1;
+        safe('chars.update', function () { G.Chars3D.update(m, u, dt, t, charOpts); });
+      }
+    }
+  }
+
+  /* ---------- match flow ---------- */
+  G.startMatch = function (cfg) {
+    cfg = cfg || {};
+    lastCfg = { bracket: cfg.bracket || 1, cls: G.CLASSES[cfg.cls] ? cfg.cls : 'vanguard', difficulty: cfg.difficulty || 'normal', allies: cfg.allies || null, enemies: cfg.enemies || null };
+    safe('vfx.reset', function () { G.Vfx && G.Vfx.reset(); });
+    var S = E.newMatch(lastCfg, false);
+    buildModels(S);
+    keys = {};
+    cam.yaw = cam.yawT = 0; cam.pitch = cam.pitchT = 0.36; cam.dist = cam.distT = cam.boom = 330; cam.snap = true;
+    safe('ui.showHud', function () { G.UI && G.UI.showHud(S); });
+    safe('audio', function () { if (G.Audio) { G.Audio.init(); G.Audio.setAmbience('arena'); G.Audio.play('start'); } });
+  };
+  G.rematch = function () { G.startMatch(lastCfg || { bracket: 1, cls: 'vanguard', difficulty: 'normal' }); };
+  G.toMenu = function () {
+    startDemo();
+    safe('ui.showMenu', function () { G.UI && G.UI.showMenu(); });
+    safe('audio', function () { G.Audio && G.Audio.setAmbience('menu'); });
+  };
+  function startDemo() {
+    safe('vfx.reset', function () { G.Vfx && G.Vfx.reset(); });
+    var S = E.newMatch({ bracket: G.pick([2, 3, 3]), difficulty: 'normal' }, true);
+    buildModels(S);
+  }
+
+  var DIFF_IDX = { easy: 0, normal: 1, hard: 2 };
+  function finishMatch(S) {
+    S.resultShown = true;
+    var r = E.result(), b = S.bracket, d = DIFF_IDX[S.cfg.difficulty] == null ? 1 : DIFF_IDX[S.cfg.difficulty];
+    var before = G.profile.rating[b] || 1500, delta;
+    if (r.win) delta = [12, 18, 25][d] + Math.max(0, Math.round((1500 - before) / 40));
+    else delta = -[14, 11, 8][d];
+    var after = Math.max(0, before + delta);
+    G.profile.rating[b] = after;
+    if (r.win) G.profile.wins++; else G.profile.losses++;
+    saveProfile();
+    r.ratingBefore = before; r.ratingAfter = after;
+    safe('ui.showResult', function () { G.UI && G.UI.showResult(r); });
+  }
+
+  /* ---------- input ---------- */
+  var ERR = {
+    cd: 'Not ready yet', gcd: 'Not ready yet', notarget: 'No target', range: 'Out of range', tooclose: 'Too close',
+    los: 'Target not in line of sight', cc: "Can't do that right now", silenced: 'Silenced', casting: 'Already casting',
+    phase: 'The gates are still closed', moving: "Can't cast while moving"
+  };
+  function playerErr(reason, p) {
+    var msg = reason === 'res' ? 'Not enough ' + G.CLASSES[p.cls].resource.name : ERR[reason];
+    if (!msg) return;
+    safe('ui.error', function () { G.UI && G.UI.error(msg); });
+    safe('audio', function () { G.Audio && G.Audio.play('error', { vol: 0.5 }); });
+  }
+  // nearest enemy, preferring ones roughly in front of the camera and in line of sight
+  function nearestEnemy(p) {
+    var es = C.enemies(p), best = null, bd = 1e9, fx = Math.cos(cam.yaw), fy = Math.sin(cam.yaw);
+    for (var i = 0; i < es.length; i++) {
+      var e = es[i], dx = e.x - p.x, dy = e.y - p.y, d = Math.sqrt(dx * dx + dy * dy) || 1;
+      var facing = (dx * fx + dy * fy) / d;
+      var score = d + (C.los(p.x, p.y, e.x, e.y) ? 0 : 400) + (1 - facing) * 160;
+      if (score < bd) { bd = score; best = e; }
+    }
+    return best;
+  }
+  function moveHeld() { return keys.KeyW || keys.KeyA || keys.KeyS || keys.KeyD || keys.ArrowUp || keys.ArrowDown; }
+
+  G.Input = {
+    mouse: { x: 0, y: 0 },
+    setTarget: function (u) {
+      var S = G.state, p = S && S.player;
+      if (!p || !u || !u.alive) return;
+      if (u.team === p.team) p.friend = u;
+      else if (C.visible(p, u)) p.target = u;
+    },
+    useSlot: function (i, fromQueue) {
+      var S = G.state, p = S && S.player;
+      if (!p || !p.alive || S.phase === 'menu') return;
+      var id = G.abilitiesFor(p.cls)[i], ab = G.ABILITIES[id];
+      if (!ab) return;
+      if (ab.target === 'enemy' && !(p.target && p.target.alive)) p.target = nearestEnemy(p);
+      if (ab.cast > 0 && moveHeld() && !p.ccs.root) { if (!fromQueue) playerErr('moving', p); return; }
+      var point = null, fx = Math.cos(cam.yaw), fy = Math.sin(cam.yaw);
+      if (ab.target === 'ground') {
+        point = G.Input.mouse;
+        if (!mouse.inside || G.dist(point, p) < 30) { // no useful cursor position: throw it at the target / ahead
+          point = p.target && p.target.alive ? { x: p.target.x, y: p.target.y } : { x: p.x + fx * 260, y: p.y + fy * 260 };
+        }
+      } else if (ab.target === 'dir') {
+        var moving = p.move.x || p.move.y;
+        if (id === 'vault') { if (!(p.target && p.target.alive)) point = { x: p.x - fx * 400, y: p.y - fy * 400 }; }
+        else if (!moving) point = { x: p.x + fx * 400, y: p.y + fy * 400 };
+        else point = { x: p.x + p.move.x * 400, y: p.y + p.move.y * 400 };
+      }
+      var r = (G.Net && G.Net.active) ? G.Net.cast(p, id, point) : C.cast(p, id, null, point);
+      if (r === null) { p.queued = null; p.pressed = { slot: i, t: S.t }; return; }
+      var soon = (r === 'gcd' && p.gcd <= 0.45) || (r === 'casting' && p.cast && p.cast.dur - p.cast.t <= 0.45);
+      if (soon) { p.queued = { slot: i, t: 0.5 }; return; }
+      if (!fromQueue) playerErr(r, p);
+    }
+  };
+
+  var SLOT_CODES = { Digit1: 0, Digit2: 1, Digit3: 2, Digit4: 3, KeyQ: 4, KeyE: 5, KeyR: 6 };
+  function onKeyDown(e) {
+    var S = G.state;
+    if (!S || S.phase === 'menu') return;
+    var code = e.code, p = S.player;
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (code === 'Tab' || code === 'F1' || code === 'F2' || code === 'F3' || code === 'Space' || code.indexOf('Arrow') === 0) e.preventDefault();
+    keys[code] = true;
+    if (e.repeat || !p) return;
+    if (SLOT_CODES[code] != null) { G.Input.useSlot(SLOT_CODES[code]); return; }
+    if (code === 'Space') { if (C.jump(p) && G.Net && G.Net.active) G.Net.send({ t: 'jump' }); return; }
+    if (code === 'Tab') {
+      var es = C.enemies(p).sort(function (a, b) { return G.dist(p, a) - G.dist(p, b); });
+      if (es.length) { var k = es.indexOf(p.target); p.target = es[(k + 1) % es.length]; }
+    } else if (code === 'F1' || code === 'F2' || code === 'F3') {
+      var team = S.units.filter(function (u) { return u.team === p.team; });
+      var u = team[+code.charAt(1) - 1];
+      if (u && u.alive) p.friend = u;
+    } else if (code === 'Escape') {
+      if (p.cast) { C.stopCast(p); if (G.Net && G.Net.active) G.Net.send({ t: 'stop' }); } else { p.target = null; p.friend = null; }
+    }
+  }
+  function onKeyUp(e) { keys[e.code] = false; }
+
+  // project a three.js world point to CSS pixels
+  var proj = { x: 0, y: 0, s: 1, vis: false };
+  function project(x, up, z) {
+    v3.set(x, up, z);
+    var d = v3.distanceTo(camera.position);
+    v3.project(camera);
+    proj.x = (v3.x * 0.5 + 0.5) * cssW; proj.y = (-v3.y * 0.5 + 0.5) * cssH;
+    proj.vis = v3.z > -1 && v3.z < 1;
+    proj.s = 320 / Math.max(40, d);
+    return proj;
+  }
+  function pickUnit(S, mx, my) {
+    var best = null, bd = 1e9, p = S.player;
+    for (var i = 0; i < S.units.length; i++) {
+      var u = S.units[i];
+      if (!u.alive || (p && !C.visible(p, u)) || u === p) continue;
+      var a = project(u.x, 46 + (u.z || 0), u.y);
+      if (!a.vis) continue;
+      var hw = Math.max(16, 30 * a.s), hh = Math.max(26, 58 * a.s);
+      var dx = Math.abs(mx - a.x), dy = Math.abs(my - a.y);
+      if (dx < hw && dy < hh) { var d = dx / hw + dy / hh; if (d < bd) { bd = d; best = u; } }
+    }
+    return best;
+  }
+  function updateMouseWorld() {
+    ndc.set((mouse.cx / cssW) * 2 - 1, -(mouse.cy / cssH) * 2 + 1);
+    ray.setFromCamera(ndc, camera);
+    var hit = ray.ray.intersectPlane(groundPlane, v3b);
+    if (hit && v3b.distanceTo(camera.position) < 3000) { G.Input.mouse.x = v3b.x; G.Input.mouse.y = v3b.z; }
+    else { G.Input.mouse.x = camera.position.x + Math.cos(cam.yaw) * 700; G.Input.mouse.y = camera.position.z + Math.sin(cam.yaw) * 700; }
+  }
+  function onPointerDown(e) {
+    safe('audio.init', function () { G.Audio && G.Audio.init(); });
+    var S = G.state;
+    if (!S || S.phase === 'menu') return;
+    mouse.down = true; mouse.button = e.button; mouse.sx = e.clientX; mouse.sy = e.clientY; mouse.moved = 0; mouse.lockTried = false;
+    mouse.cx = e.clientX; mouse.cy = e.clientY;
+    try { canvas.setPointerCapture(e.pointerId); } catch (err) { }
+    try { window.focus(); } catch (err) { }
+  }
+  function onPointerMove(e) {
+    var locked = document.pointerLockElement === canvas, dx, dy;
+    if (locked) { dx = e.movementX || 0; dy = e.movementY || 0; }   // cursor is pinned: use raw deltas
+    else { dx = e.clientX - mouse.cx; dy = e.clientY - mouse.cy; mouse.cx = e.clientX; mouse.cy = e.clientY; }
+    mouse.inside = true;
+    if (mouse.down) {
+      mouse.moved += Math.abs(dx) + Math.abs(dy);
+      if (mouse.moved > 5) {
+        // once a drag starts, pin the cursor so it can never leave the window while turning
+        if (!locked && !mouse.lockTried && canvas.requestPointerLock) {
+          mouse.lockTried = true;
+          try { var pr = canvas.requestPointerLock(); if (pr && pr.catch) pr.catch(function () { }); } catch (err) { }
+        }
+        cam.yawT += dx * 0.0048;
+        cam.pitchT = G.clamp(cam.pitchT + dy * 0.0034, 0.06, 1.25);
+      }
+    }
+  }
+  function onPointerUp(e) {
+    if (!mouse.down) return;
+    mouse.down = false;
+    if (document.pointerLockElement === canvas) { try { document.exitPointerLock(); } catch (err) { } }
+    try { canvas.releasePointerCapture(e.pointerId); } catch (err) { }
+    var S = G.state;
+    if (mouse.moved <= 5 && mouse.button === 0 && S && S.player && S.phase !== 'menu') {
+      var u = pickUnit(S, mouse.cx, mouse.cy);
+      if (u) G.Input.setTarget(u);
+    }
+  }
+  function onWheel(e) {
+    var S = G.state;
+    if (!S || S.phase === 'menu') return;
+    cam.distT = G.clamp(cam.distT * (e.deltaY > 0 ? 1.12 : 0.89), 150, 560);
+    e.preventDefault();
+  }
+
+  function applyInput(S, dt) {
+    var p = S.player;
+    if (!p) return;
+    if (keys.ArrowLeft) cam.yawT -= 2.3 * dt;
+    if (keys.ArrowRight) cam.yawT += 2.3 * dt;
+    var ks = 1;   // mouse turning is applied 1:1, no smoothing
+    cam.yaw += (cam.yawT - cam.yaw) * ks;
+    cam.pitch += (cam.pitchT - cam.pitch) * ks;
+    cam.dist += (cam.distT - cam.dist) * (cam.snap ? 1 : 1 - Math.exp(-dt * 10));
+    var f = (keys.KeyW || keys.ArrowUp ? 1 : 0) - (keys.KeyS || keys.ArrowDown ? 1 : 0);
+    var r = (keys.KeyD ? 1 : 0) - (keys.KeyA ? 1 : 0);
+    if (S.sim === 'over') { f = r = 0; }
+    var fx = Math.cos(cam.yaw), fy = Math.sin(cam.yaw);
+    var mx = fx * f - fy * r, my = fy * f + fx * r;
+    var l = Math.sqrt(mx * mx + my * my) || 1;
+    p.move.x = mx / l; p.move.y = my / l;
+    p.faceYaw = cam.yaw;
+    if (p.queued) {
+      p.queued.t -= dt;
+      if (p.queued.t <= 0) p.queued = null;
+      else if (p.gcd <= 0 && !p.cast) { var q = p.queued; p.queued = null; G.Input.useSlot(q.slot, true); }
+    }
+    updateMouseWorld();
+    var hov = mouse.down && mouse.moved > 5 ? null : pickUnit(S, mouse.cx, mouse.cy);
+    for (var i = 0; i < S.units.length; i++) {
+      var u = S.units[i];
+      u.hover = u === hov;
+      u.selected = u === p.target && u.alive;
+    }
+    canvas.style.cursor = hov ? 'pointer' : (mouse.down && mouse.moved > 5 ? 'grabbing' : 'default');
+  }
+
+  /* ---------- camera ---------- */
+  var focus = { x: 0, y: 0, z: 0 };
+  function updateCamera(S, dt) {
+    var p = S.player, wantX, wantY, wantZ, lookX, lookY, lookZ;
+    if (p && S.phase !== 'menu') {
+      var fx = Math.cos(cam.yaw), fz = Math.sin(cam.yaw), rx = -fz, rz = fx;
+      var cp = Math.cos(cam.pitch), sp = Math.sin(cam.pitch);
+      lookX = p.x + rx * 14 + fx * 30; lookY = 92 + (p.z || 0) * 0.5; lookZ = p.y + rz * 14 + fz * 30;
+      var d = cam.dist;
+      // the camera may sit up to ~270 units outside the floor (the wall and stands are see-through from behind);
+      // beyond that, shorten the boom
+      for (var k = 0; k < 16; k++) {
+        wantX = lookX - fx * cp * d; wantZ = lookZ - fz * cp * d;
+        if (G.inArena(wantX, wantZ, -270) || d < 120) break;
+        d *= 0.93;
+      }
+      // ease boom-length changes (wall limits) so the camera never pops
+      cam.boom = cam.snap ? d : cam.boom + (d - cam.boom) * (1 - Math.exp(-dt * 9));
+      d = cam.boom;
+      wantX = lookX - fx * cp * d; wantZ = lookZ - fz * cp * d;
+      wantY = lookY + sp * d;
+      focus.x = p.x; focus.y = 52; focus.z = p.y;
+    } else {
+      cam.orbit += dt * 0.055;
+      var a = cam.orbit;
+      wantX = Math.cos(a) * 1010; wantZ = Math.sin(a) * 640; wantY = 400 + Math.sin(a * 0.7) * 50;
+      lookX = Math.cos(a + 2.6) * 120; lookY = 30; lookZ = Math.sin(a + 2.6) * 60;
+      focus.x = 0; focus.y = -9999; focus.z = 0;
+    }
+    var kf = cam.snap || (p && S.phase !== 'menu') ? 1 : Math.min(1, dt * 14);
+    cam.x += (wantX - cam.x) * kf; cam.y += (wantY - cam.y) * kf; cam.z += (wantZ - cam.z) * kf;
+    cam.tx += (lookX - cam.tx) * kf; cam.ty += (lookY - cam.ty) * kf; cam.tz += (lookZ - cam.tz) * kf;
+    cam.snap = false;
+    var sh = (G.Vfx && G.Vfx.shake) ? safe('vfx.shake', function () { return G.Vfx.shake(); }) : null;
+    camera.position.set(cam.x + (sh ? sh.x || 0 : 0), Math.max(14, cam.y + (sh ? sh.y || 0 : 0)), cam.z + (sh ? sh.z || 0 : 0));
+    camera.lookAt(cam.tx, cam.ty, cam.tz);
+    if (!(p && S.phase !== 'menu') && G.Arena3D && G.Arena3D.menuOrbit) {
+      safe('arena.orbit', function () { G.Arena3D.menuOrbit(performance.now() / 1000, camera); });
+      cam.x = camera.position.x; cam.y = camera.position.y; cam.z = camera.position.z; cam.snap = true;
+    }
+    camera.updateMatrixWorld();
+  }
+
+  /* ---------- overlay (nameplates + combat text) ---------- */
+  var plateUnits = [null], plateView = { scale: 1, x0: 0, y0: 0, x1: 0, y1: 0, w: 0, h: 0 }, plateState = null, plateFor = null;
+  function drawOverlay(S, t) {
+    octx.setTransform(1, 0, 0, 1, 0, 0);
+    octx.clearRect(0, 0, overlay.width, overlay.height);
+    if (S.phase === 'menu') return;
+    if (G.UI && G.UI.drawWorld) {
+      if (plateFor !== S) { plateState = Object.create(S); plateState.units = plateUnits; plateFor = S; }
+      for (var i = 0; i < S.units.length; i++) {
+        var u = S.units[i];
+        if (!u.alive || u.hidden) continue;
+        var a = project(u.x, 104 + (u.z || 0) + (u.cls === 'vanguard' ? 8 : 0), u.y);
+        if (!a.vis) continue;
+        var s = G.clamp(a.s, 0.42, 1.15) * dpr, px = a.x * dpr, py = a.y * dpr;
+        // UI.drawWorld draws the plate just above world point (u.x, u.y - 96): map that point onto the projected head
+        octx.setTransform(s, 0, 0, s, px - u.x * s, py - (u.y - 96) * s);
+        plateUnits[0] = u;
+        safe('ui.world', function () { G.UI.drawWorld(octx, plateState, t, plateView); });
+      }
+    }
+    if (G.Vfx && G.Vfx.drawOverlay) {
+      octx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      safe('vfx.overlay', function () { G.Vfx.drawOverlay(octx, project, S, t); });
+    }
+  }
+
+  /* ---------- class-select preview: render the 3D model into the menu's 2D preview canvas ---------- */
+  var pv = null;
+  function initPreview() {
+    if (!G.Chars3D || !G.Chars) return;
+    var orig2d = G.Chars.draw;
+    G.Chars.draw = function (ctx, u, t, opts) {
+      if (!(u && u.scale >= 2)) return orig2d ? orig2d.apply(G.Chars, arguments) : undefined;
+      if (!pv) {
+        var c = document.createElement('canvas'); c.width = 600; c.height = 800;
+        pv = { canvas: c, r: G.makeRenderer(c, { alpha: true, shadows: false }), scene: new THREE.Scene(), cam: new THREE.PerspectiveCamera(30, 0.75, 10, 2000), models: {}, cur: null, last: 0 };
+        pv.r.setClearColor(0x000000, 0); pv.r.setSize(600, 800, false);
+        pv.scene.add(new THREE.HemisphereLight(0xcfd8ff, 0x4a3a2c, 0.95));
+        var key = new THREE.DirectionalLight(0xfff0d8, 1.5); key.position.set(120, 220, 260); pv.scene.add(key);
+        var rim = new THREE.DirectionalLight(0x7aa8ff, 0.9); rim.position.set(-200, 160, -220); pv.scene.add(rim);
+        pv.cam.position.set(0, 96, 372); pv.cam.lookAt(0, 84, 0);
+      }
+      var m = pv.models[u.cls];
+      if (!m) { m = pv.models[u.cls] = G.Chars3D.create(u.cls, 0); pv.scene.add(m); }
+      if (pv.cur !== m) { if (pv.cur) pv.cur.visible = false; m.visible = true; pv.cur = m; }
+      var dt = Math.min(0.05, Math.max(0.001, t - pv.last)); pv.last = t;
+      m.position.set(0, 0, 0);
+      m.rotation.y = 0.55 + Math.sin(t * 0.5) * 0.5;
+      pv.u = pv.u || {};
+      for (var k in u) pv.u[k] = u[k];
+      pv.u.x = 0; pv.u.y = 0; pv.u.z = 0; pv.u.alive = true; pv.u.aim = Math.PI / 2; pv.u.faceYaw = undefined;
+      if (u.vx) { pv.u.vx = 0; pv.u.vy = Math.abs(u.vx); }   // run "forward" (+Z in model space)
+      G.Chars3D.update(m, pv.u, dt, t, { alpha: 1, preview: true });
+      pv.r.render(pv.scene, pv.cam);
+      // image spans 0..160 world units vertically (feet ≈ 86% down); place its feet on (u.x, u.y)
+      var H = 199 * u.scale, W = H * 0.75;      // the image spans ~199 world units; feet sit 92% of the way down
+      ctx.drawImage(pv.canvas, u.x - W / 2, u.y - H * 0.92, W, H);
+    };
+  }
+
+  /* ---------- sizing / quality ---------- */
+  function resize() {
+    cssW = Math.max(320, window.innerWidth); cssH = Math.max(240, window.innerHeight);
+    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    var pr = dpr * pixelScale, maxPx = 3.2e6;
+    if (cssW * cssH * pr * pr > maxPx) pr = Math.sqrt(maxPx / (cssW * cssH));
+    renderer.setPixelRatio(pr);
+    renderer.setSize(cssW, cssH, false);
+    camera.aspect = cssW / cssH; camera.updateProjectionMatrix();
+    overlay.width = Math.round(cssW * dpr); overlay.height = Math.round(cssH * dpr);
+    graceT = 3;
+  }
+  function lowerQuality() {
+    if (pixelScale > 0.8) pixelScale = 0.75;
+    else if (quality > 0) { quality--; safe('arena.quality', function () { G.Arena3D && G.Arena3D.setQuality(quality); }); }
+    else if (pixelScale > 0.55) pixelScale = 0.55;
+    else return;
+    resize();
+  }
+
+  /* ---------- main loop ---------- */
+  function frame(now) { requestAnimationFrame(frame); if (!G._paused) step(now); }
+  G._step = step;   // exposed for automated tests
+  G._cam = cam;
+  function step(now) {
+    var t = now / 1000, raw = (now - last) / 1000;
+    last = now;
+    if (raw > 0.5) raw = 0.016;           // tab was hidden
+    var dt = Math.min(0.05, Math.max(0.001, raw));
+    var S = G.state;
+    if (!S) return;
+    applyInput(S, dt);
+    if (G.Net && G.Net.active) G.Net.update(dt, t); else E.update(dt);
+    if (G.state !== S) return;
+    syncModels(S, dt, t);
+    updateCamera(S, dt);
+    if (G.Arena3D) safe('arena.update', function () { G.Arena3D.update(dt, t, S, camera, S.player && S.phase !== 'menu' ? focus : null); });
+    if (G.Vfx && G.Vfx.update) safe('vfx.update', function () { G.Vfx.update(dt, t, S); });
+    renderer.render(scene, camera);
+    drawOverlay(S, t);
+    if (S.phase !== 'menu' && G.UI) safe('ui.update', function () { G.UI.update(S, dt, t); });
+    if (S.demo && S.sim === 'over' && S.phaseT > 5) startDemo();
+    if (!S.demo && S.sim === 'over' && !S.resultShown && S.phaseT > 2.8) finishMatch(S);
+
+    // adaptive quality: if we cannot hold ~45 fps, step down resolution, then shadows/detail
+    ema += (raw * 1000 - ema) * 0.05;
+    if (graceT > 0) graceT -= raw;
+    else if (ema > 23) { slowT += raw; if (slowT > 2.5) { slowT = 0; lowerQuality(); } }
+    else slowT = 0;
+    G.fps = 1000 / ema;
+  }
+
+  function fallbackArena() {
+    scene.background = new THREE.Color(0x1a1622);
+    scene.add(new THREE.HemisphereLight(0xbfc8ff, 0x5a4630, 0.9));
+    var sun = new THREE.DirectionalLight(0xffe2b8, 1.4); sun.position.set(-500, 800, 300); scene.add(sun);
+    var floor = new THREE.Mesh(new THREE.CircleGeometry(1, 64), new THREE.MeshStandardMaterial({ color: 0x6b5d4a, roughness: 1 }));
+    floor.rotation.x = -Math.PI / 2; floor.scale.set(G.ARENA.rx, G.ARENA.ry, 1); scene.add(floor);
+    G.OBSTACLES.forEach(function (o) {
+      var m = new THREE.Mesh(new THREE.CylinderGeometry(o.r, o.r, o.h, 16), new THREE.MeshStandardMaterial({ color: 0x4a443c }));
+      m.position.set(o.x, o.h / 2, o.y); scene.add(m);
+    });
+  }
+
+  function boot() {
+    canvas = document.getElementById('game');
+    overlay = document.getElementById('overlay');
+    uiRoot = document.getElementById('ui');
+    octx = overlay.getContext('2d');
+    if (!window.THREE) { uiRoot.innerHTML = '<div style="padding:40px;font:18px system-ui;color:#e8e0d0">This game needs WebGL (three.js failed to load).</div>'; return; }
+    v3 = new THREE.Vector3(); v3b = new THREE.Vector3(); ray = new THREE.Raycaster(); ndc = new THREE.Vector2();
+    groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+    try { renderer = G.makeRenderer(canvas, {}); }
+    catch (e) { uiRoot.innerHTML = '<div style="padding:40px;font:18px system-ui;color:#e8e0d0">This game needs WebGL, which is not available in this browser.</div>'; return; }
+    scene = new THREE.Scene();
+    camera = G.makeCamera(1.6);
+    G.R3 = { renderer: renderer, scene: scene, camera: camera };
+    resize();
+    if (G.Arena3D) safe('arena.build', function () { G.Arena3D.build(scene, renderer, { quality: quality }); }); else fallbackArena();
+    if (G.Vfx && G.Vfx.init) safe('vfx.init', function () { G.Vfx.init(scene, camera, renderer); });
+    safe('preview', initPreview);
+    window.addEventListener('resize', resize);
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('blur', function () { keys = {}; mouse.down = false; if (document.pointerLockElement === canvas) { try { document.exitPointerLock(); } catch (err) { } } });
+    document.addEventListener('visibilitychange', function () { keys = {}; mouse.down = false; });
+    canvas.addEventListener('pointerdown', onPointerDown);
+    window.addEventListener('pointermove', onPointerMove);
+    window.addEventListener('pointerup', onPointerUp);
+    canvas.addEventListener('wheel', onWheel, { passive: false });
+    canvas.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+    document.addEventListener('mouseleave', function () { mouse.inside = false; });
+    safe('ui.init', function () { G.UI && G.UI.init(uiRoot); });
+    G.toMenu();
+    last = performance.now();
+    requestAnimationFrame(frame);
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot();
+})();
