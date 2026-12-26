@@ -374,7 +374,7 @@
       var an = ANIMS[a[12]] || 'idle';
       if (u === me && alive && (an === 'idle' || an === 'run')) { /* decided locally from real movement */ }
       else { if (an !== u.anim || Math.abs(u.animT - a[13]) > 0.25) u.animT = a[13]; u.anim = an; }
-      u.attackDur = a[14];
+      u.attackDur = a[14]; u.animAb = a[25] || null;
       if (u !== me) u.target = units[a[15]] || null;
       u.gcd = a[16]; u.tp = a[17];
       if (a[18]) {

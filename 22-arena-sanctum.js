@@ -14,7 +14,7 @@
   var T3 = window.THREE, PI = Math.PI, TAU = PI * 2;
   var RX = 820, WALL = 850, WALL_H = 130, FH = 860, GUT_Y = -7, STEP_RUN = 12, GATE_HW = 64, GATE_H = 104;
   var TIER = { e0: 880, y0: 130, n: 7, depth: 44, rise: 26 }, BACK_E = TIER.e0 + TIER.n * TIER.depth, BACK_Y0 = TIER.y0 + TIER.n * TIER.rise, BACK_Y1 = BACK_Y0 + 78;
-  var MAP = null, LV = null, STAIRS = [];
+  var MAP = null, LV = null, STAIRS = [], ANISO = 8, BV = 1.3;
 
   // ------------------------------------------------------------------ small helpers
   function rng(seed) {
@@ -32,8 +32,9 @@
     var t = new T3.CanvasTexture(cv);
     if (srgb) t.encoding = T3.sRGBEncoding;
     if (repeat) { t.wrapS = t.wrapT = T3.RepeatWrapping; }
-    t.anisotropy = 8; return t;
+    t.anisotropy = ANISO; return t;
   }
+  function flat(o) { return Object.assign({}, o || {}, { fx: FX_FLAT }); }
   function cheb(x, y) { return Math.max(Math.abs(x), Math.abs(y)); }
 
   var FX_STONE = [0, 0, 0, 1], FX_FLAT = [0, 0, 0, 0];
@@ -185,8 +186,26 @@
     }
     c.putImageData(id, 0, 0); return cv;
   }
-  function makeBasaltTex() {      // big rough-hewn basalt blocks, greyscale (tinted by vertex colours)
-    var s = 512, cv = canvas(s, s), c = cv.getContext('2d'), R = rng(313), i, j;
+  /* Sobel normal map from the red channel of a height canvas (tangent space, +Y = texture v up). */
+  function normalFromHeight(cv, strength, wrap, outSize) {
+    var w = cv.width, h = cv.height, src = cv.getContext('2d').getImageData(0, 0, w, h).data, H = new Float32Array(w * h), i, x, y;
+    for (i = 0; i < w * h; i++) H[i] = (src[i * 4] + src[i * 4 + 1] + src[i * 4 + 2]) / 765;
+    var out = canvas(w, h), oc = out.getContext('2d'), id = oc.createImageData(w, h), d = id.data;
+    for (y = 0; y < h; y++) {
+      var y0 = y > 0 ? y - 1 : (wrap ? h - 1 : 0), y1 = y < h - 1 ? y + 1 : (wrap ? 0 : h - 1), r0 = y0 * w, r1 = y * w, r2 = y1 * w;
+      for (x = 0; x < w; x++) {
+        var xm = x > 0 ? x - 1 : (wrap ? w - 1 : 0), xp = x < w - 1 ? x + 1 : (wrap ? 0 : w - 1);
+        var gx = (H[r0 + xp] + 2 * H[r1 + xp] + H[r2 + xp]) - (H[r0 + xm] + 2 * H[r1 + xm] + H[r2 + xm]);
+        var gy = (H[r2 + xm] + 2 * H[r2 + x] + H[r2 + xp]) - (H[r0 + xm] + 2 * H[r0 + x] + H[r0 + xp]);
+        var nx = -gx * strength, ny = gy * strength, il = 1 / Math.sqrt(nx * nx + ny * ny + 1), q = (r1 + x) * 4;
+        d[q] = (nx * il * 0.5 + 0.5) * 255; d[q + 1] = (ny * il * 0.5 + 0.5) * 255; d[q + 2] = (il * 0.5 + 0.5) * 255; d[q + 3] = 255;
+      }
+    }
+    oc.putImageData(id, 0, 0); return out;
+  }
+  function makeBasaltTex(q) {      // big rough-hewn basalt blocks, greyscale (tinted by vertex colours)
+    var s = 512, K = q >= 1 ? 2 : 1, cv = canvas(s * K, s * K), c = cv.getContext('2d'), R = rng(313), i, j;
+    c.scale(K, K);
     c.fillStyle = '#a8a6aa'; c.fillRect(0, 0, s, s);
     var rows = 6, rh = s / rows;
     for (var r = 0; r < rows; r++) {
@@ -216,7 +235,7 @@
       for (j = 0; j < 8; j++) { an += (R() - 0.5) * 1.4; cx += Math.cos(an) * 8; cy += Math.sin(an) * 8; c.lineTo(cx, cy); } c.stroke();
     }
     c.globalAlpha = 0.34; c.globalCompositeOperation = 'overlay'; c.drawImage(noiseCanvas(256, 5, 4), 0, 0, s, s); c.globalAlpha = 1; c.globalCompositeOperation = 'source-over';
-    return mkTex(cv, true, true);
+    return { map: mkTex(cv, true, true), nrm: mkTex(normalFromHeight(cv, 1.6, true), false, true) };
   }
   function glyph(c, x, y, r, R, lw) {       // an original angular rune made of a few strokes
     var pts = [[0, -1], [0.7, -0.6], [0.7, 0.6], [0, 1], [-0.7, 0.6], [-0.7, -0.6], [0, 0], [0.35, 0], [-0.35, 0], [0, -0.5], [0, 0.5]];
@@ -229,13 +248,14 @@
     c.stroke();
   }
   function makeRuneTex() {
-    var s = 256, cv = canvas(s, s), c = cv.getContext('2d');
+    var s = 256, cv = canvas(s * 2, s * 2), c = cv.getContext('2d');
+    c.scale(2, 2);
     c.fillStyle = '#000'; c.fillRect(0, 0, s, s);
     for (var i = 0; i < 15; i++) {
       var x = (i % 4) * 64 + 32, y = ((i / 4) | 0) * 64 + 32, R2 = rng(700 + i * 37);
-      c.strokeStyle = 'rgba(255,255,255,0.22)'; glyph(c, x, y, 19, R2, 11); R2 = rng(700 + i * 37);
-      c.strokeStyle = 'rgba(255,255,255,0.5)'; glyph(c, x, y, 19, R2, 6.5); R2 = rng(700 + i * 37);
-      c.strokeStyle = '#fff'; glyph(c, x, y, 19, R2, 3.2);
+      c.strokeStyle = 'rgba(255,255,255,0.10)'; glyph(c, x, y, 19, R2, 9); R2 = rng(700 + i * 37);
+      c.strokeStyle = 'rgba(255,255,255,0.45)'; glyph(c, x, y, 19, R2, 5.2); R2 = rng(700 + i * 37);
+      c.strokeStyle = '#fff'; glyph(c, x, y, 19, R2, 3.4);
     }
     c.fillStyle = '#fff'; c.fillRect(196, 196, 56, 56);
     return mkTex(cv, false, true);
@@ -282,10 +302,10 @@
   /* One texture covers ±FH and is projected straight down onto every horizontal walkable surface (ground, stair treads,
      terrace, top). Emissive mask channels: R = ember glow (runes, cracks, heat pools), G = flowing lava, B = azure glow. */
   function paintFloor(q) {
-    var W = q >= 2 ? 4096 : 2048, S = W / (FH * 2), W2 = 2048, S2 = W2 / (FH * 2);
-    var cv = canvas(W, W), c = cv.getContext('2d'), bv = canvas(W2, W2), b = bv.getContext('2d'), ev = canvas(W2, W2), e = ev.getContext('2d');
+    var W = q >= 2 ? 4096 : 2048, S = W / (FH * 2), W2 = q >= 1 ? 2048 : 1024, S2 = W2 / (FH * 2), W3 = W, S3 = W3 / (FH * 2);
+    var cv = canvas(W, W), c = cv.getContext('2d'), bv = canvas(W2, W2), b = bv.getContext('2d'), ev = canvas(W3, W3), e = ev.getContext('2d');
     var R = rng(9917), Rg = rng(424), i, k, s, x, y, st;
-    c.setTransform(S, 0, 0, S, W / 2, W / 2); b.setTransform(S2, 0, 0, S2, W2 / 2, W2 / 2); e.setTransform(S2, 0, 0, S2, W2 / 2, W2 / 2);
+    c.setTransform(S, 0, 0, S, W / 2, W / 2); b.setTransform(S2, 0, 0, S2, W2 / 2, W2 / 2); e.setTransform(S3, 0, 0, S3, W3 / 2, W3 / 2);
     c.fillStyle = '#2f2c31'; c.fillRect(-FH, -FH, 2 * FH, 2 * FH); b.fillStyle = '#808080'; b.fillRect(-FH, -FH, 2 * FH, 2 * FH); e.fillStyle = '#000'; e.fillRect(-FH, -FH, 2 * FH, 2 * FH);
     e.globalCompositeOperation = 'lighter'; e.lineCap = 'round';
     function blob(ctx, bx, by, r, col, a) { var g = ctx.createRadialGradient(bx, by, 0, bx, by, r); g.addColorStop(0, 'rgba(' + col + ',' + a + ')'); g.addColorStop(1, 'rgba(' + col + ',0)'); ctx.fillStyle = g; ctx.fillRect(bx - r, by - r, r * 2, r * 2); }
@@ -453,11 +473,12 @@
     for (k = 0; k < 10; k++) sq(c, FH - 6, 12 + k * 7, 'rgba(6,3,6,0.03)');
     c.setTransform(1, 0, 0, 1, 0, 0); c.globalAlpha = 0.20; c.globalCompositeOperation = 'overlay'; var nz = noiseCanvas(256, 11, 4); c.fillStyle = c.createPattern(nz, 'repeat'); c.fillRect(0, 0, W, W); c.globalAlpha = 1; c.globalCompositeOperation = 'source-over';
     var mt = mkTex(cv, true, false), bt = mkTex(bv, false, false), et = mkTex(ev, false, false);
-    return { map: mt, bump: bt, em: et, detail: mkTex(nz, false, true) };
+    bt.dispose();
+    return { map: mt, nrm: mkTex(normalFromHeight(bv, 2.4, false), false, false), em: et, detail: mkTex(nz, false, true), detN: mkTex(normalFromHeight(noiseCanvas(512, 23, 5), 1.5, true), false, true) };
   }
 
   // ------------------------------------------------------------------ materials / shader patches
-  var U = { time: { value: 0 }, cam: { value: null }, fade: { value: null }, noFade: { value: null }, tStone: { value: null }, tRune: { value: null }, tDetail: { value: null }, tEm: { value: null }, excite: { value: 0.4 }, px: { value: 800 } };
+  var U = { time: { value: 0 }, cam: { value: null }, fade: { value: null }, noFade: { value: null }, tStone: { value: null }, tRune: { value: null }, tDetail: { value: null }, tEm: { value: null }, tStoneN: { value: null }, tNrm: { value: null }, tDetN: { value: null }, nrmK: { value: 1 }, excite: { value: 0.4 }, px: { value: 800 } };
   var FADE_GLSL = [
     'uniform vec2 uFade; uniform vec3 uCam;',
     'float aDither(){ return fract(52.9829189*fract(dot(gl_FragCoord.xy, vec2(0.06711056,0.00583715)))); }',
@@ -469,16 +490,35 @@
     'float noise(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f); return mix(mix(hash(i),hash(i+vec2(1.0,0.0)),f.x), mix(hash(i+vec2(0.0,1.0)),hash(i+vec2(1.0,1.0)),f.x), f.y); }',
     'float fbm(vec2 p){ float a=0.5, s=0.0; for(int i=0;i<5;i++){ s+=a*noise(p); p=p*2.03+vec2(17.3,9.1); a*=0.5; } return s; }'
   ].join('\n');
+  var LAVA_GLSL = [
+    'vec2 lh2(vec2 p){ return fract(sin(vec2(dot(p,vec2(127.1,311.7)),dot(p,vec2(269.5,183.3))))*43758.5453); }',
+    'vec2 plates(vec2 p){ vec2 n=floor(p), f=fract(p); vec2 mg=vec2(0.0), mr=vec2(0.0); float md=8.0; float id=0.0;',
+    '  for(int j=-1;j<=1;j++) for(int i=-1;i<=1;i++){ vec2 g=vec2(float(i),float(j)); vec2 o=lh2(n+g); vec2 r=g+o-f; float d=dot(r,r); if(d<md){ md=d; mr=r; mg=g; id=o.x; } }',
+    '  md=8.0;',
+    '  for(int j=-2;j<=2;j++) for(int i=-2;i<=2;i++){ vec2 g=mg+vec2(float(i),float(j)); vec2 o=lh2(n+g); vec2 r=g+o-f; vec2 dr=r-mr; if(dot(dr,dr)>0.0001) md=min(md,dot(0.5*(mr+r),normalize(dr))); }',
+    '  return vec2(md,id); }',
+    /* drifting crust plates with bright cracks between them */
+    'vec3 lavaCol(vec2 p, float t){',
+    '  vec2 w=p+0.42*vec2(noise(p*0.8+vec2(t*0.06,0.0)),noise(p*0.8+vec2(7.3,-t*0.05)));',
+    '  vec2 pl=plates(w);',
+    '  float pulse=0.5+0.5*sin(t*0.8+pl.y*23.0);',
+    '  float crack=1.0-smoothstep(0.0,0.075+0.07*pulse,pl.x);',
+    '  float heat=fbm(w*2.6-vec2(t*0.10,0.0));',
+    '  vec3 crust=mix(vec3(0.050,0.014,0.010),vec3(0.50,0.06,0.008),smoothstep(0.42,0.80,heat)*(0.35+0.65*pl.y));',
+    '  crust*=0.75+0.5*smoothstep(0.0,0.5,pl.x);',
+    '  vec3 hot=mix(vec3(1.35,0.26,0.02),vec3(2.0,0.90,0.16),smoothstep(0.45,1.0,crack));',
+    '  return mix(crust,hot,crack)+vec3(0.55,0.10,0.010)*exp(-pl.x*9.0); }'
+  ].join('\n');
   /* aFx: a = 1 → triplanar basalt, rgb = baked additive glow · a = 0.35 → flat colour, rgb = emissive masked by the rune atlas (uv)
           a = 0 → flat colour, no texture */
   function patchStone(mat, fadeUniform, key) {
     mat.onBeforeCompile = function (sh) {
-      sh.uniforms.tStone = U.tStone; sh.uniforms.tRune = U.tRune; sh.uniforms.uTime = U.time; sh.uniforms.uFade = fadeUniform; sh.uniforms.uCam = U.cam;
+      sh.uniforms.tStone = U.tStone; sh.uniforms.tStoneN = U.tStoneN; sh.uniforms.tRune = U.tRune; sh.uniforms.uTime = U.time; sh.uniforms.uFade = fadeUniform; sh.uniforms.uCam = U.cam;
       sh.vertexShader = sh.vertexShader
         .replace('#include <common>', '#include <common>\nattribute vec4 aFx;\nvarying vec3 vWP; varying vec3 vWN; varying vec4 vFx; varying vec2 vUv2;')
         .replace('#include <begin_vertex>', '#include <begin_vertex>\nvWP=(modelMatrix*vec4(transformed,1.0)).xyz; vWN=normalize(mat3(modelMatrix)*objectNormal); vFx=aFx; vUv2=uv;');
       sh.fragmentShader = sh.fragmentShader
-        .replace('#include <common>', '#include <common>\nuniform sampler2D tStone; uniform sampler2D tRune; uniform float uTime;\nvarying vec3 vWP; varying vec3 vWN; varying vec4 vFx; varying vec2 vUv2;\n' + FADE_GLSL)
+        .replace('#include <common>', '#include <common>\nuniform sampler2D tStone; uniform sampler2D tStoneN; uniform sampler2D tRune; uniform float uTime;\nvarying vec3 vWP; varying vec3 vWN; varying vec4 vFx; varying vec2 vUv2;\n' + FADE_GLSL)
         .replace('void main() {', 'void main() {\ncamFade(vWP);')
         .replace('#include <map_fragment>', [
           'vec3 bw=pow(abs(vWN),vec3(4.0)); bw/=(bw.x+bw.y+bw.z);',
@@ -487,9 +527,19 @@
           'float texAmt=step(0.9,vFx.a);',
           'diffuseColor.rgb*=mix(vec3(1.0),tri*1.9,texAmt);'
         ].join('\n'))
+        .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor=mix(0.46,clamp(0.36+tri.g*0.62,0.36,0.92),texAmt);')
+        .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor=mix(0.22,0.04,texAmt);')
+        .replace('#include <normal_fragment_maps>', [
+          '#include <normal_fragment_maps>',
+          'if(texAmt>0.5){',
+          '  vec2 nA=texture2D(tStoneN,vWP.zy*SC).xy*2.0-1.0; vec2 nB=texture2D(tStoneN,vWP.xz*SC).xy*2.0-1.0; vec2 nC=texture2D(tStoneN,vWP.xy*SC).xy*2.0-1.0;',
+          '  vec3 wn=normalize(normalize(vWN)+(vec3(0.0,nA.y,nA.x)*bw.x+vec3(nB.x,0.0,nB.y)*bw.y+vec3(nC.x,nC.y,0.0)*bw.z)*0.9);',
+          '  normal=normalize((viewMatrix*vec4(wn,0.0)).xyz);',
+          '}'
+        ].join('\n'))
         .replace('#include <emissivemap_fragment>', 'float gp=0.70+0.30*sin(uTime*1.7+vWP.x*0.013+vWP.z*0.011+vWP.y*0.02);\ntotalEmissiveRadiance+=vFx.rgb*mix(texture2D(tRune,vUv2).r*gp,0.85+0.15*gp,texAmt);');
     };
-    mat.customProgramCacheKey = function () { return 'es_stone_' + (key || ''); };
+    mat.customProgramCacheKey = function () { return 'es_stone2_' + (key || ''); };
     return mat;
   }
   function patchCloth(mat) {
@@ -521,7 +571,7 @@
           'float ph=fract(sin(dot(iPos.xz,vec2(12.9898,78.233)))*43758.5453);',
           'float ph2=fract(ph*7.31);',
           'vec3 skin=mix(vec3(0.60,0.36,0.22),vec3(0.30,0.17,0.10),step(0.7,ph2)); skin=mix(skin,vec3(0.72,0.50,0.36),step(ph2,0.3));',
-          'vColor.xyz=mix(vColor.xyz,skin*0.62,aFx.x); vColor.xyz*=0.45+0.55*clamp(position.y/40.0,0.0,1.0);'
+          'vColor.xyz=mix(vColor.xyz,skin*0.40,aFx.x); vColor.xyz*=0.45+0.55*clamp(position.y/40.0,0.0,1.0);'
         ].join('\n'))
         .replace('#include <begin_vertex>', [
           '#include <begin_vertex>',
@@ -569,7 +619,7 @@
         '  float mb=fbm(d.xy*3.0+d.z*2.0)*exp(-pow((d.x*0.6+d.y*0.5-d.z*0.62)*3.2,2.0)); col+=vec3(0.16,0.07,0.16)*mb*smoothstep(0.1,0.4,h);',
         // the huge low moon
         '  vec3 md=normalize(uMoon); vec3 rx=normalize(cross(vec3(0.0,1.0,0.0),md)); vec3 ry=cross(md,rx);',
-        '  vec2 q=vec2(dot(d,rx),dot(d,ry))/0.16; float r2=dot(q,q); float front=step(0.0,dot(d,md));',
+        '  vec2 q=vec2(dot(d,rx),dot(d,ry))/0.19; float r2=dot(q,q); float front=step(0.0,dot(d,md));',
         '  col+=vec3(1.0,0.42,0.22)*exp(-sqrt(r2)*1.05)*0.50*front;',
         '  if(r2<1.0 && front>0.5){',
         '    vec3 n=vec3(q,sqrt(1.0-r2)); float lit=clamp(dot(n,normalize(vec3(0.55,0.35,0.75)))*0.85+0.40,0.0,1.0);',
@@ -578,18 +628,23 @@
         '    col=mix(col,mc,smoothstep(1.0,0.965,r2));',
         '  }',
         // ember-lit cloud bands
-        '  vec2 cp=d.xz/(hh+0.16); float cl=fbm(cp*1.25+vec2(uTime*0.006,uTime*0.003)); float cl2=fbm(cp*3.1-vec2(uTime*0.010,0.0));',
-        '  float cm=smoothstep(0.47,0.76,cl*0.75+cl2*0.25)*smoothstep(0.012,0.07,h)*smoothstep(0.80,0.22,h);',
-        '  vec3 cc=mix(vec3(0.075,0.032,0.075),vec3(0.95,0.28,0.08),(0.25+0.75*gv)*smoothstep(0.55,0.05,h));',
+        '  vec2 cp=d.xz/(hh+0.16); vec2 cw=vec2(uTime*0.006,uTime*0.003);',
+        '  float cl=fbm(cp*1.25+cw); float cl2=fbm(cp*3.1-vec2(uTime*0.010,0.0)); float cden=cl*0.72+cl2*0.28;',
+        '  float cm=smoothstep(0.40,0.70,cden)*smoothstep(0.012,0.07,h)*smoothstep(0.80,0.22,h);',
+        '  float cden2=fbm((cp+vz*0.24)*1.25+cw)*0.72+cl2*0.28;',                 // density toward the volcano → fake self-shadowing
+        '  float under=clamp((cden-cden2)*3.4+0.5,0.0,1.0);',
+        '  float flash=pow(max(0.0,sin(uTime*0.71)*sin(uTime*0.37+1.3)),18.0);',   // rare, subtle eruption flashes
+        '  vec3 cc=mix(vec3(0.060,0.028,0.066),vec3(1.05,0.30,0.08)*(1.0+0.45*flash),(0.18+0.82*gv)*smoothstep(0.60,0.04,h)*(0.30+0.95*under));',
+        '  cc+=vec3(0.30,0.27,0.46)*0.11*(1.0-under)*smoothstep(0.08,0.45,h);',   // cool moonlit tops
         '  cc+=vec3(0.9,0.36,0.14)*smoothstep(0.55,0.9,cl2)*0.14;',
-        '  col=mix(col,cc,cm*0.80);',
+        '  col=mix(col,cc,cm*0.86);',
         // volcano smoke plume
         '  float crH=0.33; float py=h-crH; float pxx=dv-py*0.55-0.05*sin(py*9.0+uTime*0.05);',
         '  float pw=0.045+py*0.62; float pd=smoothstep(pw,pw*0.15,abs(pxx))*fbm(vec2(pxx*9.0,h*9.0-uTime*0.035))*1.5;',
-        '  pd*=smoothstep(-0.012,0.03,py)*smoothstep(0.62,0.25,py);',
+        '  pd*=smoothstep(-0.012,0.03,py)*smoothstep(0.62,0.25,py)*1.35;',
         '  vec3 pc=mix(vec3(1.25,0.42,0.10),vec3(0.11,0.065,0.10),smoothstep(0.0,0.20,py+0.05*fbm(vec2(pxx*14.0,h*14.0-uTime*0.05))));',
         '  col=mix(col,pc,clamp(pd,0.0,1.0)*0.92);',
-        '  col+=vec3(1.3,0.44,0.10)*exp(-length(vec2(dv*1.4,py*2.2))*13.0)*0.9;',
+        '  col+=vec3(1.3,0.44,0.10)*exp(-length(vec2(dv*1.4,py*2.2))*13.0)*(0.82+0.14*sin(uTime*1.7)+0.9*flash);',
         // far jagged range
         '  float rg=1.0-abs(2.0*noise(dxz*5.0+3.0)-1.0); float rg2=1.0-abs(2.0*noise(dxz*13.0+7.0)-1.0);',
         '  float m2h=0.035+0.20*pow(rg,1.5)*(0.45+0.55*noise(dxz*2.0+9.0))+0.045*rg2;',
@@ -630,12 +685,48 @@
     COL.zig = lin(0x615c64); COL.zigD = lin(0x38343c); COL.pillar = lin(0x555057);
     COL.azure = lin(0x3f86d6); COL.crimson = lin(0xd04a36); COL.heat = lin(0xff5a14);
   }
-  function addBrazier(B, S, m, sc, o) {      // local origin at the base; registers a flame
-    var s = sc || 1;
-    B.add(cyl(5 * s, 9 * s, 22 * s, 6), mul(m, M(0, 11 * s, 0)), COL.iron, o);
-    B.add(cyl(16 * s, 8 * s, 10 * s, 8), mul(m, M(0, 27 * s, 0)), COL.bronze, o);
-    B.add(cyl(14 * s, 14 * s, 1, 8), mul(m, M(0, 31.6 * s, 0)), 0x000000, Object.assign({}, o || {}, glow(EMBER_HOT, 1.8)));
-    _v.set(0, 34 * s, 0).applyMatrix4(m); S.flames.push([_v.x, _v.y, _v.z, 17 * s]);
+  function bowlGeo() {
+    if (GC.bowl) return GC.bowl;
+    var pts = [[2, 0], [8, 0.8], [13, 4], [16, 9], [17.6, 10.2], [17.6, 11.6], [15.4, 11.2], [13, 8.5]].map(function (p) { return new T3.Vector2(p[0], p[1]); });
+    return (GC.bowl = new T3.LatheGeometry(pts, 10));
+  }
+  function addBrazier(B, S, m, sc, o) {      // tripod brazier: foot plate, splayed legs, lathed bowl with rim, glowing coals; registers a flame
+    var s = sc || 1, k, a, fo = flat(o), go = Object.assign({}, o || {}, glow(EMBER_HOT, 1.9));
+    B.add(cyl(11 * s, 13 * s, 3 * s, 8), mul(m, M(0, 1.5 * s, 0)), COL.obs, o);
+    for (k = 0; k < 3; k++) { a = k * TAU / 3 + 0.5; B.add(box(2.8 * s, 24 * s, 2.8 * s), mul(m, M(Math.sin(a) * 6.6 * s, 14 * s, Math.cos(a) * 6.6 * s, a, -0.30)), COL.iron, fo); }
+    B.add(cyl(5.4 * s, 5.4 * s, 2.2 * s, 6), mul(m, M(0, 16 * s, 0)), COL.bronze, fo);
+    B.add(bowlGeo(), mul(m, M(0, 23 * s, 0, 0, 0, 0, s)), COL.bronze, fo);
+    B.add(cyl(13.4 * s, 13.4 * s, 1, 8), mul(m, M(0, 31.4 * s, 0)), 0x000000, go);
+    for (k = 0; k < 5; k++) { a = k * 1.9; B.add(sph(3.6 * s, 4, 2), mul(m, M(Math.sin(a) * 7 * s, 32.6 * s, Math.cos(a) * 7 * s, a)), 0x000000, go); }
+    _v.set(0, 35 * s, 0).applyMatrix4(m); S.flames.push([_v.x, _v.y, _v.z, 17 * s]);
+  }
+  function addCenser(B, S, m, o) {           // bracket arm + chain + hanging censer; local +Z points out of the wall
+    var fo = flat(o), k;
+    B.add(box(3.4, 3.4, 20), mul(m, M(0, 0, 9)), COL.iron, fo); B.add(box(3, 12, 3), mul(m, M(0, -6, 3, 0, 0.6)), COL.iron, fo);
+    for (k = 0; k < 4; k++) B.add(box(k % 2 ? 0.9 : 2.2, 5.6, k % 2 ? 2.2 : 0.9), mul(m, M(0, -4.5 - k * 5, 17)), COL.iron, fo);
+    B.add(cyl(1.2, 6.5, 5, 6), mul(m, M(0, -25, 17)), COL.bronze, fo);
+    B.add(cyl(6.6, 6.6, 3.2, 6), mul(m, M(0, -29, 17)), 0x000000, Object.assign({}, o || {}, glow(EMBER_HOT, 1.7)));
+    B.add(cyl(6.5, 2.2, 6, 6), mul(m, M(0, -33.5, 17)), COL.bronze, fo);
+    B.add(cyl(0.1, 2, 4, 4), mul(m, M(0, -38, 17, 0, PI)), COL.bronze, fo);
+    _v.set(0, -27, 17).applyMatrix4(m); S.flames.push([_v.x, _v.y, _v.z, 7]);
+  }
+  function addGuardian(B, x, y, z, yaw) {    // small crouching horned warden on a plinth (terrace corner ornament)
+    var m = M(x, y, z, yaw), sg;
+    B.add(box(27, 8, 27), mul(m, M(0, 4, 0)), COL.obs, { ao: [y, y + 8, 0.6] });
+    B.add(box(23, 3, 23), mul(m, M(0, 9.5, 0)), COL.obsL);
+    B.add(box(27.6, 1.6, 27.6), mul(m, M(0, 5, 0)), 0x000000, glow(EMBER, 1.0));
+    B.add(cyl(7.5, 10.5, 13, 6), mul(m, M(0, 17.5, -3)), COL.zig);
+    B.add(cyl(5.5, 8.5, 17, 6), mul(m, M(0, 30, 0, 0, 0.30)), COL.zig);
+    B.add(box(9.5, 8.5, 10), mul(m, M(0, 42, 5.5, 0, 0.12)), COL.obsL);
+    B.add(box(5.4, 4.4, 6), mul(m, M(0, 39.6, 11.5, 0, 0.12)), COL.obsL);
+    for (sg = -1; sg <= 1; sg += 2) {
+      B.add(cyl(0.1, 2, 11, 4), mul(m, M(sg * 4.4, 50.5, 3, 0, -0.35, -sg * 0.45)), COL.bronze, flat());
+      B.add(box(3.8, 17, 4.2), mul(m, M(sg * 6.2, 19.5, 8.5, 0, -0.10)), COL.zig);
+      B.add(box(5, 3, 7), mul(m, M(sg * 6.2, 12.4, 10.5)), COL.obsL);
+      B.add(box(2.2, 24, 13), mul(m, M(sg * 10, 33, -6, 0, -0.35, sg * 0.22)), COL.zigD);
+      B.add(box(2.2, 1.3, 0.8), mul(m, M(sg * 2.5, 43.4, 10.9, 0, 0.12)), 0x000000, glow(EMBER_HOT, 2.2));
+    }
+    B.add(plane(7, 7), mul(m, M(0, 6, 13.9)), 0x000000, glow(EMBER, 1.6, 6));
   }
   function addTorch(B, S, m, o) {            // wall torch; local +Z points out of the wall
     B.add(box(4, 4, 12), mul(m, M(0, 0, 6)), COL.iron, o);
@@ -664,15 +755,16 @@
     // horizontal walkable surfaces (painted top-down texture)
     ring(F, LV.midStairR, 0, RX, 0, W);                                             // ground ring
     ring(F, RX, 0, WALL, 0, W, W, { sides: [0, 2], t: [-GATE_HW - 6, GATE_HW + 6] });   // gate bridges over the moat
-    ring(F, LV.topStairR, LV.mid, LV.midR, LV.mid, W);                              // middle terrace
-    F.quad([[-LV.topR, LV.top, -LV.topR], [LV.topR, LV.top, -LV.topR], [LV.topR, LV.top, LV.topR], [-LV.topR, LV.top, LV.topR]], [0, 1, 0], [W, W, W, W]);
+    ring(F, LV.topStairR, LV.mid, LV.midR - BV, LV.mid, W);                         // middle terrace
+    var tq = LV.topR - BV; F.quad([[-tq, LV.top, -tq], [tq, LV.top, -tq], [tq, LV.top, tq], [-tq, LV.top, tq]], [0, 1, 0], [W, W, W, W]);
     STAIRS.forEach(function (st) {
-      for (k = 0; k < st.n; k++) { var y = treadY(st, k), d = st.d0 + k * st.run; ring(F, d, y, d + st.run, y, W); }
+      for (k = 0; k < st.n; k++) { var y = treadY(st, k), d = st.d0 + k * st.run; ring(F, d, y, d + st.run - BV, y, W); }
       // risers (stone batch, face outward). Every third riser carries a thin ember seam; the centre runner risers glow.
       for (k = 0; k <= st.n; k++) {
         var e = st.d0 + k * st.run, yT = k === 0 ? st.y0 : treadY(st, k - 1), yB = k === st.n ? st.y1 : treadY(st, k);
         var jt = 0.92 + ((k * 7) % 5) * 0.035;
-        ring(B, e, yT, e, yB, c3(COL.zig, jt), c3(COL.zig, jt * 0.62));
+        ring(B, e - BV, yT, e, yT - BV, c3(COL.zig, jt * 1.45), c3(COL.zig, jt * 1.2));          // bevelled nose
+        ring(B, e, yT - BV, e, yB, c3(COL.zig, jt), c3(COL.zig, jt * 0.58));
         var gl = glow(EMBER, k % 3 === 1 ? 1.25 : 0.55), uvc = [0.875, 0.125];
         ring(B, e + 0.25, yT - (yT - yB) * 0.28, e + 0.25, yB + (yT - yB) * 0.2, [0, 0, 0], [0, 0, 0], { fx: gl.fx, uv: uvc, t: [-34, 34] });
         if (k % 3 === 1) ring(B, e + 0.2, yB + (yT - yB) * 0.62, e + 0.2, yB + (yT - yB) * 0.42, [0, 0, 0], [0, 0, 0], { fx: glow(EMBER, 0.5).fx, uv: uvc });
@@ -688,6 +780,7 @@
     }
     // low balustrade posts on the terrace lip (sparse, knee-high) + braziers on the top platform corners
     function post(x, y, z, hgt) {
+      B.add(box(15, 2.5, 15), M(x, y + 1.25, z), COL.obsL);
       B.add(box(11, hgt, 11), M(x, y + hgt / 2, z), COL.obs, { ao: [y, y + hgt, 0.6] });
       B.add(box(14, 3, 14), M(x, y + hgt + 1.5, z), COL.obsL);
       B.add(cyl(0.1, 6.5, 8, 4), M(x, y + hgt + 7, z, PI / 4), 0x000000, glow(EMBER_HOT, 1.5));
@@ -695,33 +788,55 @@
     }
     var pm = LV.midR - 9, pt = LV.topR - 8;
     for (s = 0; s < 4; s++) {
-      [-1, 1].forEach(function (sg) { var p; p = sp(s, pm, sg * pm, LV.mid); if (sg > 0) post(p[0], LV.mid, p[2], 20);
+      [-1, 1].forEach(function (sg) { var p; p = sp(s, pm, sg * pm, LV.mid); if (sg > 0) { var gq = LV.midR - 16; p = sp(s, gq, gq, LV.mid); addGuardian(B, p[0], LV.mid, p[2], Math.atan2(p[0], p[2])); }
         p = sp(s, pm, sg * 56, LV.mid); post(p[0], LV.mid, p[2], 15); p = sp(s, pm, sg * 250, LV.mid); post(p[0], LV.mid, p[2], 15);
         p = sp(s, pt, sg * 56, LV.top); post(p[0], LV.top, p[2], 13); });
       var cxp = (s & 1 ? 1 : -1) * (LV.topR - 22), czp = (s & 2 ? 1 : -1) * (LV.topR - 22);
       addBrazier(B, S, M(cxp, LV.top, czp), 1.15);
     }
+    // rune-seal dais: low bronze rims round the painted seal + glowing studs (≤ 1.6 high, purely visual)
+    var SRd = LV.topR * 0.82;
+    [[SRd, 3.4, 1.6, COL.bronze], [SRd * 0.6, 2.2, 1.0, COL.obsL]].forEach(function (d) {
+      var lg = new T3.LatheGeometry([[d[0] + d[1] + 1, 0], [d[0] + d[1], d[2]], [d[0] - d[1], d[2]], [d[0] - d[1] - 1, 0]].map(function (q2) { return new T3.Vector2(q2[0], q2[1]); }), 56);
+      B.add(lg, M(0, LV.top, 0), d[3], { fx: FX_FLAT }); lg.dispose();
+    });
+    for (i = 0; i < 8; i++) { var da = i * PI / 4 + PI / 8, dx = Math.cos(da) * (SRd + 12), dz = Math.sin(da) * (SRd + 12);
+      if (cheb(dx, dz) > LV.topR - 10) { dx *= 0.93; dz *= 0.93; }
+      B.add(cyl(3.6, 5, 2.2, 6), M(dx, LV.top + 1.1, dz), COL.bronze, { fx: FX_FLAT }); B.add(cyl(2.6, 2.6, 0.6, 6), M(dx, LV.top + 2.3, dz), 0x000000, glow(EMBER_HOT, 1.8)); }
     // floor mesh
     var fg = F.build(), fp = fg.attributes.position, fu = fg.attributes.uv;
     for (i = 0; i < fp.count; i++) fu.setXY(i, fp.getX(i) / (FH * 2) + 0.5, 0.5 - fp.getZ(i) / (FH * 2));
     var ft = paintFloor(S.q); U.tDetail.value = ft.detail; U.tEm.value = ft.em;
-    var fm = new T3.MeshStandardMaterial({ map: ft.map, bumpMap: ft.bump, bumpScale: 1.5, roughness: 0.80, metalness: 0.06 });
+    U.tNrm.value = ft.nrm; U.tDetN.value = ft.detN;
+    var fm = new T3.MeshStandardMaterial({ map: ft.map, roughness: 0.80, metalness: 0.04 });
     fm.color.setScalar(1.0);
     fm.onBeforeCompile = function (sh) {
-      sh.uniforms.tDetail = U.tDetail; sh.uniforms.tEm = U.tEm; sh.uniforms.uTime = U.time;
+      sh.uniforms.tDetail = U.tDetail; sh.uniforms.tEm = U.tEm; sh.uniforms.uTime = U.time; sh.uniforms.tNrm = U.tNrm; sh.uniforms.tDetN = U.tDetN; sh.uniforms.uNrmK = U.nrmK;
       sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vWPf;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvWPf=(modelMatrix*vec4(transformed,1.0)).xz;');
-      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform sampler2D tDetail; uniform sampler2D tEm; uniform float uTime; varying vec2 vWPf;')
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform sampler2D tDetail; uniform sampler2D tEm; uniform sampler2D tNrm; uniform sampler2D tDetN; uniform float uNrmK; uniform float uTime; varying vec2 vWPf;\n' + NOISE_GLSL + '\n' + LAVA_GLSL)
         .replace('#include <map_fragment>', '#include <map_fragment>\nfloat d1=texture2D(tDetail,vWPf/61.0).g; float d2=texture2D(tDetail,vWPf/8.7).r; float d3=texture2D(tDetail,vWPf/263.0).r;\ndiffuseColor.rgb*=(0.66+0.68*d1)*(0.80+0.40*d2)*(0.78+0.44*d3);')
+        .replace('#include <roughnessmap_fragment>', [
+          '#include <roughnessmap_fragment>',
+          'float dC=max(abs(vWPf.x),abs(vWPf.y));',
+          'float gloss=(1.0-step(170.0,dC))+step(290.0,dC)*(1.0-step(470.0,dC));',          // polished obsidian on the terrace + top
+          'roughnessFactor=clamp(mix(0.74,0.50,gloss)+(d2-0.5)*0.30+(d1-0.5)*0.16,0.36,0.95);'
+        ].join('\n'))
+        .replace('#include <normal_fragment_maps>', [
+          '#include <normal_fragment_maps>',
+          'vec2 fuv=vec2(vWPf.x,-vWPf.y)/' + (FH * 2).toFixed(1) + '+0.5;',
+          'vec2 tn=texture2D(tNrm,fuv).xy*2.0-1.0; vec2 dn=texture2D(tDetN,vWPf/41.0).xy*2.0-1.0; vec2 dn2=texture2D(tDetN,vWPf/9.3).xy*2.0-1.0;',
+          'vec3 wn=normalize(vec3((tn.x*1.25+dn.x*0.30+dn2.x*0.22)*uNrmK,1.0,(-tn.y*1.25+dn.y*0.30+dn2.y*0.22)*uNrmK));',
+          'normal=normalize((viewMatrix*vec4(wn,0.0)).xyz);'
+        ].join('\n'))
         .replace('#include <emissivemap_fragment>', [
-          'vec3 em=texture2D(tEm,vec2(vWPf.x,-vWPf.y)/' + (FH * 2).toFixed(1) + '+0.5).rgb;',
-          'float l1=texture2D(tDetail,vWPf/171.0+vec2(uTime*0.013,uTime*0.008)).r; float l2=texture2D(tDetail,vWPf/57.0-vec2(uTime*0.019,-uTime*0.011)).g; float l3=texture2D(tDetail,vWPf/23.0+vec2(-uTime*0.02,uTime*0.03)).r;',
-          'float lv=smoothstep(0.34,0.80,l1*0.55+l2*0.45+l3*0.18-0.06);',
-          'vec3 lava=mix(vec3(0.20,0.012,0.0),vec3(1.9,0.50,0.04),lv*lv)+vec3(1.2,0.7,0.2)*smoothstep(0.82,1.0,lv);',
-          'float pu=0.80+0.20*sin(uTime*1.3+vWPf.x*0.011+vWPf.y*0.013);',
-          'totalEmissiveRadiance+=em.r*vec3(1.0,0.27,0.04)*1.9*pu+em.g*lava+em.b*vec3(0.12,0.45,1.0)*1.5*pu;'
+          'vec3 em=texture2D(tEm,fuv).rgb;',
+          'vec3 lava=vec3(0.0); if(em.g>0.02) lava=lavaCol(vWPf/8.5+vec2(uTime*0.035,uTime*0.022),uTime)*0.92;',
+          'float pu=0.82+0.18*sin(uTime*1.3+vWPf.x*0.011+vWPf.y*0.013);',
+          'float cr=smoothstep(0.30,0.52,em.r), cb=smoothstep(0.26,0.48,em.b);',            // crisp inlay core + soft halo
+          'totalEmissiveRadiance+=vec3(1.0,0.27,0.04)*(cr*1.55+em.r*(1.0-cr)*1.3)*pu+smoothstep(0.35,0.6,em.g)*lava+vec3(0.12,0.45,1.0)*(cb*1.35+em.b*(1.0-cb)*1.2)*pu;'
         ].join('\n'));
     };
-    fm.customProgramCacheKey = function () { return 'es_floor'; };
+    fm.customProgramCacheKey = function () { return 'es_floor2'; };
     var floor = new T3.Mesh(fg, fm); floor.receiveShadow = true; S.scene.add(floor); S.floor = floor; S.mat.floor = fm; S.tris.floor = F.tris();
 
     // flowing lava in the moat (below floor level, between the floor edge and the wall)
@@ -731,13 +846,11 @@
     var lm = new T3.ShaderMaterial({
       uniforms: { uTime: U.time },
       vertexShader: 'varying vec2 vU; void main(){ vU=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }',
-      fragmentShader: ['precision highp float; uniform float uTime; varying vec2 vU;', NOISE_GLSL,
-        'void main(){ vec2 p=vec2(vU.x*4.0-uTime*0.11,vU.y*1.2);',
-        '  float n=fbm(p*1.6); float n2=fbm(p*4.2+vec2(n*2.4-uTime*0.07,n*1.3));',
-        '  float crust=smoothstep(0.30,0.62,n*0.55+n2*0.55);',
-        '  vec3 col=mix(vec3(2.1,0.58,0.05),vec3(0.16,0.012,0.0),crust);',
-        '  col+=vec3(1.4,0.9,0.3)*pow(1.0-crust,6.0)*0.5; col*=0.82+0.18*sin(uTime*1.1+vU.x*5.0);',
-        '  col*=0.45+0.55*smoothstep(0.0,0.22,vU.y)*smoothstep(1.0,0.72,vU.y);',
+      fragmentShader: ['precision highp float; uniform float uTime; varying vec2 vU;', NOISE_GLSL, LAVA_GLSL,
+        'void main(){ vec2 p=vec2(vU.x*5.2-uTime*0.05,vU.y*1.55);',
+        '  vec3 col=lavaCol(p,uTime);',
+        '  col*=0.86+0.14*sin(uTime*1.1+vU.x*5.0);',
+        '  col*=0.50+0.50*smoothstep(0.0,0.22,vU.y)*smoothstep(1.0,0.72,vU.y);',
         '  gl_FragColor=vec4(col,1.0); }'].join('\n'),
       fog: false
     });
@@ -766,6 +879,23 @@
     // ember inlay line along the wall
     var gl = glow(EMBER, 1.3), uvc = [0.875, 0.125], z = [0, 0, 0];
     [[1, 3, null, null], [0, 2, null, -GATE_HW - 30], [0, 2, GATE_HW + 30, null]].forEach(function (d) { ring(B, WALL - 0.4, 47, WALL - 0.4, 50, z, z, { sides: [d[0], d[1]], t: [d[2], d[3]], fx: gl.fx, uv: uvc }); });
+    // string course moulding + carved frieze band under the cornice
+    [[1, 3, null, null], [0, 2, null, -GATE_HW - 36], [0, 2, GATE_HW + 36, null]].forEach(function (d) {
+      var o2 = { sides: [d[0], d[1]], t: [d[2], d[3]] };
+      ring(B, WALL - 3.5, 58, WALL - 3.5, 64, c3(COL.trim, 0.8), c3(COL.trim, 1.05), o2); ring(B, WALL - 3.5, 64, WALL, 64, c3(COL.trim, 1.15), c3(COL.trim, 0.9), o2);
+      ring(B, WALL - 1.6, 103, WALL - 1.6, 116, c3(COL.wallDark, 0.62), c3(COL.wallDark, 0.8), o2); ring(B, WALL - 1.6, 116, WALL, 116, c3(COL.trim), c3(COL.trim), o2);
+    });
+    var Bs = S.bStand, j, zero = lin(0x000000);
+    for (s = 0; s < 4; s++) {
+      for (var tf = -799; tf <= 800; tf += 34) { if (s % 2 === 0 && Math.abs(tf) < 112) continue;        // smouldering rune frieze
+        Bs.add(plane(10, 10), mul(frame(s, WALL, tf, 109.5), M(0, 0, 1.95)), zero, glow(EMBER, 0.42, ((tf + 799) / 34 * 7 + s * 3) % 15 | 0)); }
+      for (i = 0; i < 8; i++) {                                                                      // obsidian shards + rubble rising from the moat against the wall
+        var ts = -735 + i * 210 + (R() - 0.5) * 80; if (s % 2 === 0 && Math.abs(ts) < 125) continue;
+        for (j = 0; j < 3; j++) { var hh = 24 + R() * 44, rr = 5 + R() * 6;
+          Bs.add(cyl(0.1, 1, 1, 5), mul(frame(s, WALL - 6 - R() * 8, ts + (j - 1) * 13 + R() * 6, GUT_Y - 4), M(0, hh / 2, 0, R() * 6, (R() - 0.5) * 0.5, (R() - 0.5) * 0.5, rr, hh, rr)), COL.obs, { fx: [0.22, 0.05, 0.006, 1] }); }
+        for (j = 0; j < 2; j++) Bs.add(box(1, 1, 1), mul(frame(s, WALL - 6 - R() * 6, ts + (R() - 0.5) * 60, GUT_Y + 1), M(0, 0, 0, R() * 6, R() * 3, R() * 3, 9 + R() * 9, 7 + R() * 6, 8 + R() * 8)), COL.zigD, { fx: [0.30, 0.07, 0.008, 1] });
+      }
+    }
     for (s = 0; s < 4; s++) {
       var io = { inOnly: true, outDir: SN[s] }, gateSide = s % 2 === 0;
       for (i = 0; i < 8; i++) {                       // buttresses
@@ -776,7 +906,7 @@
         B.add(cyl(0.1, 17, 20, 4), mul(fr, M(0, 158, 9, PI / 4)), COL.obs, io);
         runePanel(B, mul(fr, M(0, 72, 18.4)), 22, (s * 8 + i) % 15, 1.6, io);
         B.add(box(26, 2.5, 1), mul(fr, M(0, 92, 18.3)), 0x000000, Object.assign({}, io, glow(EMBER, 1.2))); B.add(box(26, 2.5, 1), mul(fr, M(0, 52, 18.3)), 0x000000, Object.assign({}, io, glow(EMBER, 1.2)));
-        if (i % 2 === 0) addTorch(B, S, mul(fr, M(0, 108, 18)), io);
+        if (i % 2 === 0) addTorch(B, S, mul(fr, M(0, 108, 18)), io); else addCenser(B, S, mul(fr, M(0, 122, 14)), io);
       }
       for (i = 0; i < 7; i++) {                       // bays between the buttresses
         var tc = -615 + i * 205, fb = frame(s, WALL, tc, 0), px = sp(s, WALL, tc, 0)[0];
@@ -786,7 +916,7 @@
         else { addChain(B, fb, -76, 76, 112, 34, io); runePanel(B, mul(fb, M(0, 82, 0.6)), 40, (s * 5 + i * 3) % 15, 1.25, io);
           B.add(box(52, 52, 2), mul(fb, M(0, 82, -0.6)), COL.obs, io); }
         B.add(box(56, 10, 6), mul(fb, M(0, 17, 3)), COL.wallDark, Object.assign({ fx: [0.3, 0.08, 0.01, 1] }, io));        // lava spout lip
-        B.add(box(9, 26, 1.5), mul(fb, M(0, 2, 6.4)), 0x000000, Object.assign({}, io, glow(EMBER, 2.0)));                // lava fall from the spout
+        S.bFall.add(plane(11, 31), mul(fb, M(0, 4.5, 10.8)), 0xffffff, { fx: [R() * 9, 0, 0, 0] });                        // animated lava fall from the spout
         B.add(box(18, 12, 9), mul(fb, M(0, 19, 6)), COL.obs, io);
       }
       for (i = -16; i <= 16; i++) { if (i % 4 === 0 && i % 8 !== 0) continue; B.add(box(32, 15, 9), mul(frame(s, WALL - 1.5, i * 51, WALL_H + 7.5), M(0, 0, 0)), COL.wall, Object.assign({ jit: 0.1, R: R }, io)); }   // merlons
@@ -819,6 +949,9 @@
     [-1, 1].forEach(function (sg) { B.add(box(26, 26, 12), mul(fr, M(sg * (GATE_HW + 1), GATE_H, 2, 0, 0, PI / 4)), COL.trim, io);          // corbels suggesting an arch
       B.add(box(10, GATE_H, 8), mul(fr, M(sg * (GATE_HW + 3), GATE_H / 2, 3)), COL.trim, io);
       B.add(box(3, GATE_H - 16, 1), mul(fr, M(sg * (GATE_HW + 3), GATE_H / 2, 7.4)), 0x000000, Object.assign({}, io, glow(thex, 1.3))); });
+    for (k = -3; k <= 3; k++) { var va = k * 0.33; B.add(box(19, 11, 4), mul(fr, M(Math.sin(va) * 46, GATE_H + 4 + Math.cos(va) * 46 - 22, 20.4, 0, 0, -va)), k === 0 ? COL.bronze : COL.trim, k === 0 ? flat(io) : io); }   // relief arch of voussoirs
+    B.add(box(34, 7, 34), mul(fr, M(0, 231, -9)), COL.obsL, io);
+    B.add(cyl(0.1, 10, 28, 4), mul(fr, M(0, 262, -9, PI / 4)), 0x000000, glow(thex, 1.5)); B.add(cyl(10, 0.1, 13, 4), mul(fr, M(0, 241.5, -9, PI / 4)), 0x000000, glow(thex, 1.5));      // team crystal
     // portcullis (moves up into the wall)
     var Pb = new Batch(), ir = { fx: FX_FLAT };
     for (k = -4; k <= 4; k++) { Pb.add(box(5, GATE_H, 5), mul(fr, M(k * 14.2, GATE_H / 2, -4)), COL.iron, ir); Pb.add(cyl(0.1, 4, 9, 4), mul(fr, M(k * 14.2, 0.5, -4, 0, PI)), COL.iron, ir); }
@@ -900,15 +1033,16 @@
   function buildCrowd(S) {
     var R = rng(4711), i, k, s, shapes = [];
     function shape(kind) {
-      var B = new Batch(), body = { fx: [0, 0, 0, 0] }, head = { fx: [1, 0, 0, 0] }, arm = { fx: [0, 1, 0, 0] };
-      if (kind === 2) { B.add(cyl(4.5, 11.5, 42, 5, true), M(0, 21, 0), 0xffffff, body); B.add(sph(6.2, 5, 3), M(0, 44, 0), 0xffffff, head); B.add(cyl(0.5, 7.5, 9, 4, true), M(0, 49, -1), 0xffffff, body); }
+      var B = new Batch(), body = { fx: [0, 0, 0, 0] }, head = { fx: [1, 0, 0, 0] }, arm = { fx: [0, 1, 0, 0] }, wd = kind === 3;
+      if (kind === 2) { B.add(cyl(5, 11.5, 40, 6, true), M(0, 20, 0), 0xffffff, body); B.add(sph(6.0, 5, 3), M(0, 44, 0.8), 0xffffff, head); B.add(cyl(0.5, 8, 11, 5, true), M(0, 47.5, -1.2, 0, -0.25), 0xb8b8b8, body); }
       else {
-        B.add(cyl(8, 9.5, 36, 5, true), M(0, 18, 0), 0xffffff, body); B.add(cyl(3, 8, 5, 5, true), M(0, 38.5, 0), 0xffffff, body); B.add(sph(6.4, 5, 3), M(0, 46, 0), 0xffffff, head);
-        if (kind === 1) { B.add(cyl(1.5, 2.4, 17, 3, true), M(-10.5, 43, 0, 0, 0, 0.5), 0xffffff, arm); B.add(cyl(1.5, 2.4, 17, 3, true), M(10.5, 43, 0, 0, 0, -0.5), 0xffffff, arm); }
+        B.add(cyl(wd ? 9.6 : 7.6, wd ? 8.4 : 9.6, 31, 6, true), M(0, 15.5, 0), 0xffffff, body); B.add(cyl(3.2, wd ? 11.2 : 8.6, 6.5, 6, true), M(0, 34.2, 0), 0xffffff, body); B.add(sph(6.2, 5, 3), M(0, 44.5, 0), 0xffffff, head);
+        if (kind === 1) { B.add(cyl(1.5, 2.5, 18, 3, true), M(-10.5, 42, 0, 0, 0, 0.5), 0xffffff, arm); B.add(cyl(1.5, 2.5, 18, 3, true), M(10.5, 42, 0, 0, 0, -0.5), 0xffffff, arm); }
+        if (wd) { B.add(cyl(1.5, 5, 5, 4, true), M(-10.5, 36.5, 0, 0, 0, 0.4), 0x8c8c8c, body); B.add(cyl(1.5, 5, 5, 4, true), M(10.5, 36.5, 0, 0, 0, -0.4), 0x8c8c8c, body); B.add(cyl(0.3, 5.6, 7.5, 4, true), M(0, 51.5, 0, PI / 4), 0x9a9a9a, body); }
       }
       return B.build();
     }
-    for (k = 0; k < 3; k++) shapes.push(shape(k));
+    for (k = 0; k < 4; k++) shapes.push(shape(k));
     var seats = [];
     function pushRow(e, y, spacing, stand) {
       for (s = 0; s < 4; s++) for (var t = -e + R() * spacing; t < e; t += spacing) {
@@ -924,12 +1058,12 @@
     for (i = seats.length - 1; i > 0; i--) { var j2 = (R() * (i + 1)) | 0, tmp = seats[i]; seats[i] = seats[j2]; seats[j2] = tmp; }
     var pal = [0x8a6f4e, 0xa58a62, 0x6e5a48, 0xb9a887, 0x5a5560, 0x7a4a3a, 0x54586a, 0x9a7a3a, 0xc2b8a2, 0x6a4a5e, 0x4f4a44, 0x8f8f86];
     var az2 = [0x2f6fc0, 0x4a90e0, 0x1f4f96, 0x6fb0f0, 0x3a5f9a], cr = [0xc23a2a, 0xe0523c, 0x8e1f1a, 0xf07a5a, 0xa4382c];
-    var counts = [0, 0, 0], kinds = [];
-    for (i = 0; i < seats.length; i++) { var r = R(), kd = r < 0.50 ? 0 : r < 0.68 ? 1 : 2; kinds.push(kd); counts[kd]++; }
+    var counts = [0, 0, 0, 0], kinds = [];
+    for (i = 0; i < seats.length; i++) { var r = R(), kd = r < 0.42 ? 0 : r < 0.58 ? 1 : r < 0.85 ? 2 : 3; kinds.push(kd); counts[kd]++; }
     var mat = patchCrowd(new T3.MeshLambertMaterial({ color: 0xffffff }));
     S.mat.crowd = mat; S.crowd = [];
-    var dummy = new T3.Object3D(), col = new T3.Color(), _gc = new T3.Color(), idx = [0, 0, 0], meshes = [], tris = 0;
-    for (k = 0; k < 3; k++) { var im = new T3.InstancedMesh(shapes[k], mat, counts[k]); im.frustumCulled = false; im.userData.full = counts[k]; im.userData.tri = shapes[k].attributes.position.count / 3; tris += im.userData.tri * counts[k]; meshes.push(im); S.crowd.push(im); S.scene.add(im); }
+    var dummy = new T3.Object3D(), col = new T3.Color(), _gc = new T3.Color(), idx = [0, 0, 0, 0], meshes = [], tris = 0;
+    for (k = 0; k < 4; k++) { var im = new T3.InstancedMesh(shapes[k], mat, counts[k]); im.frustumCulled = false; im.userData.full = counts[k]; im.userData.tri = shapes[k].attributes.position.count / 3; tris += im.userData.tri * counts[k]; meshes.push(im); S.crowd.push(im); S.scene.add(im); }
     for (i = 0; i < seats.length; i++) {
       var st = seats[i], n = SN[st[3]];
       dummy.position.set(st[0], st[1], st[2]); dummy.rotation.set(0, Math.atan2(-n[0], -n[1]) + (R() - 0.5) * 0.7, 0);
@@ -937,7 +1071,7 @@
       kd = kinds[i]; meshes[kd].setMatrixAt(idx[kd], dummy.matrix);
       var side = st[0] / (RX + 120), hex, isAz = R() < clamp(0.5 - side * 1.6, 0.04, 0.96);
       if (R() < 0.55) hex = (isAz ? az2 : cr)[(R() * 5) | 0]; else hex = pal[(R() * pal.length) | 0];
-      col.set(hex).convertSRGBToLinear(); var gry = (col.r + col.g + col.b) / 3; col.lerp(_gc.setScalar(gry), 0.25).multiplyScalar(0.44 + R() * 0.30);
+      col.set(hex).convertSRGBToLinear(); var gry = (col.r + col.g + col.b) / 3; col.lerp(_gc.setScalar(gry), 0.42).multiplyScalar(0.25 + R() * 0.20);
       meshes[kd].setColorAt(idx[kd], col); idx[kd]++;
     }
     S.crowdTotal = seats.length; S.tris.crowd = tris;
@@ -1010,7 +1144,7 @@
         '}'].join('\n'),
       fragmentShader: [
         'precision highp float; varying float vA; varying float vK;',
-        'void main(){ vec2 q=gl_PointCoord-0.5; float d=length(q)*2.0; float a=mix(smoothstep(1.0,0.0,d),smoothstep(1.0,0.15,d),vK);',
+        'void main(){ vec2 q=gl_PointCoord-0.5; float d=length(q)*2.0; float a=mix(smoothstep(1.0,0.45,d)*0.8,smoothstep(0.55,0.10,d)+0.28*smoothstep(1.0,0.2,d),vK);',
         '  vec3 c=mix(vec3(0.80,0.74,0.80),mix(vec3(1.0,0.30,0.05),vec3(1.0,0.82,0.45),smoothstep(0.6,0.0,d)),vK);',
         '  gl_FragColor=vec4(c*a*vA,1.0); }'].join('\n'),
       blending: T3.AdditiveBlending, depthWrite: false, transparent: true, fog: false
@@ -1027,15 +1161,17 @@
     _q = new T3.Quaternion(); _s = new T3.Vector3(); _p = new T3.Vector3(); _eu = new T3.Euler();
     initColors(); initTerrain();
     var q = opts.quality == null ? 2 : opts.quality, i;
-    S = A._s = { scene: scene, renderer: renderer, q: q, flames: [], gates: [], mat: {}, pillars: [], lights: [], tris: {}, bCast: new Batch(), bStand: new Batch(), bCloth: new Batch(), bTer: new Batch() };
+    S = A._s = { scene: scene, renderer: renderer, q: q, flames: [], gates: [], mat: {}, pillars: [], lights: [], tris: {}, bCast: new Batch(), bStand: new Batch(), bCloth: new Batch(), bTer: new Batch(), bFall: new Batch() };
+    ANISO = Math.max(1, Math.min(8, (renderer && renderer.capabilities && renderer.capabilities.getMaxAnisotropy) ? renderer.capabilities.getMaxAnisotropy() : 4));
     VOL_DIR = new T3.Vector3(0.50, 0.2, -0.87).normalize(); MOON_DIR = new T3.Vector3(-0.80, 0.43, 0.56).normalize();
     KEY_DIR = new T3.Vector3(-0.46, 0.74, 0.50).normalize();
     U.cam.value = new T3.Vector3(); U.fade.value = new T3.Vector2(0, 0); U.noFade.value = new T3.Vector2(0, 0);
-    U.tStone.value = makeBasaltTex(); U.tRune.value = makeRuneTex();
+    var bas = makeBasaltTex(q); U.tStone.value = bas.map; U.tStoneN.value = bas.nrm; U.tRune.value = makeRuneTex();
 
     scene.background = lin(0x0c0612);
     scene.fog = new T3.FogExp2(0x000000, 0.00026); scene.fog.color.copy(lin(0x4a1c26));
     buildSky(S);
+    var _t0 = (window.performance || Date).now();
 
     // ---- lights: cool moon key (shadows) + violet/ember hemisphere + warm volcano rim + ambient
     var sun = new T3.DirectionalLight(0xffffff, 1.55); sun.color.copy(lin(0xd6dcff));
@@ -1043,18 +1179,21 @@
     scene.add(sun); scene.add(sun.target); S.sun = sun;
     (function fitShadow() {
       var cam = sun.shadow.camera, m = new T3.Matrix4().lookAt(sun.position, sun.target.position, new T3.Vector3(0, 1, 0)); m.setPosition(sun.position); m.invert();
-      var mn = [1e9, 1e9, 1e9], mx = [-1e9, -1e9, -1e9], v = new T3.Vector3();
-      for (var j = 0; j < 8; j++) { v.set((j & 1 ? 1 : -1) * (WALL + 10), (j & 2 ? 400 : -10), (j & 4 ? 1 : -1) * (WALL + 10)).applyMatrix4(m); mn[0] = Math.min(mn[0], v.x); mn[1] = Math.min(mn[1], v.y); mn[2] = Math.min(mn[2], v.z); mx[0] = Math.max(mx[0], v.x); mx[1] = Math.max(mx[1], v.y); mx[2] = Math.max(mx[2], v.z); }
+      var mn = [1e9, 1e9, 1e9], mx = [-1e9, -1e9, -1e9], v = new T3.Vector3(), j;
+      // lateral fit = the receivers only (floor square, terraces, pillar tops); depth range = everything that can cast
+      [[RX + 8, -8], [RX + 8, 60], [LV.midR + 8, LV.mid + 100], [410, LV.mid + 250], [LV.topR + 8, LV.top + 110]].forEach(function (b2) {
+        for (j = 0; j < 4; j++) { v.set((j & 1 ? 1 : -1) * b2[0], b2[1], (j & 2 ? 1 : -1) * b2[0]).applyMatrix4(m); mn[0] = Math.min(mn[0], v.x); mn[1] = Math.min(mn[1], v.y); mx[0] = Math.max(mx[0], v.x); mx[1] = Math.max(mx[1], v.y); } });
+      for (j = 0; j < 8; j++) { v.set((j & 1 ? 1 : -1) * (WALL + 40), (j & 2 ? 420 : -10), (j & 4 ? 1 : -1) * (WALL + 40)).applyMatrix4(m); mn[2] = Math.min(mn[2], v.z); mx[2] = Math.max(mx[2], v.z); }
       cam.left = mn[0]; cam.right = mx[0]; cam.bottom = mn[1]; cam.top = mx[1]; cam.near = Math.max(10, -mx[2] - 60); cam.far = -mn[2] + 60; cam.updateProjectionMatrix();
-      sun.shadow.bias = -0.0005; sun.shadow.normalBias = 1.4; sun.shadow.radius = 2.5;
+      sun.shadow.bias = -0.00035; sun.shadow.normalBias = 0.9; sun.shadow.radius = 2.0;
     })();
     var hemi = new T3.HemisphereLight(0xffffff, 0xffffff, 0.78); hemi.color.copy(lin(0x9093b8)); hemi.groundColor.copy(lin(0xb8603c)); scene.add(hemi); S.hemi = hemi;
     var amb = new T3.AmbientLight(0xffffff, 0.16); amb.color.copy(lin(0xffb090)); scene.add(amb);
     var rim = new T3.DirectionalLight(0xffffff, 0.55); rim.color.copy(lin(0xff8a4a)); rim.position.set(0.5, 0.42, -0.76).multiplyScalar(1000); scene.add(rim);     // volcano-side warm rim, no shadow
 
     // ---- materials
-    S.mat.stone = patchStone(new T3.MeshLambertMaterial({ vertexColors: true }), U.fade, 'env');
-    S.mat.terrain = patchStone(new T3.MeshLambertMaterial({ vertexColors: true }), U.noFade, 'ter');
+    S.mat.stone = patchStone(new T3.MeshStandardMaterial({ vertexColors: true, roughness: 0.7, metalness: 0.04 }), U.fade, 'env');
+    S.mat.terrain = patchStone(new T3.MeshStandardMaterial({ vertexColors: true, roughness: 0.7, metalness: 0.04 }), U.noFade, 'ter');
     S.mat.cloth = patchCloth(new T3.MeshLambertMaterial({ vertexColors: true, map: makeBannerTex(), side: T3.FrontSide, alphaTest: 0.5 }));
 
     // ---- structure
@@ -1064,13 +1203,28 @@
     var mStand = new T3.Mesh(S.bStand.build(), S.mat.stone); scene.add(mStand);
     var mCloth = new T3.Mesh(S.bCloth.build(), S.mat.cloth); mCloth.frustumCulled = false; scene.add(mCloth);
     S.tris.terrain = S.bTer.tris(); S.tris.cast = S.bCast.tris(); S.tris.stand = S.bStand.tris(); S.tris.cloth = S.bCloth.tris();
-    S.bCast = S.bStand = S.bCloth = S.bTer = null;
+    // animated lava falls (wall spouts → moat)
+    var fallMat = new T3.ShaderMaterial({
+      uniforms: { uTime: U.time, uFade: U.fade, uCam: U.cam },
+      vertexShader: 'attribute vec4 aFx; varying vec2 vU; varying vec3 vWP; varying float vS; void main(){ vU=uv; vS=aFx.x; vWP=(modelMatrix*vec4(position,1.0)).xyz; gl_Position=projectionMatrix*viewMatrix*vec4(vWP,1.0); }',
+      fragmentShader: ['precision highp float; uniform float uTime; varying vec2 vU; varying vec3 vWP; varying float vS;', NOISE_GLSL, FADE_GLSL,
+        'void main(){ camFade(vWP);',
+        '  float t=uTime; float n=noise(vec2(vU.x*4.0+vS,vU.y*2.6+t*2.3+vS)); float n2=noise(vec2(vU.x*11.0+vS,vU.y*6.0+t*3.9));',
+        '  float w=0.30+0.20*smoothstep(1.0,0.0,vU.y)+0.10*n; float edge=smoothstep(w,w-0.14,abs(vU.x-0.5+(n2-0.5)*0.10));',
+        '  if(edge<0.12) discard;',
+        '  vec3 col=mix(vec3(1.05,0.16,0.012),vec3(1.9,0.80,0.14),smoothstep(0.25,0.85,n*0.6+n2*0.5)*edge);',
+        '  col=mix(col,vec3(0.30,0.03,0.004),smoothstep(0.62,0.80,n2)*0.7);',            // cooling crust flecks carried down
+        '  gl_FragColor=vec4(col*(0.6+0.4*edge),1.0); }'].join('\n'),
+      fog: false
+    });
+    var mFall = new T3.Mesh(S.bFall.build(), fallMat); scene.add(mFall); S.tris.falls = S.bFall.tris();
+    S.bCast = S.bStand = S.bCloth = S.bTer = S.bFall = null;
 
     // ---- pillars (one geometry, per-pillar material so each fades independently) — they stand on the terrain
     var pb = buildPillarGeo(), pg = pb.build(), obs = (MAP && MAP.obstacles) || [];
     obs.forEach(function (ob) {
       var base = MAP.height(ob.x, ob.y);
-      var m = patchStone(new T3.MeshLambertMaterial({ vertexColors: true }), U.noFade, 'pillar');
+      var m = patchStone(new T3.MeshStandardMaterial({ vertexColors: true, roughness: 0.7, metalness: 0.04 }), U.noFade, 'pillar');
       var mesh = new T3.Mesh(pg, m); mesh.position.set(ob.x, base, ob.y); mesh.castShadow = true; mesh.receiveShadow = true;
       scene.add(mesh); S.pillars.push({ mesh: mesh, mat: m, ob: ob, op: 1, base: base });
       S.flames.push([ob.x, base + 240, ob.y, 46]);
@@ -1079,6 +1233,7 @@
     S.tris.pillars = pb.tris() * obs.length;
 
     buildCrowd(S); buildFlames(S); buildEmbers(S);
+    S.buildMs = Math.round((window.performance || Date).now() - _t0);
     for (var k in GC) { GC[k].dispose(); } GC = {};
     // sanity check of the rendered surface against the gameplay height function
     var dev = 0; if (MAP) for (i = 0; i <= 2000; i++) { var xx = -RX + i * (2 * RX / 2000), zz = (i * 37 % 200) - 100; dev = Math.max(dev, Math.abs(A.surfaceY(xx, zz) - MAP.height(xx, zz)), Math.abs(A.surfaceY(zz, xx) - MAP.height(zz, xx))); }
@@ -1089,16 +1244,16 @@
   // ------------------------------------------------------------------ QUALITY
   A.setQuality = function (q) {
     if (!S) return; q = q < 0 ? 0 : q > 2 ? 2 : (q | 0); S.q = q;
-    var r = S.renderer, sun = S.sun, size = q >= 2 ? 2048 : 1024, on = q > 0;
+    var r = S.renderer, sun = S.sun, size = Math.min(q >= 2 ? 4096 : 2048, (r && r.capabilities && r.capabilities.maxTextureSize) || 2048), on = q > 0;
     if (sun.castShadow !== on || sun.shadow.mapSize.x !== size) {
       sun.castShadow = on; sun.shadow.mapSize.set(size, size);
       if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; }
       if (r && r.shadowMap) { if (on) r.shadowMap.enabled = true; r.shadowMap.needsUpdate = true; }
     }
-    var frac = q >= 2 ? 1 : q === 1 ? 0.62 : 0.34;
+    var frac = q >= 2 ? 1 : q === 1 ? 0.62 : 0.27;
     S.crowd.forEach(function (im) { im.count = Math.max(1, Math.floor(im.userData.full * frac)); });
     S.embers.geometry.setDrawRange(0, Math.floor(S.emberN * (q >= 2 ? 1 : q === 1 ? 0.55 : 0.25)));
-    S.mat.floor.bumpScale = q > 0 ? 1.5 : 0.0001;
+    U.nrmK.value = q > 0 ? 1 : 0.55;
   };
 
   // ------------------------------------------------------------------ UPDATE

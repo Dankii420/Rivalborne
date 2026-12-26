@@ -223,155 +223,265 @@
     put(f, cyl(2.9, 2.7, 2.2, 8), colD, { p: [0, 0.4, 0] });
   }
 
+  /* ───────────────────────────── HD part kit (vanguard / shade / ranger) ───────────────────────────── */
+  // surface of revolution from a profile [r,y, r,y, …] given bottom → top; sm > 0 = spline-smoothed with that many steps
+  function pkLathe(pts, n, sm) {
+    var v = [], i; for (i = 0; i < pts.length; i += 2) v.push(new THREE.Vector2(pts[i], pts[i + 1]));
+    if (sm) v = new THREE.SplineCurve(v).getPoints(sm);
+    for (i = 0; i < v.length; i++) if (v[i].x < 0.01) v[i].x = 0.01;
+    return new THREE.LatheGeometry(v, n || 12);
+  }
+  // shaped limb segment hanging from y=0 to -h; rs = radii top → bottom (muscle / plate profile)
+  function pkLimb(h, rs, n, sm) {
+    var pts = [], i, m = rs.length - 1;
+    for (i = m; i >= 0; i--) pts.push(rs[i], -h * i / m);
+    return pkLathe(pts, n || 12, sm === undefined ? 8 : sm);
+  }
+  // ring of studs around the y axis.  o: {a0, arc, m, g, par}
+  function pkRivets(b, n, R, y, zs, r, col, o) {
+    o = o || NOOPT; var a0 = o.a0 || 0, arc = o.arc === undefined ? TAU : o.arc, i, an;
+    for (i = 0; i < n; i++) { an = a0 + arc * (arc === TAU ? i / n : (n > 1 ? i / (n - 1) : 0)); put(b, octa(r), col, { p: [sin(an) * R, y, cos(an) * R * zs], m: o.m, g: o.g, par: o.par }); }
+  }
+  // closed fist around a grip that runs along local z through (0, gy, gz): cuff, back of hand, four curled fingers, knuckles, thumb
+  function pkGrip(b, sx, col, colD, o) {
+    o = o || NOOPT; var s = o.s || 1, m = o.m || 0, gy = o.gy === undefined ? -2.8 : o.gy, gz = o.gz === undefined ? 0.3 : o.gz, cr = o.cr || 2.4 * s, th = o.th || col, i, z;
+    put(b, pkLathe([0.01, -1.1 * s, cr * 0.86, -1.1 * s, cr, 0.1, cr * 0.94, 1.0 * s, 0.01, 1.0 * s], 10), colD, { m: m });
+    put(b, sph(1, 8, 6), col, { p: [sx * 1.25 * s, gy * 0.62, gz], s: [1.3 * s, 2.3 * s, 2.5 * s], m: m });
+    for (i = 0; i < 4; i++) {
+      z = gz + (i - 1.5) * 1.22 * s;
+      put(b, tor(1.42 * s, 0.6 * s, 4, 8), col, { p: [0, gy, z], m: m });
+      put(b, octa(0.7 * s), o.k || colD, { p: [sx * 1.95 * s, gy + 0.55 * s, z], m: m });
+    }
+    put(b, cyl(0.62 * s, 0.5 * s, 2.9 * s, 6), th, { p: [-sx * 0.9 * s, gy + 1.75 * s, gz + 0.9 * s], r: [HP - 0.35, 0, 0], m: m });
+    put(b, sph(0.55 * s, 5, 4), th, { p: [-sx * 0.9 * s, gy + 1.25 * s, gz + 2.3 * s], m: m });
+  }
+  // soft boot foot on a foot bone: heel, instep, toe cap, shaped sole.  gy = ground height (negative), w = half width
+  function pkBoot(f, col, colD, sole, gy, w) {
+    w = w || 2.3;
+    put(f, sph(w * 1.08, 10, 7), col, { p: [0, gy + w * 1.08 + 0.55, -0.9], s: [1, 1, 1.12], c2: colD });
+    put(f, horn([[0, gy + w + 0.9, -0.2], [0, gy + w * 0.92 + 0.6, 3.0], [0, gy + w * 0.7 + 0.6, 6.0]], w * 1.0, w * 0.8, 6, 10), col, {});
+    put(f, sph(w * 0.84, 10, 6), col, { p: [0, gy + w * 0.62 + 0.6, 6.3], s: [1.02, 0.74, 1.3], c2: colD });
+    put(f, ext([-w * 0.92, -3.2, w * 0.92, -3.2, w * 1.1, 0.5, w * 1.08, 5.6, w * 0.62, 8.6, -w * 0.62, 8.6, -w * 1.08, 5.6, -w * 1.1, 0.5], 0.75, 0.2), sole, { p: [0, gy + 0.5, 0], r: [HP, 0, 0] });
+    put(f, pkLathe([w * 1.1, -0.9, w * 1.24, 0.2, w * 1.18, 1.2], 10), colD, {});
+  }
+
   /* ═════════════════════════════ VANGUARD ═════════════════════════════ */
   function buildVanguard(team) {
     var TC = teamHex(team);
-    var ST = 0x97a2b3, SD = 0x596272, SL = 0xc9d2de, GD = 0xe9b44c, GDD = 0xa87a2a, CR = 0xb5281e, CRD = 0x6e130e, LE = 0x4a3426,
-      HN = 0xeadfc4, HND = 0x8f7c58, FUR = 0x5a4532, FURD = 0x2c2017, GLW = 0xffc94d, BLK = 0x0b0b0e, MAIL = 0x3d434e;
+    var ST = 0x97a2b3, SD = 0x596272, SL = 0xc9d2de, GD = 0xe9b44c, GDD = 0xa87a2a, CR = 0xb5281e, CRD = 0x6e130e, LE = 0x4a3426, LED = 0x2a1c14,
+      HN = 0xeadfc4, HND = 0x8f7c58, FUR = 0x5a4532, FURD = 0x2c2017, FURL = 0x75593d, GLW = 0xffc94d, BLK = 0x0b0b0e, MAIL = 0x3d434e, MAILD = 0x2a2f38;
     var D = newDef({ ul: 21, ll: 19.5, fh: 5, spine: 9, chest: 19, neck: 1.5, shW: 14.5, legX: 6.5, ua: 15, fa: 14 });
-    var B = skeleton(D), d = D.dims, i, sx, S, b, k;
+    var B = skeleton(D), d = D.dims, i, j, sx, S, b, k, a, par, w0, w1, c;
     D.sty = { stride: 0.72, knee: 1.15, lean: 0.2, bounce: 1.7, arm: 0.5, back: 11, run: 1, head: 1.08 };
-    // hips
+    // hips: fauld, mail skirt, studded belt, tassets
     b = B.hips;
-    put(b, cyl(10.6, 9, 8, 10), SD, { s: [1, 1, 0.76], m: 0.8 });
-    put(b, cyl(11.4, 11.4, 3.2, 12), LE, { p: [0, 5, 0], s: [1, 1, 0.78] });
-    put(b, box(5.6, 4.8, 1.4), GD, { p: [0, 5, 8.7], m: 1 });
-    put(b, sph(1.6, 6, 4), TC, { p: [0, 5, 9.6], g: 0.8 });
+    put(b, pkLathe([0.01, -5, 8.4, -4.4, 9.6, -2, 10.6, 1.5, 10.5, 4], 16), SD, { s: [1, 1, 0.76], m: 0.8 });
+    put(b, cylO(10.7, 11.7, 6, 14), MAIL, { p: [0, 0.5, 0], s: [1, 1, 0.71], c2: MAILD });
+    for (i = 0; i < 12; i++) { a = (i + 0.5) / 12 * TAU; put(b, cone(3.0, 2.8, 4), MAILD, { r: [PI, 0, 0], s: [1, 1, 0.3], par: mat4([sin(a) * 11.6, -6.5, cos(a) * 11.6 * 0.71], [0, a, 0]), flat: true }); }
+    put(b, cyl(11.4, 11.4, 3.2, 16), LE, { p: [0, 5, 0], s: [1, 1, 0.78] });
+    put(b, ring(11.5, 0.42, 16, 3), GDD, { p: [0, 6.5, 0], s: [1, 1, 0.78], m: 1 });
+    put(b, ring(11.5, 0.42, 16, 3), GDD, { p: [0, 3.5, 0], s: [1, 1, 0.78], m: 1 });
+    pkRivets(b, 14, 11.6, 5, 0.78, 0.55, GD, { m: 1, a0: TAU / 28 });
+    put(b, box(6.4, 5.4, 1.2), GDD, { p: [0, 5, 8.5], m: 1 });
+    put(b, box(5.0, 4.0, 1.4), GD, { p: [0, 5, 8.9], m: 1 });
+    put(b, octa(1.7), TC, { p: [0, 5, 9.7], s: [1, 1.2, 0.6], g: 0.8 });
+    put(b, box(4.6, 5.4, 3.2), LE, { p: [-9.0, 2.2, 5.0], r: [0, -0.7, 0], c2: LED });
+    put(b, box(4.9, 2.0, 3.5), LED, { p: [-9.0, 4.2, 5.0], r: [0, -0.7, 0] });
+    put(b, octa(0.6), GD, { p: [-10.2, 3.5, 6.5], m: 1 });
     put(b, taper(14, 10, 2, 1.15, 1), SD, { p: [0, -3.5, -7.4], r: [0.12, 0, 0], m: 0.8 });
+    put(b, taper(11, 5, 2.2, 1.12, 1), ST, { p: [0, -0.4, -7.9], r: [0.12, 0, 0], m: 1 });
     put(b, box(14.5, 1.4, 2.3), GD, { p: [0, -8.2, -8.0], m: 1 });
+    for (i = -2; i <= 2; i++) put(b, octa(0.6), GD, { p: [i * 2.9, -5.8, -8.5], m: 1 });
     for (sx = -1; sx <= 1; sx += 2) {
       put(b, taper(2.6, 5.5, 10, 1, 1.1), SD, { p: [sx * 10.9, 1.4, 0], r: [0, 0, sx * 0.1], m: 0.9 });
-      put(b, taper(2.4, 12, 8.6, 1, 1.25), ST, { p: [sx * 11.4, -4, 0], r: [0, 0, sx * 0.22], m: 1 });
+      put(b, taper(2.4, 12, 8.6, 1, 1.25), ST, { p: [sx * 11.4, -4, 0], r: [0, 0, sx * 0.22], m: 1, c2: SD });
+      put(b, taper(1.0, 9.5, 1.5, 1, 1), SL, { p: [sx * 12.5, -4.4, 0], r: [0, 0, sx * 0.22], m: 1 });
       put(b, box(2.9, 1.5, 9.0), GD, { p: [sx * 12.6, -9.6, 0], r: [0, 0, sx * 0.22], m: 1 });
-      put(b, cyl(1.1, 1.1, 0.8, 6), GD, { p: [sx * 12.2, -2.5, 0], r: [0, 0, HP], m: 1 });
+      put(b, box(2.8, 0.8, 11.0), GDD, { p: [sx * 11.1, 1.2, 0], r: [0, 0, sx * 0.22], m: 1 });
+      for (j = -1; j <= 1; j += 2) { put(b, octa(0.62), GD, { p: [sx * 12.3, -1.2, j * 3.6], m: 1 }); put(b, octa(0.55), GD, { p: [sx * 13.6, -7.6, j * 3.0], m: 1 }); }
+      // front tasset over the thigh
+      put(b, taper(6.6, 8.6, 1.5, 1.12, 1), ST, { p: [sx * 8.6, -3.2, 6.6], r: [-0.08, sx * 0.62, 0], m: 1, c2: SD });
+      put(b, box(6.2, 1.1, 1.8), GD, { p: [sx * 8.6, -7.3, 6.7], r: [-0.08, sx * 0.62, 0], m: 1 });
+      put(b, octa(0.6), GD, { p: [sx * 8.9, -0.6, 7.6], m: 1 });
     }
-    // spine (articulated lames)
+    // spine: articulated lames, plackart keel, back lames
     b = B.spine;
-    put(b, cyl(9.7, 10.3, 5, 10), SD, { p: [0, 2.2, 0], s: [1, 1, 0.78], m: 0.9 });
-    put(b, cyl(10.6, 9.9, 4.8, 10), ST, { p: [0, 6.6, 0], s: [1, 1, 0.8], m: 1 });
-    put(b, ring(10.5, 0.5, 12, 4), GD, { p: [0, 4.4, 0], s: [1, 1, 0.8], m: 1 });
-    // chest
+    put(b, cyl(9.7, 10.3, 5, 16), SD, { p: [0, 2.2, 0], s: [1, 1, 0.78], m: 0.9 });
+    put(b, cyl(10.6, 9.9, 4.8, 16), ST, { p: [0, 6.6, 0], s: [1, 1, 0.8], m: 1, c2: SD });
+    put(b, ring(10.5, 0.5, 16, 4), GD, { p: [0, 4.4, 0], s: [1, 1, 0.8], m: 1 });
+    put(b, ring(10.2, 0.4, 16, 4), SL, { p: [0, 0.3, 0], s: [1, 1, 0.78], m: 1 });
+    pkRivets(b, 7, 10.65, 6.9, 0.8, 0.5, GD, { m: 1, a0: -1.05, arc: 2.1 });
+    put(b, taper(1.4, 8.6, 1.2, 0.8, 1), SL, { p: [0, 4.6, 8.3], m: 1 });
+    for (i = 0; i < 3; i++) put(b, taper(5.4, 2.6, 1.3, 0.8, 1), i % 2 ? SD : ST, { p: [0, 1.5 + i * 2.7, -8.1], m: 1 });
+    // chest: breastplate, pec roundels, gorget, fur mantle
     b = B.chest;
-    put(b, sph(1, 14, 9), ST, { p: [0, 9.3, 0.4], s: [14.6, 11.4, 10.6], m: 1, c2: SD });
-    put(b, cyl(13.0, 12.5, 2.2, 14), GD, { p: [0, 3.4, 0.4], s: [1, 1, 0.76], m: 1 });
+    put(b, sph(1, 18, 10), ST, { p: [0, 9.3, 0.4], s: [14.6, 11.4, 10.6], m: 1, c2: SD });
+    put(b, cyl(13.0, 12.5, 2.2, 18), GD, { p: [0, 3.4, 0.4], s: [1, 1, 0.76], m: 1 });
+    pkRivets(b, 10, 13.1, 3.4, 0.76, 0.5, GDD, { m: 1, par: mat4([0, 0, 0.4]) });
     put(b, ext([0, -5.5, 4.2, 0, 0, 5.5, -4.2, 0], 1.0, 0.4), GD, { p: [0, 10.5, 10.9], m: 1 });
     put(b, octa(2.0), TC, { p: [0, 10.5, 11.6], s: [1, 1.3, 0.6], g: 0.7 });
     put(b, taper(1.6, 9, 1.4, 0.6, 1), SL, { p: [0, 5.2, 9.9], r: [0.32, 0, 0], m: 1 });
-    put(b, cyl(6.6, 8.8, 4.2, 10), SD, { p: [0, 18.6, 0], m: 0.9 });
-    put(b, ring(6.9, 0.8, 12), GD, { p: [0, 20.4, 0], m: 1 });
-    for (i = 0; i < 7; i++) {   // fur mantle across the shoulders (back-heavy)
-      k = (i - 3) / 3;
-      put(b, sph(4.6, 6, 4), FUR, { p: [k * 11.5, 17.4 - abs(k) * 1.8, -7.2 + abs(k) * 3.4], s: [1.05, 0.82, 1], c2: FURD, flat: true });
-      if (i % 2) put(b, sph(3.4, 5, 4), FUR, { p: [k * 10.5, 15.2 - abs(k), -8.6 + abs(k) * 2.5], c2: FURD, flat: true });
+    for (sx = -1; sx <= 1; sx += 2) {
+      put(b, ext([0, -2.4, 1.7, 0, 0, 2.4, -1.7, 0], 0.5, 0.2), GD, { p: [sx * 7.0, 9.4, 9.45], r: [0.05, sx * 0.5, 0], m: 1 });
+      put(b, box(0.8, 5.6, 0.5), GDD, { p: [sx * 10.4, 8.4, 7.3], r: [0.05, sx * 0.85, sx * 0.25], m: 1 });
+      // shoulder-blade plates (peek out beside the cape)
+      put(b, sph(1, 8, 5), SD, { p: [sx * 7.4, 9.5, -6.2], s: [5.6, 6.4, 3.6], m: 1 });
+    }
+    put(b, cyl(7.8, 10.6, 2.6, 14), ST, { p: [0, 16.4, 0], s: [1, 1, 0.9], m: 1 });
+    put(b, cyl(6.6, 8.8, 4.2, 14), SD, { p: [0, 18.6, 0], m: 0.9 });
+    put(b, ring(6.9, 0.8, 14), GD, { p: [0, 20.4, 0], m: 1 });
+    for (i = 0; i < 11; i++) {   // fur mantle across the shoulders (back-heavy)
+      k = (i - 5) / 5;
+      put(b, sph(4.3, 6, 4), i % 2 ? FUR : FURL, { p: [k * 12.2, 17.5 - abs(k) * 2.0, -7.2 + abs(k) * 3.6], s: [1.0, 0.82, 1], c2: FURD, flat: true });
+      if (i % 2 === 0) put(b, cone(2.1, 5.6, 4), FURD, { p: [k * 11.6, 13.4 - abs(k) * 1.2, -10.0 + abs(k) * 3.0], r: [PI + 0.4, 0, k * 0.5], c2: FUR, flat: true });
+      if (i % 2) put(b, sph(3.4, 6, 4), FUR, { p: [k * 10.5, 15.0 - abs(k), -9.0 + abs(k) * 2.5], c2: FURD, flat: true });
+      else put(b, cone(1.5, 4.4, 4), FURL, { p: [k * 9.5, 20.2 - abs(k) * 1.5, -6.6 + abs(k) * 2], r: [-0.9, 0, -k * 0.5], c2: FUR, flat: true });
     }
     for (sx = -1; sx <= 1; sx += 2) {
       put(b, sph(3.6, 6, 4), FUR, { p: [sx * 8.5, 17.6, 5.2], s: [1.2, 0.7, 1], c2: FURD, flat: true });
-      put(b, cyl(2.3, 2.3, 1.1, 8), GD, { p: [sx * 7.4, 15.4, 8.4], r: [HP - 0.35, 0, 0], m: 1 });
+      put(b, cone(1.5, 4.2, 4), FURD, { p: [sx * 9.2, 15.4, 6.6], r: [PI - 0.3, 0, sx * 0.3], c2: FUR, flat: true });
+      put(b, cyl(2.3, 2.3, 1.1, 10), GD, { p: [sx * 7.4, 15.4, 8.4], r: [HP - 0.35, 0, 0], m: 1 });
     }
     put(b, box(13.5, 1.1, 0.9), GD, { p: [0, 15.3, 9.3], m: 1 });
     // layered pauldrons (their own bones: follow the arm partially)
+    var PL = [[1.5, 1.4, 0.32, 8.6, 1.1, 0.86, 1.18, ST, 0.31, 0.95, 0.9], [5.4, -1.6, 0.78, 7.6, 1.05, 0.8, 1.12, SD, 0.7, 0.71, 0.85], [7.4, -5.2, 1.1, 6.5, 1, 0.8, 1.06, ST, 0.89, 0.45, 0.8]];
     for (i = 0; i < 2; i++) {
       S = i ? 'R' : 'L'; sx = i ? -1 : 1;
       b = bone(D, 'pad' + S, 'chest', sx * d.shW, d.chest - 1.5, 0);
-      put(b, dome(8.6, 10, 4), ST, { p: [sx * 1.5, 1.4, 0], r: [0, 0, -sx * 0.32], s: [1.1, 0.86, 1.18], m: 1, c2: SD });
-      put(b, dome(8.95, 10, 4), GD, { p: [sx * 1.5 - sx * 0.31 * 0.9, 1.4 - 0.95 * 0.9, 0], r: [0, 0, -sx * 0.32], s: [1.1, 0.86, 1.18], m: 1 });
-      put(b, dome(7.6, 10, 4), SD, { p: [sx * 5.4, -1.6, 0], r: [0, 0, -sx * 0.78], s: [1.05, 0.8, 1.12], m: 1 });
-      put(b, dome(7.9, 10, 4), GD, { p: [sx * 5.4 - sx * 0.7 * 0.85, -1.6 - 0.71 * 0.85, 0], r: [0, 0, -sx * 0.78], s: [1.05, 0.8, 1.12], m: 1 });
-      put(b, dome(6.5, 10, 4), ST, { p: [sx * 7.4, -5.2, 0], r: [0, 0, -sx * 1.1], s: [1, 0.8, 1.06], m: 1 });
-      put(b, dome(6.78, 10, 4), GD, { p: [sx * 7.4 - sx * 0.89 * 0.8, -5.2 - 0.45 * 0.8, 0], r: [0, 0, -sx * 1.1], s: [1, 0.8, 1.06], m: 1 });
-      put(b, cyl(9.0, 9.0, 0.5, 10), MAIL, { p: [sx * 1.5 - sx * 0.31 * 0.7, 1.4 - 0.95 * 0.7, 0], r: [0, 0, -sx * 0.32], s: [1.08, 1, 1.16] });
-      put(b, cyl(7.9, 7.9, 0.5, 10), MAIL, { p: [sx * 5.4 - sx * 0.7 * 0.7, -1.6 - 0.71 * 0.7, 0], r: [0, 0, -sx * 0.78], s: [1.03, 1, 1.1] });
-      put(b, cyl(6.8, 6.8, 0.5, 10), MAIL, { p: [sx * 7.4 - sx * 0.89 * 0.65, -5.2 - 0.45 * 0.65, 0], r: [0, 0, -sx * 1.1], s: [0.98, 1, 1.04] });
-      put(b, cone(2.1, 8.5, 6), HN, { p: [sx * 4.6, 10.2, 0], r: [0, 0, -sx * 0.42], c2: HND });
-      put(b, cyl(2.5, 2.9, 1.6, 6), GD, { p: [sx * 2.9, 6.5, 0], r: [0, 0, -sx * 0.42], m: 1 });
-      put(b, cyl(2.7, 2.7, 1.0, 8), TC, { p: [sx * 9.6, 0.6, 0], r: [0, 0, HP - sx * 0.78], g: 0.45 });
-      put(b, ring(2.9, 0.5, 8, 4), GD, { p: [sx * 9.6, 0.6, 0], r: [0, 0, HP - sx * 0.78], m: 1 });
+      for (j = 0; j < 3; j++) {
+        k = PL[j];
+        put(b, dome(k[3], 12, 4), k[7], { p: [sx * k[0], k[1], 0], r: [0, 0, -sx * k[2]], s: [k[4], k[5], k[6]], m: 1, c2: j ? undefined : SD });
+        put(b, dome(k[3] * 1.04, 12, 3), GD, { p: [sx * k[0] - sx * k[8] * k[10], k[1] - k[9] * k[10], 0], r: [0, 0, -sx * k[2]], s: [k[4], k[5], k[6]], m: 1 });
+        if (!j) put(b, cyl(k[3] * 1.045, k[3] * 1.045, 0.5, 12), MAIL, { p: [sx * k[0] - sx * k[8] * 0.7, k[1] - k[9] * 0.7, 0], r: [0, 0, -sx * k[2]], s: [k[4] * 0.98, 1, k[6] * 0.98] });
+        par = mat4([sx * k[0], k[1], 0], [0, 0, -sx * k[2]], [k[4], k[5], k[6]]);
+        for (a = 0; a < 5; a++) { c = sx * (0.45 + a * 0.56); put(b, octa(0.48), GDD, { p: [sin(c) * k[3] * 0.95, k[3] * 0.36, cos(c) * k[3] * 0.95], par: par, m: 1 }); }
+      }
+      put(b, tor(8.3, 0.5, 3, 10, PI), SL, { p: [sx * 1.5, 1.4, 0], r: [0, HP, -sx * 0.32], s: [1.0, 0.9, 1.1], m: 1 });   // medial ridge over the top lame
+      put(b, horn([[sx * 2.9, 6.2, 0], [sx * 4.0, 9.0, 0], [sx * 5.8, 12.2, 0.4], [sx * 6.6, 14.6, 1.0]], 2.3, 0.2, 5, 7), HN, { c2: HND });
+      put(b, cyl(2.5, 2.9, 1.6, 8), GD, { p: [sx * 2.9, 6.5, 0], r: [0, 0, -sx * 0.42], m: 1 });
+      put(b, cyl(2.7, 2.7, 1.0, 10), TC, { p: [sx * 9.6, 0.6, 0], r: [0, 0, HP - sx * 0.78], g: 0.45 });
+      put(b, ring(2.9, 0.5, 10, 4), GD, { p: [sx * 9.6, 0.6, 0], r: [0, 0, HP - sx * 0.78], m: 1 });
     }
-    // helm
+    // great helm: lathed skull, bulged visor, breaths, horns, crest
     b = B.head;
-    put(b, cyl(4.2, 4.8, 3.2, 8), MAIL, { p: [0, 0.2, 0] });
-    put(b, cyl(6.7, 7.1, 10.6, 12), ST, { p: [0, 7, 0], m: 1, c2: SD });
-    put(b, dome(6.7, 12, 4), ST, { p: [0, 12.3, 0], s: [1, 0.72, 1], m: 1 });
-    put(b, cyl(7.3, 6.4, 3.2, 12), SD, { p: [0, 2.6, 0], m: 0.9 });
-    put(b, ring(7.0, 0.75, 14), GD, { p: [0, 10.6, 0], m: 1 });
-    put(b, tor(6.5, 0.85, 4, 10, PI), GD, { p: [0, 12.2, 0], r: [0, HP, 0], s: [1.04, 0.8, 1], m: 1 });
-    put(b, box(9.4, 2.4, 1.6), BLK, { p: [0, 8.2, 6.3] });
+    put(b, cyl(4.2, 4.8, 3.2, 10), MAIL, { p: [0, 0.2, 0] });
+    put(b, pkLathe([6.9, 1.7, 7.15, 4.5, 7.1, 8, 6.85, 11, 6.2, 13.6, 4.8, 15.6, 2.6, 16.8, 0.01, 17.2], 16, 10), ST, { m: 1, c2: SD });
+    put(b, cyl(7.5, 6.5, 3.0, 16), SD, { p: [0, 2.4, 0], m: 0.9 });
+    put(b, ring(7.5, 0.45, 14, 3), GD, { p: [0, 1.1, 0], m: 1 });
+    put(b, ring(7.05, 0.75, 16, 4), GD, { p: [0, 10.6, 0], m: 1 });
+    pkRivets(b, 10, 7.2, 11.6, 1, 0.5, GD, { m: 1, a0: TAU / 24 });
+    put(b, tor(6.5, 0.85, 4, 12, PI), GD, { p: [0, 12.2, 0], r: [0, HP, 0], s: [1.04, 0.8, 1], m: 1 });
+    put(b, box(9.6, 2.3, 1.6), BLK, { p: [0, 8.3, 6.35] });
+    put(b, sph(1, 12, 6), SL, { p: [0, 4.3, 3.4], s: [5.9, 3.6, 5.5], m: 1, c2: SD });                      // bevor / lower visor bulge
+    put(b, tor(5.55, 0.5, 3, 8, PI), GD, { p: [0, 4.3, 3.4], r: [0, -HP, -HP], s: [0.66, 1, 1], m: 1 });    // keel
+    put(b, box(10.2, 0.9, 1.5), SD, { p: [0, 9.75, 6.5], m: 1 });
+    put(b, box(10.0, 0.8, 1.4), SD, { p: [0, 6.95, 6.75], m: 1 });
     for (sx = -1; sx <= 1; sx += 2) {
-      put(b, box(2.9, 1.15, 0.5), GLW, { p: [sx * 2.2, 8.25, 7.0], r: [0, sx * 0.3, -sx * 0.16], g: 1.6 });
-      for (i = 0; i < 3; i++) { k = 2.0 + i * 1.25; put(b, box(0.5, 2.8, 0.5), BLK, { p: [sx * k, 4.6, sqrt(48.5 - k * k) + 0.05], r: [0, sx * k * 0.15, 0] }); }
-      put(b, horn([[sx * 6, 10.2, 0], [sx * 10.2, 11.2, 0.6], [sx * 13.2, 15, 1.8], [sx * 12.6, 21.5, 3.6]], 2.7, 0.25, 9, 7), HN, { c2: HND });
-      put(b, sph(3.1, 7, 5), GD, { p: [sx * 6.3, 10.2, 0], m: 1 });
-      put(b, cyl(0.7, 0.7, 0.6, 6), GD, { p: [sx * 5.6, 6.6, 4.1], r: [HP, 0, -sx * 0.9], m: 1 });
+      put(b, box(2.9, 1.15, 0.5), GLW, { p: [sx * 2.2, 8.3, 7.0], r: [0, sx * 0.3, -sx * 0.16], g: 1.6 });
+      for (i = 0; i < 3; i++) { k = 1.7 + i * 1.15; put(b, box(0.5, 2.5, 0.6), BLK, { p: [sx * k, 4.1, 3.4 + 5.5 * sqrt(1 - k * k / 34.8 - 0.004) + 0.02], r: [0, sx * k * 0.17, 0] }); }
+      put(b, horn([[sx * 6, 10.2, 0], [sx * 10.2, 11.2, 0.6], [sx * 13.2, 15, 1.8], [sx * 12.6, 21.5, 3.6]], 2.7, 0.25, 10, 7), HN, { c2: HND });
+      put(b, sph(3.1, 8, 5), GD, { p: [sx * 6.3, 10.2, 0], m: 1 });
+      put(b, cyl(0.8, 0.8, 0.7, 6), GD, { p: [sx * 6.0, 6.4, 4.0], r: [HP, 0, -sx * 0.9], m: 1 });
+      put(b, taper(1.0, 7.4, 4.6, 1, 0.7), SD, { p: [sx * 6.9, 5.4, 1.2], m: 1 });                            // cheek plate
     }
-    put(b, taper(1.3, 9, 1.5, 0.7, 1), GD, { p: [0, 6.3, 6.9], m: 1 });
-    put(b, horn([[0, 14.6, -1], [0, 15, -5.5], [0, 10.5, -10], [0, 3.5, -11.5]], 2.5, 0.7, 7, 6), CR, { c2: CRD, flat: true });
+    put(b, taper(1.3, 4.6, 1.6, 0.7, 1), GD, { p: [0, 9.4, 6.95], m: 1 });
+    for (i = -1; i <= 1; i++) put(b, horn([[i * 0.5, 14.6, -1], [i * 1.3, 15.6 - abs(i) * 0.8, -5.5], [i * 2.0, 10.8, -10 + abs(i)], [i * 2.4, 3.2 + abs(i) * 2, -11.8 + abs(i)]], 2.3 - abs(i) * 0.5, 0.6, 6, 5), i ? 0x9c2219 : CR, { c2: CRD, flat: true });
+    put(b, cyl(1.6, 2.2, 2.2, 8), GD, { p: [0, 16.0, -0.8], r: [-0.3, 0, 0], m: 1 });
     put(b, taper(9, 4.6, 2, 1.25, 1), SD, { p: [0, 1.6, -6.6], r: [-0.3, 0, 0], m: 0.9 });
-    // arms
+    put(b, box(10.6, 1.0, 2.3), GD, { p: [0, -0.4, -7.2], r: [-0.3, 0, 0], m: 1 });
+    // limbs
     for (i = 0; i < 2; i++) {
       S = i ? 'R' : 'L'; sx = i ? -1 : 1;
       b = B['arm' + S];
-      put(b, cyl(4.3, 3.9, d.ua, 8), MAIL, { p: [0, -d.ua / 2, 0] });
-      put(b, cyl(5.0, 4.5, 7.5, 8), ST, { p: [0, -8.6, 0], m: 1, c2: SD });
-      put(b, ring(4.85, 0.5, 10, 4), GD, { p: [0, -5.2, 0], m: 1 });
+      put(b, pkLimb(d.ua, [4.3, 4.5, 4.1, 3.9], 10, 0), MAIL, { c2: MAILD });
+      put(b, pkLimb(7.8, [4.7, 5.15, 5.0, 4.6], 12, 5), ST, { p: [0, -4.7, 0], m: 1, c2: SD });
+      put(b, ring(4.9, 0.5, 12, 3), GD, { p: [0, -5.0, 0], m: 1 });
+      put(b, taper(1.1, 6.6, 1.2, 1, 1), SL, { p: [sx * 4.75, -8.6, 0], m: 1 });
       b = B['fore' + S];
-      put(b, sph(4.5, 8, 6), ST, { m: 1 });
-      put(b, cyl(1.9, 1.9, 1.2, 6), GD, { p: [sx * 4.2, 0, 0], r: [0, 0, HP], m: 1 });
-      put(b, cone(1.7, 4.4, 5), SL, { p: [0, 0.4, -5.2], r: [-HP - 0.3, 0, 0], m: 1 });
-      put(b, cyl(4.7, 3.9, d.fa - 1.5, 8), ST, { p: [0, -d.fa / 2 - 0.5, 0], m: 1, c2: SD });
-      put(b, cyl(5.4, 4.7, 3.2, 8), SD, { p: [0, -3, 0], m: 1 });
-      put(b, ring(4.25, 0.55, 10, 4), GD, { p: [0, -d.fa + 2.6, 0], m: 1 });
-      put(b, taper(1.3, 7.5, 3.2, 1, 0.5), GD, { p: [sx * 4.5, -7, 0], m: 1 });
+      put(b, sph(4.6, 10, 6), ST, { m: 1 });
+      put(b, cyl(2.6, 2.6, 0.9, 10), SD, { p: [sx * 4.3, 0, 0], r: [0, 0, HP], m: 1 });
+      put(b, cyl(1.7, 1.7, 1.5, 8), GD, { p: [sx * 4.5, 0, 0], r: [0, 0, HP], m: 1 });
+      put(b, cone(1.7, 4.4, 6), SL, { p: [0, 0.4, -5.2], r: [-HP - 0.3, 0, 0], m: 1 });
+      put(b, pkLimb(d.fa - 1.5, [4.5, 4.95, 4.6, 4.0, 3.9], 12, 6), ST, { p: [0, -1.2, 0], m: 1, c2: SD });
+      put(b, cyl(5.4, 4.7, 3.2, 12), SD, { p: [0, -3, 0], m: 1 });
+      put(b, ring(5.35, 0.4, 12, 3), GDD, { p: [0, -1.5, 0], m: 1 });
+      put(b, ring(4.25, 0.55, 12, 3), GD, { p: [0, -d.fa + 2.6, 0], m: 1 });
+      put(b, taper(1.3, 7.5, 3.2, 1, 0.5), GD, { p: [sx * 4.55, -7.4, 0], m: 1 });
+      pkRivets(b, 4, 4.75, -6.0, 1, 0.5, GD, { m: 1, a0: sx > 0 ? PI + 0.5 : -0.5 + PI, arc: 1.0 });
       b = B['hand' + S];
-      put(b, cyl(4.5, 4.0, 2.4, 8), SD, { p: [0, -0.3, 0], m: 1 });
-      put(b, box(5.2, 5.4, 5.6), SD, { p: [0, -3.6, 0.2], m: 0.9 });
-      put(b, box(5.7, 2.2, 6.1), ST, { p: [0, -4.4, 0.2], m: 1 });
-      put(b, box(1.8, 3.2, 2.2), SD, { p: [-sx * 2.4, -2.6, 3.2], m: 0.9 });
+      put(b, pkLathe([4.0, -1.5, 4.7, 0.2, 5.0, 1.6], 12), SD, { m: 1 });
+      put(b, ring(4.95, 0.4, 12, 3), GD, { p: [0, 1.5, 0], m: 1 });
+      pkGrip(b, sx, ST, SD, { s: 1.45, m: 1, gy: -3.4, gz: 0.4, cr: 3.9, k: GD });
       b = B['leg' + S];
-      put(b, cyl(6.1, 5.0, d.ul, 8), MAIL, { p: [0, -d.ul / 2, 0] });
-      put(b, cyl(6.8, 5.6, d.ul - 6, 8), ST, { p: [0, -d.ul / 2 - 1.5, 0.7], m: 1, c2: SD });
-      put(b, ring(6.3, 0.55, 10, 4), GD, { p: [0, -6.2, 0.7], m: 1 });
+      put(b, pkLimb(d.ul, [6.0, 6.2, 5.5, 5.0], 10, 0), MAIL, { c2: MAILD });
+      put(b, pkLimb(d.ul - 6, [6.5, 6.95, 6.5, 5.9, 5.6], 12, 6), ST, { p: [0, -4.5, 0.7], m: 1, c2: SD });
+      put(b, ring(6.45, 0.55, 12, 3), GD, { p: [0, -5.6, 0.7], m: 1 });
+      put(b, taper(1.2, d.ul - 9, 1.3, 0.8, 1), SL, { p: [0, -d.ul / 2 - 1.4, 7.2], r: [-0.04, 0, 0], m: 1 });
+      put(b, ring(5.75, 0.45, 12, 3), LE, { p: [0, -15.2, 0.6] });
+      put(b, box(1.6, 1.5, 0.8), GD, { p: [sx * 5.5, -15.2, 2.4], r: [0, sx * 1.1, 0], m: 1 });
       b = B['shin' + S];
-      put(b, sph(5.5, 8, 6), ST, { p: [0, 0, 0.6], m: 1 });
-      put(b, taper(1.5, 6, 3.6, 0.6, 0.5), GD, { p: [0, 0.8, 5.4], m: 1 });
-      put(b, cyl(5.7, 4.3, d.ll - 2, 8), ST, { p: [0, -d.ll / 2 - 0.5, 0], m: 1, c2: SD });
-      put(b, ring(5.55, 0.6, 10, 4), GD, { p: [0, -4, 0], m: 1 });
-      put(b, box(1.3, d.ll - 7, 1.3), GD, { p: [0, -d.ll / 2 - 1, 4.75], r: [0.075, 0, 0], m: 1 });
+      put(b, sph(5.6, 10, 6), ST, { p: [0, 0, 0.6], m: 1, c2: SD });
+      put(b, cyl(3.4, 3.4, 0.9, 10), SD, { p: [sx * 5.3, 0, 0.3], r: [0, 0, HP], s: [1, 1, 1], m: 1 });
+      put(b, octa(1.2), GD, { p: [sx * 5.9, 0, 0.3], s: [0.6, 1, 1], m: 1 });
+      put(b, taper(1.5, 6, 3.6, 0.6, 0.5), GD, { p: [0, 0.8, 5.5], m: 1 });
+      put(b, pkLimb(d.ll - 2, [5.3, 5.9, 5.5, 4.7, 4.4], 12, 6), ST, { p: [0, -1.4, 0], s: [1, 1, 1.06], m: 1, c2: SD });
+      put(b, ring(5.75, 0.6, 12, 3), GD, { p: [0, -4.2, 0], s: [1, 1, 1.06], m: 1 });
+      put(b, box(1.3, d.ll - 7, 1.3), GD, { p: [0, -d.ll / 2 - 1.4, 4.85], r: [0.085, 0, 0], m: 1 });
+      for (j = 0; j < 3; j++) put(b, octa(0.5), GD, { p: [sx * (5.5 - j * 0.42), -6.5 - j * 3.4, 0.2], m: 1 });
+      // sabaton: heel, overlapping lames, pointed toe
       b = B['foot' + S];
-      put(b, cyl(4.6, 5.0, 2.4, 8), SD, { p: [0, 0.2, 0], m: 0.9 });
-      put(b, box(7.2, 4.6, 8), SD, { p: [0, -2.3, -0.4], m: 0.9 });
-      put(b, taper(6.8, 3.4, 7, 0.9, 1), ST, { p: [0, -3.0, 6.2], m: 1 });
-      put(b, sph(3.4, 8, 5), ST, { p: [0, -3.3, 9.4], s: [1, 0.6, 1.1], m: 1 });
-      put(b, box(7.5, 1.1, 15.6), BLK, { p: [0, -4.6, 2.8] });
-      put(b, box(7.3, 0.8, 1.4), GD, { p: [0, -1.4, 6.4], m: 1 });
+      put(b, cyl(4.6, 5.0, 2.4, 12), SD, { p: [0, 0.2, 0], m: 0.9 });
+      put(b, sph(3.9, 10, 6), SD, { p: [0, -2.2, -0.9], s: [0.95, 0.74, 1.12], m: 0.9 });
+      for (j = 0; j < 3; j++) put(b, sph(1, 10, 5), j % 2 ? SD : ST, { p: [0, -2.55 - j * 0.28, 2.2 + j * 3.0], s: [3.8 - j * 0.36, 2.5 - j * 0.38, 2.9], m: 1 });
+      put(b, cone(2.75, 5.0, 10), ST, { p: [0, -3.6, 12.2], r: [HP, 0, 0], s: [1, 1, 0.55], m: 1 });
+      put(b, box(7.0, 0.9, 12.6), BLK, { p: [0, -4.7, 2.6] });
+      put(b, box(5.6, 1.3, 3.4), BLK, { p: [0, -4.5, -2.6] });
+      put(b, tor(3.75, 0.42, 3, 8, PI), GD, { p: [0, -2.75, 4.3], s: [1, 0.66, 1], m: 1 });
+      put(b, cone(0.9, 3.2, 5), GD, { p: [0, -2.2, -5.6], r: [-HP - 0.2, 0, 0], m: 1 });
     }
-    // cape (4 swinging segments)
+    // cape (4 swinging segments) with gold border, hem band and crest
     var cw = [25, 28.5, 31.5, 34, 35.5], cc = [CR, 0xa5241b, 0x931e17, 0x7f1912, CRD];
     var cp = chain(D, 'cape', 'chest', 0, 17.2, -11.0, [17, 17, 17, 16], 'back', { rest: 0.10, stream: 0.8 });
-    for (i = 0; i < 4; i++) put(cp[i], panel(cw[i], cw[i + 1], 17.4, 8, 2, 5.5 + i * 0.6, i === 3 ? 6.5 : 0), cc[i], { c2: cc[i + 1] });
+    for (i = 0; i < 4; i++) {
+      c = 5.5 + i * 0.6; w0 = cw[i]; w1 = cw[i + 1];
+      put(cp[i], panel(w0, w1, 17.4, 10, 2, c, i === 3 ? 6.5 : 0), cc[i], { c2: cc[i + 1] });
+      k = 4 * c * (0.25 - (0.5 - 1.7 / w0) * (0.5 - 1.7 / w0));   // z rise of the panel across its outer 1.7 units
+      for (sx = -1; sx <= 1; sx += 2) put(cp[i], panel(1.5, 1.5, i === 3 ? 16.2 : 17.4, 1, 1, 0), i < 2 ? GD : GDD, { p: [sx * (w0 / 2 - 0.95), 0, c - k * 0.55 - 0.8], r: [0, -sx * Math.atan(k / 1.7), sx * Math.atan((w1 - w0) / 2 / 17.4)], m: 0.8 });
+    }
     put(cp[0], box(21, 1.6, 0.9), GD, { p: [0, -1.2, -0.3], m: 1 });
     put(cp[1], ext([0, -7.5, 6, 0, 0, 7.5, -6, 0], 0.5, 0), GD, { p: [0, -7.5, -0.45], m: 1 });
     put(cp[1], ext([0, -5.6, 4.4, 0, 0, 5.6, -4.4, 0], 0.5, 0), TC, { p: [0, -7.5, -0.75], g: 0.4 });
+    for (sx = -1; sx <= 1; sx += 2) put(cp[1], ext([0, -2.6, 1.9, 0, 0, 2.6, -1.9, 0], 0.4, 0), GDD, { p: [sx * 8.6, -7.5, 0.55], m: 0.8 });
+    put(cp[3], panel(33.2, 34.2, 1.5, 10, 1, 7.3), GDD, { p: [0, -9.6, -0.3], m: 0.8 });
+    put(cp[3], panel(33.4, 34.0, 0.6, 10, 1, 7.3), GD, { p: [0, -12.0, -0.3], m: 0.8 });
     // tabard
     var tb = chain(D, 'tab', 'hips', 0, 3.8, 8.7, [12, 12.5], 'front', { amp: 0.7 });
-    put(tb[0], panel(10.5, 11, 12.4, 2, 1, -0.8), CR, { c2: 0x9a2019 });
+    put(tb[0], panel(10.5, 11, 12.4, 3, 1, -0.8), CR, { c2: 0x9a2019 });
     put(tb[0], ext([0, -3.4, 2.6, 0, 0, 3.4, -2.6, 0], 0.4, 0), GD, { p: [0, -6.5, 0.35], m: 1 });
     put(tb[1], panel(11, 9.5, 12.5, 4, 1, -0.8, 3.2), 0x9a2019, { c2: CRD });
     put(tb[1], box(10.2, 1.3, 0.5), GD, { p: [0, -9.6, 0.25], m: 1 });
+    for (sx = -1; sx <= 1; sx += 2) { put(tb[0], box(0.8, 12.2, 0.4), GDD, { p: [sx * 4.75, -6.2, 0.1], m: 0.8 }); put(tb[1], box(0.8, 9.2, 0.4), GDD, { p: [sx * 4.75, -4.6, 0.1], r: [0, 0, -sx * 0.05], m: 0.8 }); }
     // greatsword
     b = bone(D, 'weapon', 'handR', 0, -3.4, 0.4); b.rot = [HP, 0, 0];
-    put(b, cyl(1.3, 1.3, 17, 6), LE, { p: [0, -6, 0] });
-    for (i = 0; i < 5; i++) put(b, ring(1.45, 0.38, 6, 4), 0x2a1c14, { p: [0, -12.5 + i * 3.1, 0] });
-    put(b, sph(2.4, 7, 5), GD, { p: [0, -15.6, 0], m: 1 });
-    put(b, cone(1.3, 3, 5), GD, { p: [0, -18.6, 0], r: [PI, 0, 0], m: 1 });
-    put(b, box(20, 2.5, 3.1), GD, { p: [0, 3.7, 0], m: 1 });
+    put(b, cyl(1.3, 1.3, 17, 8), LE, { p: [0, -6, 0] });
+    for (i = 0; i < 7; i++) put(b, ring(1.42, 0.36, 6, 3), LED, { p: [0, -13.0 + i * 2.2, 0], r: [0, 0, 0.3] });
+    put(b, cyl(1.7, 1.7, 0.9, 8), GD, { p: [0, -14.3, 0], m: 1 });
+    put(b, sph(2.4, 8, 5), GD, { p: [0, -16.2, 0], s: [1, 1, 0.8], m: 1 });
+    put(b, octa(1.0), TC, { p: [0, -16.2, 1.7], s: [1, 1, 0.5], g: 0.6 }); put(b, octa(1.0), TC, { p: [0, -16.2, -1.7], s: [1, 1, 0.5], g: 0.6 });
+    put(b, cone(1.3, 3, 6), GD, { p: [0, -19.2, 0], r: [PI, 0, 0], m: 1 });
+    put(b, cyl(1.8, 1.5, 1.4, 8), GD, { p: [0, 2.0, 0], m: 1 });
+    put(b, ext([-10.5, -1.2, 10.5, -1.2, 12.4, 0.6, 10.2, 1.5, 3.2, 1.3, 2.4, 3.0, -2.4, 3.0, -3.2, 1.3, -10.2, 1.5, -12.4, 0.6], 2.6, 0.35), GD, { p: [0, 3.7, 0], m: 1 });
     for (sx = -1; sx <= 1; sx += 2) {
-      put(b, cone(1.9, 4.6, 5), GD, { p: [sx * 11.8, 4.4, 0], r: [0, 0, -sx * 1.15], m: 1 });
-      put(b, sph(1.4, 6, 4), 0xff5a3a, { p: [0, 3.7, sx * 1.9], g: 1.0 });
+      put(b, cone(1.9, 4.6, 6), GD, { p: [sx * 12.6, 4.6, 0], r: [0, 0, -sx * 1.15], m: 1 });
+      put(b, sph(1.4, 7, 5), 0xff5a3a, { p: [0, 3.9, sx * 1.9], g: 1.0 });
+      put(b, box(4.6, 0.5, 3.4), GDD, { p: [sx * 6.6, 3.9, 0], m: 1 });
     }
-    put(b, sph(2.6, 8, 5), ST, { p: [0, 3.7, 0], s: [1, 1, 0.75], m: 1 });
+    put(b, sph(2.6, 8, 5), ST, { p: [0, 3.9, 0], s: [1, 1, 0.75], m: 1 });
     put(b, ext([-4.2, 0, 4.2, 0, 4.9, 6, 3.7, 10.5, 3.5, 52, 0, 64, -3.5, 52, -3.7, 10.5, -4.9, 6], 1.1, 0.55), SL, { p: [0, 4.9, 0], m: 1 });
-    put(b, box(1.7, 40, 2.4), SD, { p: [0, 31, 0], m: 0.9 });
-    for (i = 0; i < 3; i++) put(b, box(1.15, 1.15, 2.7), GLW, { p: [0, 19 + i * 9, 0], r: [0, 0, PI / 4], g: 1.1 });
+    put(b, ext([-2.6, 0, 2.6, 0, 3.2, 5.5, 2.3, 9.5, -2.3, 9.5, -3.2, 5.5], 2.3, 0.2), SD, { p: [0, 5.2, 0], m: 1 });   // ricasso
+    put(b, box(1.7, 40, 2.4), SD, { p: [0, 33, 0], m: 0.9 });
+    put(b, taper(1.7, 5, 2.4, 0.1, 1), SD, { p: [0, 55.5, 0], m: 0.9 });
+    for (i = 0; i < 4; i++) put(b, box(1.15, 1.15, 2.7), GLW, { p: [0, 19 + i * 8, 0], r: [0, 0, PI / 4], g: 1.1 });
     bone(D, 'grip2', 'weapon', 0, -9.5, 0);
     D.ik = { side: 'L', target: 'grip2' };
     D.drops.push({ bone: 'weapon', hand: 'handR', x: -30, z: 4, yaw: 0.45, y: 1.6 });
@@ -379,121 +489,399 @@
     return finalize(D);
   }
 
+  /* ── caster kit (arcanist / lightwarden / blightcaller) ── */
+  // surface of revolution from a flat [r,y,...] profile (either direction); welded seam, smooth normals; repeat a point for a hard crease
+  function lathe(pr, n, t0, tl, inv) {
+    n = n || 12;
+    var np = pr.length / 2, full = tl === undefined || tl >= TAU - 1e-4, cols = full ? n : n + 1, pos = [], idx = [], i, j, th, a, b2, c, e,
+      up = pr[pr.length - 1] > pr[1];
+    if (inv) up = !up;
+    for (i = 0; i < cols; i++) { th = (t0 || 0) + (full ? TAU : tl) * i / n; for (j = 0; j < np; j++) pos.push(pr[j * 2] * sin(th), pr[j * 2 + 1], pr[j * 2] * cos(th)); }
+    for (i = 0; i < n; i++) for (j = 0; j < np - 1; j++) {
+      a = i * np + j; b2 = ((i + 1) % cols) * np + j; c = a + 1; e = b2 + 1;
+      if (up) idx.push(a, b2, c, c, b2, e); else idx.push(a, c, b2, c, e, b2);
+    }
+    var g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals(); return g;
+  }
+  // pleated cloth ring hanging from y=0 to -h: radius rT→rB, fold depth o.a0→o.a1 (fraction of the radius), o.F folds, o.off radial offset
+  // (trim layers follow the same folds), o.v0..o.v1 sub-band, o.t0/o.tl arc (0 = front, +z), o.hem = wavy bottom edge
+  function foldF(th, F, ph) { return 0.6 * cos(F * th + ph) + 0.28 * cos(2 * F * th + 1.3 + ph * 2) + 0.22 * cos(3 * th + 0.7); }
+  function robeR(th, v, rT, rB, o) { return (rT + (rB - rT) * v) * (1 + ((o.a0 || 0) + ((o.a1 || 0) - (o.a0 || 0)) * v) * foldF(th, o.F || 7, o.ph || 0)) + (o.off || 0); }
+  function robe(rT, rB, h, o) {
+    var n = o.n || 40, ny = o.ny || 2, t0 = o.t0 || 0, tl = o.tl === undefined ? TAU : o.tl, full = tl >= TAU - 1e-4, cols = full ? n : n + 1,
+      v0 = o.v0 || 0, v1 = o.v1 === undefined ? 1 : o.v1, pos = [], idx = [], i, j, th, v, r, a, b2, c, e;
+    for (i = 0; i < cols; i++) {
+      th = t0 + tl * i / n;
+      for (j = 0; j <= ny; j++) {
+        v = v0 + (v1 - v0) * j / ny; r = robeR(th, v, rT, rB, o);
+        pos.push(r * sin(th), -v * h - (o.hem && j === ny ? o.hem * (0.5 + 0.5 * foldF(th, o.F || 7, (o.ph || 0) + 1.1)) : 0), r * cos(th));
+      }
+    }
+    for (i = 0; i < n; i++) for (j = 0; j < ny; j++) { a = i * (ny + 1) + j; b2 = ((i + 1) % cols) * (ny + 1) + j; c = a + 1; e = b2 + 1; idx.push(a, c, b2, c, e, b2); }
+    var g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals(); return g;
+  }
+  // faceted bipyramid crystal (n sides, girdle radius r, tip heights up/down, girdle band height gh)
+  function gem(r, up, dn, n, gh) {
+    var pr = gh ? [0, -dn - gh / 2, r, -gh / 2, r, gh / 2, 0, up + gh / 2] : [0, -dn, r, 0, 0, up], g = lathe(pr, n || 6).toNonIndexed();
+    g.deleteAttribute('normal'); g.userData.flat = true; return g;
+  }
+  // sculpted head: skull with jaw taper, brow ridge, eye sockets, cheekbones, chin. ≈ 4 wide / 5 tall half extents, centred on the origin, facing +z
+  function skullGeo(o) {
+    o = o || NOOPT;
+    var g = new THREE.SphereGeometry(1, 22, 16); g.rotateY(-HP);
+    var a = g.attributes.position, i, x, y, z, k, w, dd, ax, gaunt = o.gaunt || 0;
+    function gs(dx, dy, s) { return Math.exp(-(dx * dx + dy * dy) / (s * s)); }
+    for (i = 0; i < a.count; i++) {
+      x = a.getX(i); y = a.getY(i); z = a.getZ(i); ax = abs(x); w = sat(z * 2.2); dd = 0;
+      dd -= 0.085 * gs(ax - 0.36, y - 0.1, 0.17) * w;                       // eye sockets
+      dd += 0.055 * Math.exp(-(y - 0.3) * (y - 0.3) / 0.012) * sat(1.3 - ax * 1.5) * w;   // brow ridge
+      dd += 0.05 * gs(ax - 0.56, y + 0.12, 0.2) * w;                        // cheekbones
+      dd -= (0.03 + gaunt * 0.07) * gs(ax - 0.5, y + 0.48, 0.2) * w;        // hollow of the cheek
+      dd += 0.045 * gs(ax, y + 0.42, 0.26) * w;                             // muzzle
+      dd += 0.1 * gs(ax, y + 0.86, 0.26) * w;                               // chin
+      k = sat(-y - 0.05); x *= 1 - (0.34 + gaunt * 0.08) * k * k;           // jaw taper
+      if (y < 0 && z < 0) z *= 1 - 0.25 * k;                                 // nape tucks in
+      x *= 1 + dd; y *= 1 + dd; z *= 1 + dd;
+      a.setXYZ(i, x * 3.95, y * 5.0, z * 4.35);
+    }
+    g.computeVertexNormals(); return g;
+  }
+  // full face on the head bone: neck, sculpted skull, nose, lips, modelled eyes with lids and brows.
+  // o: {skin, skinD, eye (iris colour), eyeG (iris glow), white, brow, lip, lid, gaunt, noEyes, noBrow}
+  function faceHi(b, o) {
+    var sk = o.skin, skD = o.skinD, sx;
+    put(b, cyl(2.25, 2.75, 4.2, 10), skD, { p: [0, 0.9, -0.2] });
+    put(b, skullGeo(o), sk, { p: [0, 6.6, 0.9], c2: skD });
+    put(b, taper(1.15, 2.5, 1.3, 0.55, 0.45), sk, { p: [0, 6.25, 5.2], r: [-0.12, 0, 0] });      // nose bridge
+    put(b, sph(0.66, 6, 4), sk, { p: [0, 5.15, 5.75], s: [1, 0.85, 1] });                        // tip
+    for (sx = -1; sx <= 1; sx += 2) {
+      put(b, sph(0.44, 5, 3), skD, { p: [sx * 0.55, 4.98, 5.32] });                              // nostril wings
+      if (o.noEyes) continue;
+      put(b, sph(0.8, 7, 4), o.white === undefined ? 0xf3efe6 : o.white, { p: [sx * 1.62, 7.12, 4.52], s: [1.22, 0.8, 0.6] });
+      put(b, sph(0.46, 6, 4), o.eye, { p: [sx * 1.6, 7.1, 4.86], s: [1, 1, 0.5], g: o.eyeG || 0 });
+      put(b, sph(0.2, 4, 3), o.pupil === undefined ? 0x0c0c14 : o.pupil, { p: [sx * 1.59, 7.1, 5.06], s: [1, 1, 0.4], g: o.eyeG ? o.eyeG * 1.2 : 0 });
+      put(b, sph(0.92, 7, 3, 0, TAU, 0, HP * 0.8), o.lid === undefined ? skD : o.lid, { p: [sx * 1.62, 7.16, 4.5], s: [1.26, 0.9, 0.7], r: [o.lidA === undefined ? 0.05 : o.lidA, 0, 0] });   // upper lid
+      if (!o.noBrow) put(b, taper(2.1, 0.5, 0.6, 0.8, 0.7), o.brow, { p: [sx * 1.7, 8.28, 4.92], r: [0.1, sx * 0.28, -sx * (o.browA === undefined ? 0.16 : o.browA)] });
+    }
+    if (!o.noLip) {
+      put(b, sph(1.0, 6, 3), o.lip, { p: [0, 4.02, 5.02], s: [1.05, 0.26, 0.5] });
+      put(b, sph(1.0, 6, 3), o.lip, { p: [0, 3.62, 4.92], s: [0.82, 0.3, 0.5] });
+      put(b, box(1.7, 0.14, 0.3), 0x4a2a26, { p: [0, 3.83, 5.3] });
+    }
+  }
+  // hood whose face opening is a clean circle (sphere pole turned to +z): shell, dark lining and a rolled rim.
+  // o: {R, y, z, open, tilt, s:[x,y,z], col, col2, inner, rim, rimR, rimM, rimG}
+  function hoodHi(b, o) {
+    var R = o.R, g = sph(R, 28, 14, 0, TAU, o.open, PI - o.open), q = { p: [0, o.y, o.z], r: [o.tilt || 0, 0, 0], s: o.s || 1, c2: o.col2 };
+    g.rotateX(HP); put(b, g, o.col, q);
+    g = sph(R - 0.45, 12, 5, 0, TAU, o.open + 0.04, PI - o.open - 0.04); g.rotateX(HP);   // lining (faces inward)
+    var ia = g.index.array, i, t; for (i = 0; i < ia.length; i += 3) { t = ia[i]; ia[i] = ia[i + 1]; ia[i + 1] = t; }
+    g.computeVertexNormals();
+    put(b, g, o.inner, { p: [0, o.y, o.z], r: [o.tilt || 0, 0, 0], s: o.s || 1 });
+    g = tor(R * sin(o.open) + 0.1, o.rimR || 0.55, 6, 28); g.translate(0, 0, R * cos(o.open));
+    put(b, g, o.rim, { p: [0, o.y, o.z], r: [o.tilt || 0, 0, 0], s: o.s || 1, m: o.rimM || 0, g: o.rimG || 0 });
+  }
+  // modelled hand on a hand bone (wrist at the origin, fingers toward -y). m = medial side (+1 right hand, -1 left).
+  // grip: fingers wrapped round a shaft running along z through (0,-2.7,0.4); otherwise relaxed and open. Returns fingertip positions.
+  function hand(b, m, col, colD, grip, g) {
+    var i, z, tips = [], q;
+    function P(geo, c, o) { o.g = g || 0; put(b, geo, c, o); }
+    P(cyl(1.7, 1.95, 1.8, 8), colD, { p: [0, -0.4, 0], s: [0.82, 1, 1.05] });
+    if (grip) {
+      P(sph(2.2, 8, 6), col, { p: [-m * 1.55, -2.7, 0.35], s: [0.55, 1.0, 1.2], c2: colD });
+      for (i = 0; i < 4; i++) {
+        z = -1.45 + i * 1.2;
+        P(box(1.9, 1.05, 1.06), col, { p: [-m * 1.0, -4.05, z], r: [0, 0, -m * 0.72] });
+        P(box(1.9, 1.0, 1.02), col, { p: [m * 0.45, -4.5, z], r: [0, 0, m * 0.16] });
+        P(box(1.6, 0.95, 0.98), colD, { p: [m * 1.62, -3.55, z], r: [0, 0, m * 1.25] });
+                tips.push([m * 1.8, -2.8, z]);
+      }
+      P(box(2.3, 1.05, 1.15), col, { p: [-m * 0.35, -1.3, 2.2], r: [0, m * 0.25, m * 0.12] });
+      P(box(1.5, 0.95, 1.05), colD, { p: [m * 1.2, -1.35, 2.75], r: [0, m * 0.5, -m * 0.3] });
+    } else {
+      P(sph(2.15, 8, 6), col, { p: [0, -2.6, 0], s: [0.5, 1.1, 1.12], c2: colD });
+      for (i = 0; i < 4; i++) {
+        z = -1.5 + i * 1.08; q = i === 0 || i === 3 ? 0.88 : 1;
+        P(box(0.95, 2.1 * q, 0.96), col, { p: [m * 0.3, -5.2, z], r: [0, 0, m * 0.22] });
+        P(box(0.85, 1.8 * q, 0.88), colD, { p: [m * 1.05, -6.75 * (0.94 + 0.06 * q), z], r: [0, 0, m * 0.62] });
+                tips.push([m * 1.65, -7.45 * (0.94 + 0.06 * q), z]);
+      }
+      P(box(1.0, 2.2, 1.05), col, { p: [m * 0.5, -2.6, 2.2], r: [0.55, 0, m * 0.25] });
+      P(box(0.85, 1.6, 0.9), colD, { p: [m * 0.85, -4.0, 3.2], r: [0.3, 0, m * 0.3] });
+      tips.push([m * 1.0, -4.8, 3.5]);
+    }
+    return tips;
+  }
+  // little stroke glyphs for rune bands (local XY plane, facing +z of `par`)
+  var RUNES = [[[0, 0, 2.4, HP], [0.5, 0.5, 1.3, 0.7], [0.5, -0.4, 1.3, -0.7]], [[-0.55, 0, 2.4, HP], [0.55, 0, 2.4, HP], [0, 0, 1.5, 0.6]], [[0, 0, 2.4, HP], [0, 0.55, 1.6, 0], [0, -0.5, 1.0, 0]],
+    [[0, 0, 2.3, 0.85], [0, 0, 2.3, -0.85]], [[-0.4, 0, 2.4, HP], [0.25, 0.55, 1.3, -0.8], [0.25, -0.55, 1.3, 0.8]], [[0, 0.5, 1.5, 0.8], [0, 0.5, 1.5, -0.8], [0, -0.5, 1.3, HP]]];
+  function rune(b, i, col, par, sc, o) {
+    var Rn = RUNES[i % RUNES.length], j, s; sc = sc || 1; o = o || NOOPT;
+    for (j = 0; j < Rn.length; j++) { s = Rn[j]; put(b, box(s[2] * sc, 0.36 * sc, o.th || 0.3), col, { p: [s[0] * sc, s[1] * sc, 0], r: [o.tilt || 0, 0, s[3]], par: par, g: o.g || 0, m: o.m || 0 }); }
+  }
+  // hard-bound book lying in the local XZ plane... closed: spine along z at -x, w×t×l
+  function bookClosed(b, par, w, t, l, cov, covD, page, metal, gemc, gg) {
+    put(b, box(w, t, l), cov, { par: par, c2: covD });
+    put(b, box(w - 0.5, t - 0.7, l + 0.02), page, { p: [0.35, 0, 0], par: par });
+    put(b, box(w - 0.5, t - 0.7, l - 0.6), page, { p: [0.36, 0, 0], s: [1, 1, 1.06], par: par });
+    put(b, cyl(t / 2 + 0.05, t / 2 + 0.05, l + 0.1, 6), cov, { p: [-w / 2, 0, 0], r: [HP, 0, 0], s: [0.5, 1, 1], par: par });
+    for (var i = 0; i < 4; i++) put(b, box(1.5, t + 0.25, 1.5), metal, { p: [(i & 1 ? 1 : -1) * (w / 2 - 0.65), 0, (i & 2 ? 1 : -1) * (l / 2 - 0.65)], par: par, m: 1 });
+    for (i = -1; i <= 1; i += 2) put(b, box(w + 0.2, t + 0.3, 0.55), metal, { p: [0, 0, i * l * 0.2], par: par, m: 1 });
+    put(b, box(1.3, t * 0.7, 1.6), metal, { p: [w / 2 + 0.25, 0, 0], par: par, m: 1 });
+    for (i = -1; i <= 1; i += 2) {
+      put(b, cyl(1.3, 1.3, 0.3, 8), metal, { p: [0.2, i * (t / 2 + 0.12), 0], par: par, m: 1 });
+      put(b, gem(0.85, 0.5, 0.01, 6), gemc, { p: [0.2, i * (t / 2 + 0.25), 0], r: [i > 0 ? 0 : PI, 0, 0], par: par, g: gg || 0 });
+    }
+  }
+  // soft boot on a foot bone (ankle at the origin, ground at y = -4). o: {col, colD, sole, curl (0..1 curled toe), len}
+  function shoe(f, o) {
+    var c = o.curl || 0, L = o.len || 1;
+    put(f, lathe([2.55, -1.6, 2.75, 0.2, 3.05, 1.5, 3.35, 2.0, 3.0, 2.1], 10), o.col, { c2: o.colD });
+    put(f, sph(2.6, 8, 5), o.col, { p: [0, -2.25, 1.2], s: [0.88, 0.7, 1.7], c2: o.colD });
+    put(f, sph(2.3, 7, 4), o.col, { p: [0, -2.0, -1.0], s: [0.9, 0.85, 0.9], c2: o.colD });
+    put(f, horn([[0, -2.55, 3.4], [0, -2.8, 5.6 * L], [0, -2.75 + c * 0.9, 7.6 * L], [0, -2.3 + c * 2.6, (8.9 - c * 0.5) * L]], 2.05, 0.32, 5, 7), o.col, { c2: o.colD });
+    put(f, box(4.3, 0.75, 7.4), o.sole, { p: [0, -3.72, 1.7] });
+    put(f, box(3.7, 1.3, 2.5), o.sole, { p: [0, -3.45, -1.6] });
+  }
+  /* ── end caster kit ── */
+
   /* ═════════════════════════════ ARCANIST ═════════════════════════════ */
   function buildArcanist(team) {
     var TC = teamHex(team);
-    var RB = 0x3350b8, RD = 0x1c2670, VI = 0x7446cf, VID = 0x45278c, SI = 0xd5dcee, SK = 0xe8b890, SKD = 0xc48a66, LE = 0x5a3d2a, LED = 0x38241a,
-      CY = 0x9be7ff, GD = 0xe9b44c, WD = 0x4a2f22, INK = 0x10122c, TAN = 0xcdb48a;
+    var RB = 0x3350b8, RM = 0x2a419f, RD = 0x1c2670, VI = 0x7446cf, VID = 0x45278c, VIK = 0x351d70, SI = 0xd5dcee, SID = 0x8d95b4, SK = 0xe8b890, SKD = 0xc48a66, LE = 0x5a3d2a, LED = 0x38241a,
+      CY = 0x9be7ff, GD = 0xe9b44c, GDD = 0xb8862e, WD = 0x4a2f22, WDD = 0x2e1c14, INK = 0x10122c, TAN = 0xcdb48a, HAIR = 0xe6e9f6, HAIRD = 0xb4bbd4, GLV = 0xa9dcff, GLVD = 0x7fb4ea, TR = 0x1b1d3a;
     var D = newDef({ ul: 19, ll: 17, fh: 4, spine: 8, chest: 15, neck: 2, shW: 8.2, legX: 3.6, ua: 13, fa: 12 });
-    var B = skeleton(D), d = D.dims, i, sx, S, b, k, a;
+    var B = skeleton(D), d = D.dims, i, j, sx, S, b, k, a, pm, r, m;
     D.sty = { stride: 0.5, knee: 0.9, lean: 0.16, bounce: 0.9, arm: 0.3, back: 8, run: 1, robe: 1, head: 1.12 };
+    /* hips: pelvis, tooled belt with gem buckle, pouches, vials, scroll case and a strapped spellbook at the back */
     b = B.hips;
-    put(b, cyl(7.3, 7.7, 6.5, 10), RD, { s: [1, 1, 0.82] });
-    put(b, cyl(8.0, 8.0, 2.5, 12), LE, { p: [0, 3.5, 0], s: [1, 1, 0.82] });
-    put(b, box(3.2, 3.3, 1.1), SI, { p: [0, 3.5, 6.6], m: 1 });
-    put(b, octa(1.2), CY, { p: [0, 3.5, 7.3], s: [1, 1, 0.5], g: 1 });
-    put(b, box(3.6, 4.2, 2.8), LE, { p: [5.9, 1.2, 4.4], r: [0, 0.65, 0], c2: LED });
-    put(b, box(3.8, 1.2, 3.0), LED, { p: [5.9, 3.0, 4.4], r: [0, 0.65, 0] });
-    put(b, box(3.2, 3.6, 2.6), LE, { p: [-7.2, 1.0, 2.2], r: [0, -1.1, 0], c2: LED });
-    put(b, cyl(1.05, 1.3, 3.4, 6), 0xc07bff, { p: [-4.4, 0.6, 6.2], g: 0.9 });
-    put(b, cyl(0.7, 0.7, 1.2, 5), TAN, { p: [-4.4, 2.8, 6.2] });
-    put(b, cyl(1.7, 1.7, 10, 7), TAN, { p: [0, 2.0, -7.4], r: [0, 0, HP + 0.15] });
-    for (sx = -1; sx <= 1; sx += 2) put(b, cyl(2.0, 2.0, 1.4, 7), SI, { p: [sx * 5.2, 2.0 + sx * 0.78, -7.4], r: [0, 0, HP + 0.15], m: 1 });
-    // skirt: 3 swaying rings + inner violet front stripe + rune hem
-    var sk = chain(D, 'sk', 'hips', 0, 1.2, 0, [13, 13, 12.5], 'skirt');
-    var sr = [7.7, 11.0, 14.2, 17.2], sc = [RB, 0x2c45a6, 0x263b94, RD];
-    for (i = 0; i < 3; i++) {
-      put(sk[i], cylO(sr[i], sr[i + 1], 13.2, 14), sc[i], { c2: sc[i + 1], s: [1, 1, 0.9] });
-      put(sk[i], cylO(sr[i] + 0.2, sr[i + 1] + 0.2, 13.2, 3, -0.3, 0.6), VI, { c2: VID, s: [1, 1, 0.9] });
-      for (sx = -1; sx <= 1; sx += 2) put(sk[i], cylO(sr[i] + 0.3, sr[i + 1] + 0.3, 13.2, 1, sx * 0.34 - 0.04, 0.08), SI, { s: [1, 1, 0.9], m: 0.6 });
-    }
-    put(sk[2], cylO(17.0, 17.5, 2.0, 14), SI, { p: [0, -11.3, 0], s: [1, 1, 0.9], m: 0.7 });
-    put(sk[2], cylO(16.3, 16.75, 1.6, 14), VI, { p: [0, -8.6, 0], s: [1.006, 1, 0.906] });
-    for (i = 0; i < 9; i++) { a = (i + 0.5) / 9 * TAU; put(sk[2], box(1.5, 1.5, 0.5), CY, { p: [sin(a) * 16.4, -5.6, cos(a) * 16.4 * 0.9], r: [0, a, PI / 4], g: 0.9 }); }
-    // over-robe tails at the back (layered) with a sigil
-    var tl = chain(D, 'tail', 'hips', 0, 3.2, 0, [15, 13.5], 'skirt', { amp: 1.3 });
-    put(tl[0], cylO(8.7, 13.0, 15.2, 10, PI * 0.56, PI * 0.88), VI, { c2: VID, s: [1, 1, 0.92] });
-    put(tl[1], cylO(13.0, 16.4, 13.5, 10, PI * 0.58, PI * 0.84), VID, { c2: 0x351d70, s: [1, 1, 0.92] });
-    put(tl[1], cylO(16.2, 16.7, 1.6, 10, PI * 0.58, PI * 0.84), SI, { p: [0, -11.9, 0], s: [1, 1, 0.92], m: 0.7 });
-    put(tl[0], tor(3.6, 0.5, 4, 12), SI, { p: [0, -8.5, -10.6], r: [0.3, 0, 0], m: 0.7 });
-    put(tl[0], octa(2.0), TC, { p: [0, -8.5, -10.8], r: [0.3, 0, 0], s: [1, 1.35, 0.35], g: 0.6 });
-    // team sash
-    var sa = chain(D, 'sash', 'hips', 2.8, 2.6, 7.3, [11, 10.5], 'front', { amp: 1.0 });
-    put(sa[0], panel(4.4, 4.8, 11.4, 2, 1, -0.4), TC, { g: 0.22 });
-    put(sa[1], panel(4.8, 4.2, 10.5, 2, 1, -0.4, 1.8), TC, { g: 0.22 });
-    put(sa[1], box(4.8, 1.0, 0.4), GD, { p: [0, -8.6, 0.2], m: 1 });
-    b = B.spine; put(b, cyl(6.7, 7.2, 9.4, 10), RB, { p: [0, 4, 0], s: [1, 1, 0.82], c2: RD });
-    b = B.chest;
-    put(b, cyl(8.3, 6.8, 13.4, 10), RB, { p: [0, 6.6, 0], s: [1, 1, 0.8], c2: 0x2a419f });
-    for (sx = -1; sx <= 1; sx += 2) put(b, box(1.1, 12, 0.7), SI, { p: [sx * 2.5, 5.4, 6.0], r: [0.1, 0, sx * 0.36], m: 0.7 });
-    put(b, cyl(4.6, 12.0, 6.6, 14), VI, { p: [0, 12.6, 0], s: [1, 1, 0.86], c2: VID });
-    put(b, ring(12.0, 0.6, 16, 4), SI, { p: [0, 9.5, 0], s: [1, 1, 0.86], m: 0.8 });
-    put(b, cyl(4.3, 8.6, 3.4, 14), RD, { p: [0, 14.8, 0], s: [1, 1, 0.86] });
-    put(b, ring(8.6, 0.4, 16, 4), SI, { p: [0, 13.2, 0], s: [1, 1, 0.86], m: 0.8 });
-    put(b, cyl(2.3, 2.3, 0.9, 8), SI, { p: [0, 11.8, 8.9], r: [HP - 0.5, 0, 0], m: 1 });
-    put(b, octa(1.6), CY, { p: [0, 11.8, 9.5], s: [1, 1, 0.5], g: 1.1 });
-    for (i = 0; i < 12; i++) { a = (i + 0.5) / 12 * TAU; put(b, cone(1.9, 3.8, 4), VI, { r: [PI, 0, 0], s: [1, 1, 0.3], par: mat4([sin(a) * 11.6, 7.6, cos(a) * 11.6 * 0.86], [0, a, 0]), c2: VID }); }
-    put(b, box(6.5, 2.4, 0.6), TC, { p: [0, 11.6, -9.3], r: [-0.5, 0, 0], g: 0.4 });
-    // high collar (double sided)
-    b = bone(D, 'collar', 'chest', 0, 14.5, 0, 1); b.shadow = false;
-    put(b, new THREE.CylinderGeometry(7.4, 5.0, 8.5, 10, 1, true, PI * 0.36, PI * 1.28), VI, { p: [0, 4.2, -0.4], c2: VID });
-    put(b, new THREE.CylinderGeometry(7.6, 7.5, 1.0, 10, 1, true, PI * 0.36, PI * 1.28), SI, { p: [0, 8.4, -0.4], m: 0.8 });
-    // head + pointed hood
-    b = B.head;
-    face(b, SK, SKD);
-    for (sx = -1; sx <= 1; sx += 2) {
-      put(b, sph(0.7, 6, 4), CY, { p: [sx * 1.62, 7.2, 4.85], s: [1.25, 0.8, 0.6], g: 1.4 });
-      put(b, box(1.8, 0.38, 0.4), 0xc9cfe6, { p: [sx * 1.65, 8.3, 4.75], r: [0, sx * 0.25, -sx * 0.22] });
-    }
-    put(b, sph(4.4, 8, 5), 0xdfe3f5, { p: [0, 10.5, 1.2], s: [0.95, 0.4, 0.92] });
-    put(b, box(1.5, 0.3, 0.4), 0xb4705c, { p: [0, 4.4, 4.9] });
-    hood(b, 6.5, 7.3, -0.3, 0.78, RB, RD, INK);
-    hoodTrim(b, 6.6, 7.3, -0.3, 0.78, SI, 0.5);
-    put(b, horn([[0, 12.2, -1.5], [0, 16, -4.6], [0, 16.2, -9], [0, 12.8, -12.5]], 3.9, 0.45, 8, 8), RB, { c2: 0x2a419f });
-    put(b, sph(1.3, 6, 4), TC, { p: [0, 12.2, -13], g: 0.5 });
-    put(b, box(1.9, 1.9, 0.6), SI, { p: [0, 13.4, 3.7], r: [-0.55, 0, PI / 4], m: 1 });
-    put(b, box(1.0, 1.0, 0.8), CY, { p: [0, 13.4, 3.8], r: [-0.55, 0, PI / 4], g: 1.2 });
+    put(b, lathe([5.4, -4.6, 7.1, -2.4, 7.7, 0.4, 7.45, 3.2, 6.9, 5.4], 16), RD, { s: [1, 1, 0.82] });
+    put(b, lathe([7.7, 1.9, 8.15, 2.2, 8.15, 4.8, 7.7, 5.1], 20), LE, { s: [1, 1, 0.82], c2: LED });
+    for (k = -1; k <= 1; k += 2) put(b, ring(8.2, 0.2, 18, 3), TAN, { p: [0, 3.5 + k * 0.95, 0], s: [1, 1, 0.82] });
+    for (i = 0; i < 12; i++) { a = (i + 0.5) / 12 * TAU; if (abs(a - PI) < 2.3 && abs(a - PI) > 0.5) put(b, gem(0.55, 0.4, 0.01, 4), SI, { p: [sin(a) * 8.2, 3.5, cos(a) * 8.2 * 0.82], r: [HP, 0, -a], m: 1 }); }
+    put(b, box(4.6, 4.2, 0.8), SID, { p: [0, 3.5, 6.75], m: 1 });
+    put(b, box(3.8, 3.4, 0.9), SI, { p: [0, 3.5, 6.95], m: 1 });
+    put(b, box(2.5, 2.5, 0.9), SID, { p: [0, 3.5, 7.1], r: [0, 0, PI / 4], m: 1 });
+    put(b, gem(1.25, 0.75, 0.01, 4), CY, { p: [0, 3.5, 7.5], r: [HP, 0, 0], g: 1.1 });
+    for (i = 0; i < 4; i++) put(b, sph(0.36, 5, 3), SI, { p: [(i & 1 ? 1 : -1) * 1.75, 3.5 + (i & 2 ? 1 : -1) * 1.55, 7.35], m: 1 });
+    // pouches (rounded body, flap, strap, stud)
     for (i = 0; i < 2; i++) {
-      S = i ? 'R' : 'L'; sx = i ? -1 : 1;
-      b = B['arm' + S];
-      put(b, sph(3.5, 8, 6), VI, { p: [0, -0.4, 0], c2: VID });
-      put(b, cyl(3.0, 2.8, d.ua, 8), RB, { p: [0, -d.ua / 2, 0], c2: RD });
-      b = B['fore' + S];
-      put(b, cyl(2.9, 4.7, d.fa, 10), RB, { p: [0, -d.fa / 2, 0], c2: VID });
-      put(b, cyl(4.8, 4.9, 1.3, 10), SI, { p: [0, -d.fa + 0.4, 0], m: 0.8 });
-      put(b, cyl(4.2, 4.2, 0.3, 10), RD, { p: [0, -d.fa - 0.32, 0] });
-      put(b, ring(3.7, 0.4, 10, 4), SI, { p: [0, -4.6, 0], m: 0.8 });
-      put(b, cyl(1.9, 1.9, 3, 6), SK, { p: [0, -d.fa - 0.4, 0] });
-      b = B['hand' + S]; b.mat = 2; b.shadow = false;
-      put(b, sph(2.5, 8, 6), 0xa9dcff, { p: [0, -2.6, 0], s: [0.85, 1.2, 0.72], g: 0.45 });
-      put(b, box(1.2, 2.4, 1.4), 0xa9dcff, { p: [-sx * 1.6, -2.0, 1.6], g: 0.45 });
-      b = B['leg' + S]; put(b, cyl(3.3, 2.9, d.ul, 6), 0x1b1d3a, { p: [0, -d.ul / 2, 0] });
-      b = B['shin' + S];
-      put(b, cyl(2.9, 2.4, d.ll, 6), 0x1b1d3a, { p: [0, -d.ll / 2, 0] });
-      put(b, cyl(3.3, 2.8, 9, 7), LE, { p: [0, -d.ll + 4.5, 0], c2: LED });
-      put(b, ring(3.3, 0.4, 8, 4), SI, { p: [0, -d.ll + 8.6, 0], m: 0.8 });
-      b = B['foot' + S];
-      put(b, box(4.3, 3.2, 6.4), LE, { p: [0, -2.1, 0.6], c2: LED });
-      put(b, cone(2.1, 6.2, 6), LE, { p: [0, -2.7, 6.2], r: [HP - 0.25, 0, 0], s: [1, 1, 0.75] });
-      put(b, box(4.5, 0.8, 8), LED, { p: [0, -3.7, 1.4] });
+      pm = i ? mat4([-7.3, 0.6, 2.4], [0, -1.12, 0]) : mat4([5.9, 0.8, 4.5], [0, 0.66, 0]);
+      put(b, sph(2.3, 7, 4), LE, { p: [0, 0, 0], s: [0.86, 1.0, 0.62], par: pm, c2: LED });
+      put(b, box(3.9, 2.6, 2.3), LE, { p: [0, 0.9, 0], par: pm });
+      put(b, taper(4.2, 2.5, 2.7, 0.92, 0.9), LED, { p: [0, 1.3, 0.1], r: [PI, 0, 0], par: pm });
+      put(b, box(1.0, 5.4, 0.3), TAN, { p: [0, 1.0, 1.5], par: pm });
+      put(b, sph(0.48, 5, 4), SI, { p: [0, 0.2, 1.72], par: pm, m: 1 });
+      put(b, box(1.2, 1.2, 2.0), LED, { p: [0, 3.0, -0.4], par: pm });
     }
-    // staff + floating crystal
-    b = bone(D, 'weapon', 'handR', 0, -2.7, 0.4); b.rot = [HP, 0, 0];
-    put(b, cyl(0.95, 1.15, 76, 6), WD, { p: [0, 9, 0], c2: 0x2e1c14 });
-    put(b, cyl(1.4, 1.4, 7.5, 6), LE, { p: [0, 0, 0] });
-    for (i = 0; i < 4; i++) put(b, ring(1.3, 0.45, 6, 4), SI, { p: [0, -22 + i * 20.5, 0], m: 1 });
-    put(b, cone(1.5, 4.5, 6), SI, { p: [0, -31, 0], r: [PI, 0, 0], m: 1 });
-    put(b, sph(2.1, 7, 5), GD, { p: [0, 47, 0], m: 1 });
-    put(b, tor(6.0, 1.05, 5, 14, PI * 1.3), GD, { p: [0, 54.5, 0], r: [0, 0, -HP - PI * 0.65], m: 1, c2: 0xb8862e });
+    // potion vials in belt loops
+    for (i = 0; i < 2; i++) {
+      pm = mat4([i ? -2.9 : -4.6, 0.5, i ? 6.9 : 6.0], [0.06, 0, i ? 0.05 : -0.08]);
+      put(b, lathe([0.3, -1.9, 1.05, -1.6, 1.25, -0.2, 1.05, 1.0, 0.5, 1.5, 0.5, 2.1], 6), i ? 0x7ff0c8 : 0xc07bff, { par: pm, g: 0.9 });
+      put(b, ring(0.6, 0.2, 6, 3), SI, { p: [0, 2.1, 0], par: pm, m: 1 });
+      put(b, cyl(0.42, 0.5, 0.8, 6), TAN, { p: [0, 2.6, 0], par: pm });
+      put(b, ring(1.25, 0.22, 6, 3), LED, { p: [0, 0.3, 0], par: pm });
+    }
+    // scroll case slung across the small of the back
+    pm = mat4([0.6, 1.6, -7.5], [0, 0, HP + 0.16]);
+    put(b, cyl(1.75, 1.75, 10.5, 10), TAN, { par: pm, c2: 0xb39a70 });
+    for (k = -1; k <= 1; k += 2) {
+      put(b, lathe([1.95, -0.9, 2.1, -0.6, 2.1, 0.6, 1.7, 1.0, 0, 1.4], 8), SI, { p: [0, k * 5.6, 0], r: [k > 0 ? 0 : PI, 0, 0], par: pm, m: 1 });
+      put(b, ring(1.85, 0.3, 8, 3), LED, { p: [0, k * 2.6, 0], par: pm });
+      put(b, box(1.2, 3.4, 0.5), LED, { p: [0.4, k * 2.6, 0.9], r: [0, 0, HP], par: pm });
+    }
+    put(b, cyl(0.16, 0.16, 3.0, 4), GD, { p: [-6.2, -0.2, -7.5], m: 1 });
+    put(b, gem(0.7, 1.0, 1.4, 5), TC, { p: [-6.2, -2.4, -7.5], g: 0.7 });
+    // small spellbook hanging on the right hip (seen from behind)
+    pm = mat4([-8.9, -3.4, -2.2], [0.06, 0.25, HP - 0.12]);
+    bookClosed(b, pm, 5.4, 2.2, 6.6, VID, VIK, 0xe9dfc4, SI, CY, 0.9);
+    put(b, box(0.9, 6.2, 0.4), LED, { p: [-8.4, 0.4, -2.0], r: [0, 0.25, 0.08] });
+    /* robe skirt: pleated outer robe split at the front over a violet under-robe; silver edging, rune hem */
+    var sk = chain(D, 'sk', 'hips', 0, 1.2, 0, [13, 13, 12.5], 'skirt');
+    var sr = [7.7, 11.0, 14.2, 17.2], sc = [RB, 0x2c45a6, 0x263b94, RD], fa = [0, 0.035, 0.075, 0.12], SL = 0.36, ro;
+    for (i = 0; i < 3; i++) {
+      ro = { a0: fa[i], a1: fa[i + 1], F: 7, n: 38, ny: 2, t0: SL, tl: TAU - SL * 2 };
+      put(sk[i], robe(sr[i], sr[i + 1], 13.2, ro), sc[i], { c2: sc[i + 1], s: [1, 1, 0.9] });
+      put(sk[i], robe(sr[i], sr[i + 1], 13.2, { a0: fa[i] * 0.6, a1: fa[i + 1] * 0.6, F: 9, n: 10, ny: 2, t0: -SL - 0.12, tl: SL * 2 + 0.24, off: -0.45 }), VI, { c2: VID, s: [1, 1, 0.9] });
+      for (sx = -1; sx <= 1; sx += 2) {
+        put(sk[i], robe(sr[i], sr[i + 1], 13.2, { a0: fa[i], a1: fa[i + 1], F: 7, n: 2, ny: 2, t0: sx > 0 ? SL - 0.01 : TAU - SL - 0.09, tl: 0.1, off: 0.16 }), SI, { s: [1, 1, 0.9], m: 0.6 });
+        put(sk[i], robe(sr[i], sr[i + 1], 13.2, { a0: fa[i], a1: fa[i + 1], F: 7, n: 1, ny: 2, t0: sx > 0 ? SL + 0.15 : TAU - SL - 0.19, tl: 0.04, off: 0.14 }), VI, { s: [1, 1, 0.9] });
+      }
+      put(sk[i], robe(sr[i], sr[i + 1], 13.2, { F: 9, n: 1, ny: 1, t0: -0.035, tl: 0.07, off: -0.3 }), GD, { s: [1, 1, 0.9], m: 0.7 });   // gold seam of the under-robe
+    }
+    ro = { a0: fa[2], a1: fa[3], F: 7, n: 38, ny: 1, t0: SL, tl: TAU - SL * 2 };
+    ro.off = 0.18; ro.v0 = 0.86; ro.v1 = 1.0; put(sk[2], robe(sr[2], sr[3], 13.2, ro), SI, { s: [1, 1, 0.9], m: 0.7 });
+    ro.off = 0.16; ro.v0 = 0.74; ro.v1 = 0.82; put(sk[2], robe(sr[2], sr[3], 13.2, ro), VI, { s: [1, 1, 0.9] });
+    ro.off = 0.16; ro.v0 = 0.3; ro.v1 = 0.33; put(sk[2], robe(sr[2], sr[3], 13.2, ro), SID, { s: [1, 1, 0.9], m: 0.5 });
+    ro.off = -0.25; ro.v0 = 0.9; ro.v1 = 1.0; ro.tl = TAU; ro.t0 = 0; put(sk[2], robe(sr[2] - 0.6, sr[3] - 0.9, 13.6, ro), VIK, { s: [1, 1, 0.9] });   // lining shows at the hem
+    ro = { a0: fa[2], a1: fa[3], F: 7 };
+    for (i = 0; i < 12; i++) {
+      a = SL + 0.2 + (TAU - SL * 2 - 0.4) * i / 11; r = robeR(a, 0.55, sr[2], sr[3], ro) + 0.22; pm = mat4([sin(a) * r, -7.1, cos(a) * r * 0.9], [0, a, 0]);
+      if (i % 2) rune(sk[2], i, CY, pm, 1.0, { g: 0.95, tilt: -0.22 });
+      else { put(sk[2], gem(1.15, 0.5, 0.01, 4), CY, { r: [HP - 0.22, 0, 0], par: pm, g: 0.95 }); put(sk[2], tor(1.7, 0.2, 4, 4), SI, { r: [-0.22, 0, PI / 4], par: pm, m: 0.7 }); }
+    }
+    put(sk[0], robe(sr[0], sr[1], 13.2, { a0: 0, a1: fa[1], F: 7, n: 38, ny: 1, t0: SL, tl: TAU - SL * 2, off: 0.15, v0: 0.5, v1: 0.56 }), VI, { s: [1, 1, 0.9] });
+    /* over-robe tails at the back (layered) with a team sigil and star embroidery */
+    var tl = chain(D, 'tail', 'hips', 0, 3.2, 0, [15, 13.5], 'skirt', { amp: 1.3 });
+    var t0a = PI * 0.56, tla = PI * 0.88;
+    ro = { a0: 0.01, a1: 0.035, F: 7, n: 18, ny: 2, t0: t0a, tl: tla };
+    put(tl[0], robe(8.7, 13.0, 15.2, ro), VI, { c2: VID, s: [1, 1, 0.92] });
+    ro = { a0: 0.035, a1: 0.07, F: 7, n: 18, ny: 2, t0: PI * 0.58, tl: PI * 0.84, hem: 1.6 };
+    put(tl[1], robe(13.0, 16.4, 13.5, ro), VID, { c2: VIK, s: [1, 1, 0.92] });
+    ro = { a0: 0.035, a1: 0.07, F: 7, n: 18, ny: 1, t0: PI * 0.58, tl: PI * 0.84, hem: 1.6, off: 0.16, v0: 0.86, v1: 1 };
+    put(tl[1], robe(13.0, 16.4, 13.5, ro), SI, { s: [1, 1, 0.92], m: 0.7 });
     for (sx = -1; sx <= 1; sx += 2) {
-      put(b, cone(1.05, 4.2, 5), SI, { p: [sx * 5.3, 59.8, 0], r: [0, 0, sx * 0.55], m: 1 });
-      put(b, ext([0, 0, 4.2, 2.6, 2.2, -1.6], 0.6, 0.15), SI, { p: [sx * 1.2, 45.5, 0], r: [0, sx > 0 ? 0 : PI, 0], m: 1 });
+      put(tl[0], robe(8.7, 13.0, 15.2, { a0: 0.01, a1: 0.035, F: 7, n: 1, ny: 2, t0: sx > 0 ? t0a : t0a + tla - 0.07, tl: 0.07, off: 0.16 }), SI, { s: [1, 1, 0.92], m: 0.7 });
+      put(tl[1], robe(13.0, 16.4, 13.5, { a0: 0.035, a1: 0.07, F: 7, n: 1, ny: 2, t0: sx > 0 ? PI * 0.58 : PI * 1.42 - 0.06, tl: 0.06, off: 0.16 }), SI, { s: [1, 1, 0.92], m: 0.7 });
     }
+    pm = mat4([0, -8.4, -10.75], [0.29, PI, 0]);
+    put(tl[0], tor(3.9, 0.42, 4, 16), SI, { par: pm, m: 0.8 });
+    put(tl[0], tor(2.7, 0.22, 3, 12), SID, { par: pm, m: 0.8 });
+    put(tl[0], gem(1.9, 2.6, 2.6, 4), TC, { s: [1, 1, 0.35], par: pm, g: 0.65 });
+    for (i = 0; i < 8; i++) { a = i / 8 * TAU; put(tl[0], cone(0.5, i % 2 ? 1.4 : 2.4, 4), SI, { p: [cos(a) * (4.6 + (i % 2 ? 0.5 : 1.0)), sin(a) * (4.6 + (i % 2 ? 0.5 : 1.0)), 0], r: [0, 0, a - HP], s: [1, 1, 0.4], par: pm, m: 0.8 }); }
+    for (i = 0; i < 5; i++) { a = PI + (i - 2) * 0.42; r = 15.4; put(tl[1], gem(0.7, 0.9, 0.9, 4), i % 2 ? CY : SI, { p: [sin(a) * r, -6.0 - (i % 2) * 1.6, cos(a) * r * 0.92], r: [0, a, 0], s: [1, 1, 0.3], g: i % 2 ? 0.9 : 0, m: i % 2 ? 0 : 0.8 }); }
+    /* team sash: knotted at the belt, gold band and fringe */
+    var sa = chain(D, 'sash', 'hips', 2.8, 2.6, 7.3, [11, 10.5], 'front', { amp: 1.0 });
+    put(sa[0], sph(1.7, 7, 5), TC, { p: [0, 0.2, 0.2], s: [1.25, 0.9, 0.7], g: 0.22 });
+    put(sa[0], panel(4.4, 4.8, 11.4, 3, 2, -0.5), TC, { g: 0.22 });
+    put(sa[0], box(0.45, 10.6, 0.25), GD, { p: [-1.75, -5.6, 0.12], m: 0.8 });
+    put(sa[0], box(0.45, 10.6, 0.25), GD, { p: [1.75, -5.6, 0.12], m: 0.8 });
+    put(sa[1], panel(4.8, 4.4, 9.4, 3, 2, -0.5), TC, { g: 0.22 });
+    put(sa[1], box(5.0, 1.1, 0.5), GD, { p: [0, -7.6, 0.15], m: 1 });
+    put(sa[1], gem(0.8, 1.0, 1.0, 4), SI, { p: [0, -4.4, 0.25], s: [1, 1, 0.3], m: 1 });
+    for (i = 0; i < 5; i++) put(sa[1], cone(0.5, 2.6, 4), GD, { p: [-1.8 + i * 0.9, -10.2, 0.1], r: [PI, 0, 0], m: 0.6 });
+    put(sa[1], panel(4.4, 4.4, 0.9, 1, 1), TC, { p: [0, -8.6, 0], g: 0.22 });
+    /* torso: waist, ribcage, chest; clasped placket; satchel strap; layered mantle with rune studs */
+    b = B.spine;
+    put(b, lathe([7.35, -1.2, 6.9, 1.6, 6.65, 4.6, 6.9, 8.8], 16), RB, { s: [1, 1, 0.82], c2: RD });
+    put(b, box(2.6, 9.4, 0.5), RM, { p: [0, 3.8, 5.45] });
+    b = B.chest;
+    put(b, lathe([6.85, -0.6, 7.5, 3.0, 8.25, 7.0, 8.45, 10.0, 7.8, 12.4, 6.0, 14.2, 3.5, 15.4, 2.7, 17.0], 16), RB, { s: [1, 1, 0.8], c2: RM });
+    put(b, box(2.7, 11.5, 0.6), RM, { p: [0, 5.2, 6.25], r: [0.1, 0, 0] });
+    for (i = 0; i < 3; i++) {
+      put(b, box(4.6 - i * 0.5, 0.55, 0.5), SI, { p: [0, 2.2 + i * 2.7, 6.35 + i * 0.27], r: [0.1, 0, 0], m: 0.8 });
+      for (sx = -1; sx <= 1; sx += 2) put(b, gem(0.5, 0.4, 0.01, 4), SID, { r: [HP, 0, 0], p: [sx * (2.3 - i * 0.25), 2.2 + i * 2.7, 6.5 + i * 0.27], m: 1 });
+    }
+    for (sx = -1; sx <= 1; sx += 2) put(b, box(0.7, 11.5, 0.5), SI, { p: [sx * 3.9, 5.2, 5.75], r: [0.1, 0, sx * 0.2], m: 0.7 });
+    // mantle (capelet): two tiers, rolled silver edges, scalloped points with beads
+    put(b, lathe([11.3, 8.9, 12.1, 9.2, 12.0, 9.8, 9.8, 12.2, 7.0, 14.2, 4.6, 15.9], 18), VI, { s: [1, 1, 0.86], c2: VID });
+    put(b, ring(12.1, 0.55, 18, 4), SI, { p: [0, 9.5, 0], s: [1, 1, 0.86], m: 0.8 });
+    put(b, lathe([8.4, 12.8, 8.9, 13.2, 6.6, 15.4, 4.4, 16.9], 16), RD, { s: [1, 1, 0.86], c2: RM });
+    put(b, ring(8.85, 0.36, 16, 3), SI, { p: [0, 13.2, 0], s: [1, 1, 0.86], m: 0.8 });
+    for (i = 0; i < 12; i++) {
+      a = (i + 0.5) / 12 * TAU; pm = mat4([sin(a) * 11.7, 8.4, cos(a) * 11.7 * 0.86], [0, a, 0]);
+      put(b, cone(2.1, 4.0, 4), VI, { r: [PI, 0, 0], s: [1, 1, 0.3], par: pm, c2: VID });
+      put(b, gem(0.5, 0.5, 0.5, 4), SI, { p: [0, -2.4, 0.1], par: pm, m: 1 });
+      pm = mat4([sin(a) * 10.75, 11.1, cos(a) * 10.75 * 0.86], [0, a, 0]);
+      if (i % 2 === 0 && (abs(sin(a)) > 0.3 || cos(a) < 0)) rune(b, i, CY, pm, 0.72, { g: 0.85, tilt: -0.82 });
+    }
+    // brooch at the throat
+    pm = mat4([0, 11.5, 9.0], [-0.55, 0, 0]);
+    put(b, cyl(2.5, 2.5, 0.7, 10), SI, { r: [HP, 0, 0], par: pm, m: 1 });
+    put(b, tor(2.5, 0.35, 4, 12), SID, { par: pm, p: [0, 0, 0.3], m: 1 });
+    put(b, gem(1.6, 0.9, 0.01, 6), 0x4fbdf5, { r: [HP, 0, 0], p: [0, 0, 0.45], par: pm, g: 0.55 });
+    for (sx = -1; sx <= 1; sx += 2) put(b, cone(0.55, 2.2, 4), SI, { p: [sx * 3.3, 0, 0.1], r: [0, 0, -sx * HP], s: [1, 1, 0.5], par: pm, m: 1 });
+    // satchel strap across the chest and back with a buckle
+    put(b, tor(8.9, 0.5, 4, 18), LE, { p: [0, 7.4, 0], r: [HP + 0.02, 0.62, 0], s: [1.0, 0.84, 1.7] });
+    put(b, box(2.2, 2.6, 0.8), SI, { p: [3.0, 5.2, 6.4], r: [0.1, 0, -0.62], m: 1 });
+    // back of the mantle: arcane sigil with the team panel
+    pm = mat4([0, 11.7, -9.25], [0.52, PI, 0]);
+    put(b, box(7.0, 2.6, 0.5), TC, { par: pm, g: 0.4 });
+    put(b, box(7.6, 0.4, 0.6), SI, { p: [0, 1.5, 0], par: pm, m: 0.8 });
+    put(b, box(7.6, 0.4, 0.6), SI, { p: [0, -1.5, 0], par: pm, m: 0.8 });
+    put(b, gem(0.9, 1.1, 1.1, 4), SI, { p: [0, 0, 0.3], s: [1, 1, 0.35], par: pm, m: 1 });
+    for (sx = -1; sx <= 1; sx += 2) put(b, gem(0.5, 0.6, 0.6, 4), SI, { p: [sx * 2.3, 0, 0.3], s: [1, 1, 0.35], par: pm, m: 1 });
+    // back seam and lower-back lacing
+    put(b, box(0.6, 8.6, 0.4), SID, { p: [0, 3.6, -6.55], r: [-0.06, 0, 0], m: 0.5 });
+    for (i = 0; i < 3; i++) for (sx = -1; sx <= 1; sx += 2) put(b, box(2.6, 0.34, 0.4), SI, { p: [0, 1.4 + i * 2.2, -6.5 - i * 0.1], r: [0, 0, sx * 0.55], m: 0.6 });
+    /* high collar (double sided): silver rim, lining, clasp */
+    b = bone(D, 'collar', 'chest', 0, 14.5, 0, 1); b.shadow = false;
+    put(b, lathe([5.0, 0, 5.6, 2.6, 6.6, 5.6, 7.5, 8.4], 16, PI * 0.36, PI * 1.28), VI, { p: [0, 0, -0.4], c2: VID });
+    put(b, lathe([7.45, 7.6, 7.75, 8.0, 7.75, 8.7, 7.45, 8.9], 16, PI * 0.36, PI * 1.28), SI, { p: [0, 0, -0.4], m: 0.8 });
+    for (sx = -1; sx <= 1; sx += 2) {
+      put(b, box(0.6, 8.8, 0.5), SI, { p: [sx * 5.75, 4.4, 2.3], r: [-0.3, sx * 0.9, sx * 0.27], m: 0.8 });
+      put(b, gem(0.7, 0.9, 0.9, 4), CY, { p: [sx * 6.95, 5.6, -1.7], r: [0, sx * 1.5, 0], s: [1, 1, 0.35], g: 0.9 });
+    }
+    put(b, gem(0.9, 1.2, 1.2, 4), TC, { p: [0, 5.2, -6.75], s: [1, 1, 0.35], g: 0.6 });
+    /* head: sculpted face, beard, glowing eyes; pointed hood with rolled silver rim and drooping tail */
+    b = B.head;
+    faceHi(b, { skin: SK, skinD: SKD, eye: CY, eyeG: 1.5, white: 0xdff6ff, pupil: 0xf2fdff, brow: HAIR, lip: 0xb4705c, browA: 0.2 });
+    put(b, sph(4.3, 8, 4, 0, TAU, 0, HP), HAIR, { p: [0, 8.9, 1.5], s: [0.93, 0.72, 0.9], c2: HAIRD });   // hair under the hood
+    for (sx = -1; sx <= 1; sx += 2) {
+      put(b, horn([[0, 0, 0], [sx * 1.3, -0.25, -0.15], [sx * 2.5, -1.5, -0.8]], 0.62, 0.12, 5, 5), HAIR, { p: [sx * 0.25, 4.62, 5.3], c2: HAIRD });   // moustache
+      put(b, sph(1.3, 6, 5), HAIR, { p: [sx * 3.0, 4.3, 2.9], s: [0.6, 1.5, 0.9], c2: HAIRD });                                                     // sideburns
+    }
+    put(b, horn([[0, 0, 0], [0, -2.0, 0.7], [0, -4.6, 1.0], [0, -7.4, 0.5]], 2.5, 0.25, 7, 8), HAIR, { p: [0, 3.9, 3.9], s: [1.12, 1, 0.66], c2: HAIRD });   // beard
+    put(b, ring(1.25, 0.34, 8, 4), SI, { p: [0, -1.2, 4.5], s: [1.1, 1, 0.75], m: 1 });                                                                // beard ring
+    hoodHi(b, { R: 6.5, y: 7.0, z: -0.6, open: 0.8, tilt: 0.16, s: [0.98, 1.2, 1.3], col: RB, col2: RD, inner: INK, rim: SI, rimR: 0.32, rimM: 0.7 });
+    put(b, horn([[0, 10.2, -2.6], [0, 15.6, -5.4], [0, 16.6, -9.6], [0, 13.6, -12.8], [0, 11.2, -13.4]], 5.2, 0.5, 9, 9), RB, { c2: RM });
+    for (i = 0; i < 3; i++) put(b, tor(2.2 - i * 0.62, 0.28, 4, 10), SI, { p: [0, 16.5 - i * i * 0.75, -8.6 - i * 2.0], r: [0.25 + i * 0.5, 0, 0], m: 0.8 });
+    put(b, sph(1.4, 8, 6), TC, { p: [0, 10.6, -13.7], g: 0.55 });
+    put(b, ring(0.95, 0.32, 8, 4), SI, { p: [0, 11.5, -13.5], r: [0.3, 0, 0], m: 1 });
+    pm = mat4([0, 13.7, 5.0], [-0.72, 0, 0]);                                           // star badge on the brow of the hood
+    put(b, gem(1.5, 0.5, 0.01, 4), SI, { r: [HP, 0, 0], par: pm, m: 1 });
+    put(b, gem(0.8, 0.6, 0.01, 4), CY, { r: [HP, 0, 0], p: [0, 0, 0.25], par: pm, g: 1.2 });
+    for (i = 0; i < 4; i++) put(b, cone(0.4, 1.7, 4), SI, { p: [cos(i * HP) * 2.0, sin(i * HP) * 2.0, 0], r: [0, 0, i * HP - HP], s: [1, 1, 0.5], par: pm, m: 1 });
+    put(b, lathe([4.6, -0.2, 6.4, 0.3, 5.4, 2.0], 12), RB, { p: [0, -0.9, -0.9], s: [1, 1, 0.95], c2: RD });      // cowl gathered round the neck
+    for (i = 0; i < 2; i++) {
+      S = i ? 'R' : 'L'; sx = i ? -1 : 1; m = -sx;
+      b = B['arm' + S];
+      put(b, sph(3.7, 8, 6), VI, { p: [0, -0.3, 0], s: [1, 0.95, 1], c2: VID });
+      put(b, lathe([3.5, 0.2, 3.55, -3.0, 3.15, -7.6, 3.0, -d.ua + 1.4, 3.3, -d.ua - 0.5], 10), RB, { c2: RD });
+      put(b, ring(3.45, 0.35, 10, 4), SI, { p: [0, -3.4, 0], m: 0.8 });
+      put(b, sph(3.25, 8, 5), RM, { p: [0, -d.ua, -0.3], s: [1, 0.8, 1] });               // elbow
+      b = B['fore' + S];
+      put(b, lathe([2.95, 0.4, 3.1, -2.8, 3.75, -7.2, 4.85, -d.fa + 0.3, 5.15, -d.fa - 0.9], 12), RB, { c2: VID });
+      put(b, lathe([5.2, -d.fa - 0.9, 5.25, -d.fa + 0.6, 4.75, -d.fa + 1.1], 12), SI, { m: 0.8 });
+      put(b, lathe([5.05, -d.fa - 0.85, 3.4, -d.fa + 0.4, 2.0, -d.fa + 2.4], 12, 0, TAU, true), VIK, {});   // lining inside the bell cuff
+      put(b, ring(3.75, 0.36, 10, 3), SI, { p: [0, -7.0, 0], m: 0.8 });
+      put(b, ring(3.2, 0.3, 8, 3), VI, { p: [0, -3.2, 0] });
+      for (k = 0; k < 4; k++) { a = (k + 0.5) / 4 * TAU; rune(b, k + i, CY, mat4([sin(a) * 4.45, -d.fa + 2.9, cos(a) * 4.45], [0, a, 0]), 0.6, { g: 0.85, tilt: -0.1 }); }
+      put(b, cyl(1.95, 1.85, 3.2, 8), GLVD, { p: [0, -d.fa - 0.3, 0] });                   // glove wrist
+      b = B['hand' + S]; b.mat = 2; b.shadow = false;
+      hand(b, m, GLV, GLVD, i === 1, 0.45);
+      put(b, ring(1.95, 0.32, 8, 4), 0xe8fbff, { p: [0, -0.6, 0], s: [0.82, 1, 1.05], g: 0.9 });
+      put(b, gem(0.7, 0.4, 0.01, 4), 0xe8fbff, { p: [-m * 1.35, -2.7, 0.3], r: [0, 0, m * HP], g: 1.2 });
+      b = B['leg' + S]; put(b, cyl(3.4, 2.9, d.ul, 8), TR, { p: [0, -d.ul / 2, 0] });
+      b = B['shin' + S];
+      put(b, sph(3.0, 8, 5), TR, { p: [0, 0, 0.3] });
+      put(b, cyl(2.9, 2.4, d.ll, 8), TR, { p: [0, -d.ll / 2, 0] });
+      put(b, lathe([2.75, -d.ll + 0.2, 3.0, -d.ll + 4.0, 3.35, -d.ll + 8.6, 3.75, -d.ll + 9.6, 3.6, -d.ll + 10.6], 10), LE, { c2: LED });   // boot shaft with a folded cuff
+      put(b, ring(3.4, 0.36, 10, 4), SI, { p: [0, -d.ll + 8.4, 0], m: 0.8 });
+      put(b, box(1.5, 1.5, 0.7), SI, { p: [sx * 2.7, -d.ll + 8.4, 2.0], r: [0, sx * 0.9, 0], m: 1 });
+      put(b, ring(3.15, 0.3, 10, 4), LED, { p: [0, -d.ll + 3.6, 0] });
+      shoe(B['foot' + S], { col: LE, colD: LED, sole: 0x24160f, curl: 0.75 });
+      put(B['foot' + S], gem(0.6, 0.5, 0.01, 4), SI, { p: [0, -0.9, 3.5], r: [HP - 0.7, 0, 0], m: 1 });
+    }
+    /* staff: carved shaft with a silver spiral inlay, wrapped grip, crescent head with prongs and charms; floating crystal */
+    b = bone(D, 'weapon', 'handR', 0, -2.7, 0.4); b.rot = [HP, 0, 0];
+    put(b, lathe([0.5, -29.2, 1.2, -28, 1.18, -8, 1.0, 0, 0.98, 20, 1.08, 38, 1.3, 44, 1.1, 46.6], 8), WD, { c2: WDD });
+    var hp = []; for (i = 0; i <= 22; i++) { a = i / 22 * TAU * 2.5; hp.push([cos(a) * 1.08, 7 + i * 1.5, sin(a) * 1.08]); }
+    put(b, horn(hp, 0.26, 0.26, 26, 3), SI, { m: 1 });
+    put(b, cyl(1.36, 1.36, 8.4, 8), LE, { p: [0, 0, 0], c2: LED });
+    for (i = 0; i < 6; i++) put(b, ring(1.42, 0.24, 6, 3), LED, { p: [0, -3.5 + i * 1.4, 0], r: [0, 0, 0.18] });
+    for (k = -1; k <= 1; k += 2) put(b, ring(1.5, 0.38, 6, 4), SI, { p: [0, k * 4.6, 0], m: 1 });
+    put(b, lathe([1.3, -27.2, 1.5, -27.6, 1.5, -29.4, 0.9, -30.6, 0.3, -33.6, 0, -34], 8), SI, { m: 1 });
+    put(b, ring(1.4, 0.36, 8, 4), SI, { p: [0, -19, 0], m: 1 });
+    put(b, lathe([1.2, 43.2, 1.7, 43.8, 1.7, 44.6, 1.2, 45.4, 2.2, 46.4, 2.4, 47.4, 1.6, 48.6, 1.0, 49.2], 10), GD, { m: 1, c2: GDD });
+    put(b, tor(6.0, 1.0, 6, 20, PI * 1.36), GD, { p: [0, 54.7, 0], r: [0, 0, -HP - PI * 0.68], s: [1, 1, 0.8], m: 1, c2: GDD });
+    put(b, tor(6.0, 0.36, 3, 16, PI * 1.2), SI, { p: [0, 54.7, 0], r: [0, 0, -HP - PI * 0.6], s: [1, 1, 2.1], m: 1 });
+    for (sx = -1; sx <= 1; sx += 2) {
+      put(b, cone(0.95, 4.6, 6), SI, { p: [sx * 5.05, 60.4, 0], r: [0, 0, sx * 0.62], m: 1 });
+      put(b, sph(1.0, 6, 4), GD, { p: [sx * 5.55, 58.3, 0], m: 1 });
+      put(b, ext([0, 0, 4.4, 2.8, 3.4, 0.4, 1.6, -1.7], 0.6, 0.15), SI, { p: [sx * 1.3, 46.0, 0], r: [0, sx > 0 ? 0 : PI, 0], m: 1 });
+      put(b, cyl(0.13, 0.13, 3.6, 4), SI, { p: [sx * 6.2, 50.4, 0], m: 1 });                // hanging charm
+      put(b, gem(0.7, 0.9, 1.5, 5), sx > 0 ? TC : CY, { p: [sx * 6.2, 47.8, 0], g: 0.8 });
+      put(b, sph(0.4, 5, 3), SI, { p: [sx * 6.2, 52.2, 0], m: 1 });
+    }
+    put(b, gem(0.8, 1.0, 1.0, 4), CY, { p: [0, 47.0, 2.2], s: [1, 1, 0.4], g: 1.0 });
+    put(b, gem(0.8, 1.0, 1.0, 4), CY, { p: [0, 47.0, -2.2], s: [1, 1, 0.4], g: 1.0 });
     b = bone(D, 'crystal', 'weapon', 0, 55.5, 0, 2); b.shadow = false;
-    put(b, octa(3.5), CY, { s: [0.78, 1.55, 0.78], g: 1.15 });
-    put(b, octa(1.0), 0xe8fbff, { p: [5.4, 1.2, 0], s: [0.8, 1.5, 0.8], g: 1.3 });
-    put(b, octa(0.8), 0xe8fbff, { p: [-4.6, -2.2, 2.4], s: [0.8, 1.5, 0.8], g: 1.3 });
-    put(b, octa(0.7), 0xe8fbff, { p: [-1.5, 3.4, -5.0], s: [0.8, 1.5, 0.8], g: 1.3 });
+    put(b, gem(2.75, 4.2, 4.6, 6, 1.4), CY, { g: 1.1 });
+    put(b, gem(0.9, 1.5, 1.7, 5), 0xe8fbff, { p: [5.4, 1.2, 0], g: 1.3 });
+    put(b, gem(0.75, 1.2, 1.4, 5), 0xe8fbff, { p: [-4.6, -2.2, 2.4], r: [0.2, 0, 0.3], g: 1.3 });
+    put(b, gem(0.65, 1.1, 1.2, 5), 0xe8fbff, { p: [-1.5, 3.4, -5.0], r: [-0.3, 0, -0.2], g: 1.3 });
+    put(b, gem(0.5, 0.9, 1.0, 5), 0xe8fbff, { p: [2.2, -4.4, -3.6], r: [0.3, 0, 0.2], g: 1.3 });
     D.drops.push({ bone: 'weapon', hand: 'handR', x: -22, z: -6, yaw: -0.5, y: 1.4 });
     D.sprites.push({ bone: 'crystal', p: [0, 0, 0], s: 24, col: 0x7fd4ff, op: 0.5, fx: 1 });
     D.fxBase = 0x9be7ff;
@@ -503,106 +891,168 @@
   /* ═════════════════════════════ SHADE ═════════════════════════════ */
   function buildShade(team) {
     var TC = teamHex(team);
-    var CH = 0x3a3d4a, DK = 0x22232c, LE = 0x4d4454, LED = 0x2d2832, PU = 0x7350e0, PUD = 0x432c96, STR = 0x7a6248, BK = 0xcdc38c, STL = 0xd3dbe5,
-      GR = 0xa6ff4d, VOID = 0x08080b;
+    var CH = 0x3a3d4a, CHL = 0x4b4f60, DK = 0x22232c, LE = 0x4d4454, LED = 0x2d2832, PU = 0x7350e0, PUD = 0x432c96, PUV = 0x2b1c66, STR = 0x7a6248, STRD = 0x4d3c2a,
+      BK = 0xcdc38c, STL = 0xd3dbe5, GR = 0xa6ff4d, VOID = 0x08080b;
     var D = newDef({ ul: 18.5, ll: 16.5, fh: 3.5, spine: 8, chest: 14, neck: 1.5, shW: 8.8, legX: 3.8, ua: 13, fa: 12 });
-    var B = skeleton(D), d = D.dims, i, sx, S, b, k;
+    var B = skeleton(D), d = D.dims, i, j, sx, S, b, k, a, par;
     D.sty = { stride: 0.92, knee: 1.35, lean: 0.42, bounce: 1.0, arm: 0.2, back: 7, run: 1, head: 1.1 };
+    // hips: shaped pelvis, double belt, pouches, smoke bombs, crossed back sheaths
     b = B.hips;
-    put(b, cyl(7.1, 6.6, 6.6, 8), DK, { s: [1, 1, 0.8] });
-    put(b, cyl(7.6, 7.6, 2.3, 10), STR, { p: [0, 3.1, 0], s: [1, 1, 0.82] });
-    put(b, box(2.8, 2.9, 1.0), BK, { p: [0, 3.1, 6.3], m: 1 });
-    put(b, cyl(8.0, 8.0, 1.7, 10), LE, { p: [0, 1.0, 0], r: [0, 0, 0.2], s: [1, 1, 0.82] });
-    put(b, box(3.2, 3.6, 2.5), STR, { p: [5.9, 0.4, 3.6], r: [0, 0.7, 0], c2: 0x4d3c2a });
-    put(b, box(3.0, 3.2, 2.4), STR, { p: [-6.6, -0.4, 1.0], r: [0, -1.3, 0], c2: 0x4d3c2a });
-    for (sx = -1; sx <= 1; sx += 2) {   // crossed back sheaths
-      put(b, box(1.7, 10, 1.2), LED, { p: [sx * 2.2, 0.8, -6.5], r: [0, 0, sx * 0.62] });
-      put(b, box(1.0, 3.4, 1.0), STR, { p: [sx * 5.9, 5.9, -6.5], r: [0, 0, sx * 0.62] });
-      put(b, box(2.6, 0.7, 1.4), BK, { p: [sx * 4.8, 4.4, -6.5], r: [0, 0, sx * 0.62], m: 1 });
+    put(b, pkLathe([0.01, -5.2, 5.2, -4.4, 6.9, -2.2, 7.3, 0.6, 6.7, 3.4], 14), DK, { s: [1, 1, 0.8] });
+    put(b, cyl(7.6, 7.6, 2.3, 14), STR, { p: [0, 3.1, 0], s: [1, 1, 0.82], c2: STRD });
+    pkRivets(b, 12, 7.75, 3.1, 0.82, 0.36, BK, { m: 1, a0: 0.26 });
+    put(b, box(3.6, 3.4, 0.9), LED, { p: [0, 3.1, 6.1] });
+    put(b, tor(1.25, 0.36, 4, 8), BK, { p: [0, 3.1, 6.6], s: [1.1, 1, 1], m: 1 });
+    put(b, box(0.5, 2.3, 0.5), BK, { p: [0, 3.1, 6.75], m: 1 });
+    put(b, cyl(8.0, 8.0, 1.7, 14), LE, { p: [0, 1.0, 0], r: [0, 0, 0.2], s: [1, 1, 0.82] });
+    for (sx = -1; sx <= 1; sx += 2) {   // belt pouches with flaps
+      par = mat4([sx > 0 ? 5.9 : -6.6, sx > 0 ? 0.2 : -0.6, sx > 0 ? 3.7 : 1.2], [0, sx > 0 ? 0.7 : -1.3, 0]);
+      put(b, box(3.3, 3.8, 2.5), STR, { par: par, c2: STRD });
+      put(b, box(3.6, 1.7, 2.8), STRD, { p: [0, 1.3, 0], par: par });
+      put(b, octa(0.42), BK, { p: [0, 0.6, 1.5], par: par, m: 1 });
+    }
+    for (i = 0; i < 3; i++) {   // smoke bombs on the back of the belt
+      put(b, sph(1.5, 7, 5), VOID, { p: [-5.2 + i * 2.6, 0.6, -6.0 + abs(i - 1) * 0.5] });
+      put(b, cyl(0.5, 0.5, 0.9, 5), BK, { p: [-5.2 + i * 2.6, 2.2, -6.0 + abs(i - 1) * 0.5], m: 1 });
+      put(b, ring(1.52, 0.2, 7, 3), GR, { p: [-5.2 + i * 2.6, 0.6, -6.0 + abs(i - 1) * 0.5], g: 0.9 });
+    }
+    for (sx = -1; sx <= 1; sx += 2) {   // crossed back sheaths with spare blades
+      par = mat4([sx * 2.6, 3.0, -7.2], [0.1, 0, sx * 0.62]);
+      put(b, taper(2.3, 12.5, 1.3, 1.25, 1), LED, { par: par });
+      put(b, box(2.9, 1.0, 1.6), BK, { p: [0, 6.0, 0], par: par, m: 1 });
+      put(b, box(2.6, 0.8, 1.5), STR, { p: [0, 1.0, 0], par: par });
+      put(b, cone(1.15, 2.4, 4), BK, { p: [0, -7.3, 0], r: [PI, 0, 0], par: par, m: 1 });
+      put(b, cyl(0.7, 0.7, 4.2, 6), LE, { p: [0, 9.2, 0], par: par });
+      put(b, box(3.2, 0.7, 1.1), BK, { p: [0, 6.9, 0], par: par, m: 1 });
+      put(b, octa(0.95), BK, { p: [0, 11.7, 0], par: par, m: 1 });
     }
     // team half-cloak at the back hip
     var sa = chain(D, 'sash', 'hips', -3.0, 2.4, -6.4, [11, 10], 'back', { rest: 0.12, amp: 1.2 });
-    put(sa[0], panel(7, 8.5, 11.4, 3, 1, 1.5), TC, { g: 0.2 });
+    put(sa[0], panel(7, 8.5, 11.4, 4, 1, 1.5), TC, { g: 0.2 });
     put(sa[1], panel(8.5, 7, 10, 4, 1, 1.5, 3.5), TC, { g: 0.2 });
+    put(sa[0], panel(7.3, 8.3, 1.0, 4, 1, 1.5), VOID, { p: [0, -8.4, -0.2] });
+    put(sa[1], panel(8.2, 7.4, 0.8, 4, 1, 1.5), VOID, { p: [0, -5.6, -0.2] });
+    // waist: wrapped midriff
     b = B.spine;
-    put(b, cyl(6.3, 6.7, 9.4, 8), CH, { p: [0, 4, 0], s: [1, 1, 0.8], c2: DK });
-    for (i = 0; i < 3; i++) put(b, ring(6.55, 0.32, 10, 4), DK, { p: [0, 1.6 + i * 2.3, 0], s: [1, 1, 0.8] });
+    put(b, pkLathe([6.6, -0.6, 6.2, 2.5, 6.1, 5.5, 6.7, 9.2], 14, 6), CH, { s: [1, 1, 0.8], c2: DK });
+    for (i = 0; i < 4; i++) put(b, ring(6.35 - (i === 1 || i === 2 ? 0.15 : 0), 0.34, 14, 3), i % 2 ? LED : DK, { p: [0, 0.9 + i * 2.0, 0], r: [0, 0, i % 2 ? 0.07 : -0.07], s: [1, 1, 0.8] });
+    for (i = 0; i < 2; i++) put(b, taper(6.4, 3.4, 1.0, 0.86, 1), LE, { p: [0, 2.0 + i * 3.0, 4.7 - i * 0.1], c2: LED });
+    for (i = 0; i < 3; i++) put(b, taper(3.0, 2.3, 1.0, 0.8, 1), i % 2 ? LE : LED, { p: [0, 1.4 + i * 2.5, -4.9] });
+    // chest: tapered torso, stitched leather cuirass, bandoliers, shoulder guards, scarf
     b = B.chest;
-    put(b, cyl(8.1, 6.3, 13.4, 8), CH, { p: [0, 6.6, 0], s: [1, 1, 0.78], c2: DK });
-    put(b, taper(9.5, 8.5, 1.2, 1.15, 1), LE, { p: [0, 7.4, 5.5], r: [0.12, 0, 0], c2: LED });
+    put(b, pkLathe([6.5, 0, 7.7, 3.5, 8.5, 8, 8.1, 11, 6.2, 13.3, 3.6, 14.7, 2.8, 15.8], 14, 12), CH, { s: [1, 1, 0.76], c2: DK });
+    put(b, sph(1, 12, 7), LE, { p: [0, 8.0, 3.2], s: [7.3, 5.4, 3.7], c2: LED });
+    put(b, sph(1, 10, 6), LE, { p: [0, 7.8, -3.0], s: [7.4, 5.8, 3.6], c2: LED });
+    put(b, box(0.5, 9.4, 0.5), STRD, { p: [0, 8.0, 6.75] });
+    for (i = 0; i < 5; i++) { put(b, box(1.5, 0.3, 0.4), STR, { p: [0, 4.4 + i * 1.8, 6.85 - abs(i - 2) * 0.12], r: [0, 0, i % 2 ? 0.5 : -0.5] }); }
+    for (i = 0; i < 4; i++) put(b, taper(2.8, 2.2, 1.0, 0.78, 1), i % 2 ? LED : LE, { p: [0, 3.4 + i * 2.5, -6.4 - (i === 1 || i === 2 ? 0.35 : 0)] });
+    for (i = 0; i < 4; i++) put(b, octa(0.34), BK, { p: [0, 4.0 + i * 2.5, -7.05 - (i === 1 || i === 2 ? 0.35 : 0)], m: 1 });
     for (sx = -1; sx <= 1; sx += 2) {
-      put(b, ring(7.9, 0.8, 14, 4), STR, { p: [0, 6.6, 0], r: [0, 0, sx * 0.72], s: [1, 1, 0.8] });
-      put(b, box(1.5, 1.5, 0.6), BK, { p: [sx * 2.9, 9.2, 6.2], r: [0, 0, PI / 4], m: 1 });
+      put(b, ring(7.95, 0.8, 16, 4), STR, { p: [0, 6.6, 0], r: [0, 0, sx * 0.72], s: [1, 1, 0.82], c2: STRD });
+      put(b, box(1.5, 1.5, 0.6), BK, { p: [sx * 2.9, 9.2, 6.55], r: [0, 0, PI / 4], m: 1 });
+      put(b, octa(0.4), BK, { p: [sx * 5.4, 11.4, 5.0], m: 1 }); put(b, octa(0.4), BK, { p: [sx * 5.2, 4.3, -5.6], m: 1 });
     }
-    put(b, box(2.6, 2.6, 0.9), BK, { p: [0, 6.6, 6.5], m: 1 });
-    put(b, box(2.6, 2.6, 0.9), BK, { p: [0, 6.6, -6.5], m: 1 });
-    for (i = 0; i < 3; i++) put(b, box(0.7, 3.4, 0.5), STL, { p: [-2.4 - i * 1.5, 9.0 + i * 1.4, 6.3 - i * 0.25], r: [0, 0, 0.72], m: 1 });
-    put(b, dome(4.8, 8, 4), LE, { p: [d.shW + 0.6, 12.0, 0], r: [0, 0, -0.4], s: [1.12, 0.8, 1.15], c2: LED });
-    put(b, ring(4.8, 0.45, 10, 4), STR, { p: [d.shW + 0.6, 12.0, 0], r: [0, 0, -0.4], s: [1.12, 1, 1.15] });
-    put(b, cone(1.0, 2.6, 4), BK, { p: [d.shW + 2.2, 15.6, 0], r: [0, 0, -0.4], m: 1 });
-    put(b, tor(4.9, 2.3, 6, 12), PU, { p: [0, 14.8, 0.2], r: [HP + 0.12, 0, 0], s: [1.12, 1.2, 1], c2: PUD });
-    put(b, sph(2.3, 6, 5), PU, { p: [2.6, 14.4, -5.4], c2: PUD });
-    // head: void cowl, mask, eyes
+    put(b, box(2.8, 2.8, 0.9), BK, { p: [0, 6.6, 6.7], m: 1 }); put(b, octa(0.9), GR, { p: [0, 6.6, 7.2], s: [1, 1, 0.5], g: 1.2 });
+    put(b, box(2.8, 2.8, 0.9), BK, { p: [0, 6.6, -6.9], m: 1 }); put(b, octa(0.9), TC, { p: [0, 6.6, -7.4], s: [1, 1, 0.5], g: 0.8 });
+    for (i = 0; i < 3; i++) {   // throwing knives on the bandolier
+      par = mat4([-2.4 - i * 1.5, 9.0 + i * 1.4, 6.55 - i * 0.3], [0, 0, 0.72]);
+      put(b, taper(0.9, 2.6, 0.4, 0.2, 1), STL, { p: [0, -1.9, 0], r: [0, 0, PI], par: par, m: 1 });
+      put(b, box(0.5, 1.5, 0.45), LED, { p: [0, 0.2, 0], par: par });
+      put(b, tor(0.42, 0.16, 3, 6), BK, { p: [0, 1.35, 0], par: par, m: 1 });
+    }
+    // left shoulder: layered guard with spike · right: light cap
+    put(b, dome(5.0, 10, 4), LE, { p: [d.shW + 0.4, 12.3, 0], r: [0, 0, -0.36], s: [1.12, 0.8, 1.18], c2: LED });
+    put(b, ring(5.0, 0.42, 12, 3), STR, { p: [d.shW + 0.4, 12.3, 0], r: [0, 0, -0.36], s: [1.12, 1, 1.18] });
+    put(b, dome(4.5, 10, 3), LED, { p: [d.shW + 2.6, 10.4, 0], r: [0, 0, -0.85], s: [1.1, 0.8, 1.14] });
+    put(b, ring(4.5, 0.38, 12, 3), STR, { p: [d.shW + 2.6, 10.4, 0], r: [0, 0, -0.85], s: [1.1, 1, 1.14] });
+    put(b, cone(1.0, 3.0, 5), BK, { p: [d.shW + 2.0, 16.1, 0], r: [0, 0, -0.36], m: 1 });
+    pkRivets(b, 5, 4.5, 1.3, 1, 0.36, BK, { m: 1, a0: 0.5, arc: 2.2, par: mat4([d.shW + 0.4, 12.3, 0], [0, 0, -0.36], [1.12, 0.8, 1.18]) });
+    put(b, dome(4.1, 10, 3), CHL, { p: [-d.shW - 0.3, 12.2, 0], r: [0, 0, 0.4], s: [1.08, 0.7, 1.12], c2: CH });
+    put(b, ring(4.1, 0.36, 12, 3), LED, { p: [-d.shW - 0.3, 12.2, 0], r: [0, 0, 0.4], s: [1.08, 1, 1.12] });
+    put(b, tor(4.9, 2.3, 7, 16), PU, { p: [0, 14.8, 0.2], r: [HP + 0.12, 0, 0], s: [1.12, 1.2, 1], c2: PUD });
+    put(b, tor(5.3, 1.5, 5, 14), 0x6344cf, { p: [0.6, 13.6, 0.6], r: [HP + 0.22, 0.1, 0], s: [1.14, 1.2, 1], c2: PUD });
+    put(b, sph(2.5, 8, 6), PU, { p: [2.6, 14.4, -5.6], c2: PUD });
+    put(b, tor(1.5, 0.5, 4, 8), PUD, { p: [2.6, 14.4, -6.3], r: [0.4, 0.3, 0] });
+    // head: void cowl, sculpted half-mask, slit eyes, peaked hood with tail
     b = B.head;
-    put(b, cyl(2.6, 3.0, 3.2, 7), DK, { p: [0, 0.8, 0] });
-    put(b, sph(4.6, 10, 7), PUD, { p: [0, 5.2, 0.9], s: [0.92, 0.8, 0.98], c2: 0x2b1c66 });
-    put(b, taper(1.2, 2.6, 1.4, 0.4, 0.4), PUD, { p: [0, 5.6, 5.0] });
-    put(b, sph(4.5, 10, 7), VOID, { p: [0, 7.3, 0.6], s: [0.92, 0.95, 0.95] });
-    for (sx = -1; sx <= 1; sx += 2) put(b, sph(0.85, 7, 5), GR, { p: [sx * 1.8, 7.5, 4.6], r: [0, 0, sx * 0.3], s: [1.45, 0.55, 0.6], g: 1.8 });
-    hood(b, 6.3, 7.2, -0.3, 0.72, CH, DK, VOID, 1.06, 1.12);
-    put(b, sph(5.2, 10, 5, 0, TAU, 0, 1.0), CH, { p: [0, 8.4, 1.4], r: [0.5, 0, 0], s: [1.08, 1, 1.25], c2: DK });
-    put(b, sph(4.6, 8, 6), CH, { p: [0, 3.4, -3.4], s: [1.15, 1, 0.95], c2: DK });
+    put(b, cyl(2.6, 3.0, 3.2, 8), DK, { p: [0, 0.8, 0] });
+    put(b, sph(4.5, 12, 8), VOID, { p: [0, 7.3, 0.6], s: [0.92, 0.95, 0.95] });
+    put(b, sph(4.6, 12, 8), PUD, { p: [0, 5.2, 0.9], s: [0.92, 0.8, 0.98], c2: PUV });
+    put(b, taper(1.3, 3.2, 1.5, 0.35, 0.4), PUD, { p: [0, 5.5, 5.05], c2: PUV });
+    put(b, tor(4.3, 0.34, 3, 10, 1.9), PU, { p: [0, 6.9, 0.9], r: [HP, 0, 0.62], s: [0.98, 1.06, 1] });        // mask upper edge
+    for (sx = -1; sx <= 1; sx += 2) {
+      put(b, sph(0.85, 8, 5), GR, { p: [sx * 1.85, 7.6, 4.55], r: [0, 0, sx * 0.3], s: [1.5, 0.5, 0.6], g: 1.9 });
+      put(b, box(2.6, 0.55, 0.7), DK, { p: [sx * 1.9, 8.45, 4.6], r: [0, sx * 0.3, -sx * 0.32] });                   // brow shadow
+      for (i = 0; i < 3; i++) put(b, box(1.5, 0.26, 0.4), VOID, { p: [sx * 2.5, 5.6 - i * 0.75, 4.42 - i * 0.16], r: [0, sx * 0.55, sx * 0.2] });   // vents
+      put(b, octa(0.32), BK, { p: [sx * 3.75, 6.2, 2.9], m: 1 });
+    }
+    put(b, sph(6.3, 18, 10, HP + 0.72, TAU - 1.44), CH, { p: [0, 7.2, -0.3], s: [1, 1.06, 1.12], c2: DK });
+    put(b, sph(5.2, 10, 7), VOID, { p: [0, 7.2, -1.3], s: [1.0, 1.06, 0.9] });
+    put(b, sph(5.2, 12, 5, 0, TAU, 0, 1.0), CH, { p: [0, 8.4, 1.4], r: [0.5, 0, 0], s: [1.08, 1, 1.25], c2: DK });
+    put(b, horn([[0, 11.6, -3.2], [0, 10.9, -7.0], [0, 7.8, -9.2], [0, 4.4, -9.6]], 3.3, 0.4, 7, 7), CH, { c2: DK });
+    put(b, sph(4.6, 10, 6), CH, { p: [0, 3.4, -3.4], s: [1.15, 1, 0.95], c2: DK });
     // scarf tails (stream behind)
     var s1 = chain(D, 'scf', 'chest', 2.6, 14.2, -6.6, [9, 9, 9], 'stream', { rest: 0.35 });
     put(s1[0], panel(3.6, 4.2, 9.4, 2, 1, 0.4), PU, { c2: 0x6344cf });
     put(s1[1], panel(4.2, 4.4, 9.4, 2, 1, 0.4), 0x6344cf, { c2: 0x5438b6 });
-    put(s1[2], panel(4.4, 3.2, 9, 2, 1, 0.4, 2.6), 0x5438b6, { c2: PUD });
+    put(s1[2], panel(4.4, 3.2, 9, 3, 1, 0.4, 2.6), 0x5438b6, { c2: PUD });
+    put(s1[2], panel(4.1, 3.6, 0.7, 2, 1, 0.4), PUV, { p: [0, -5.6, -0.15] });
     var s2 = chain(D, 'scg', 'chest', 0.6, 13.8, -6.9, [8, 8], 'stream', { rest: 0.5, amp: 1.3 });
     put(s2[0], panel(3.0, 3.4, 8.4, 2, 1, 0.3), 0x5c40c4, { c2: PUD });
-    put(s2[1], panel(3.4, 2.2, 8, 2, 1, 0.3, 2.2), PUD, { c2: 0x33207a });
+    put(s2[1], panel(3.4, 2.2, 8, 3, 1, 0.3, 2.2), PUD, { c2: 0x33207a });
     for (i = 0; i < 2; i++) {
       S = i ? 'R' : 'L'; sx = i ? -1 : 1;
       b = B['arm' + S];
-      put(b, sph(3.3, 7, 5), CH, { p: [0, -0.3, 0] });
-      put(b, cyl(3.1, 2.7, d.ua, 8), CH, { p: [0, -d.ua / 2, 0], c2: DK });
-      if (sx > 0) { put(b, cyl(3.35, 3.2, 2.8, 8), TC, { p: [0, -6.2, 0], g: 0.35 }); put(b, box(1.2, 5, 0.5), TC, { p: [2.6, -9.8, -2.0], r: [0.1, 0, -0.1], g: 0.35 }); }
-      else put(b, ring(3.1, 0.45, 8, 4), STR, { p: [0, -5.5, 0] });
+      put(b, sph(3.5, 10, 7), CH, { p: [0, -0.4, 0], s: [1, 1.1, 1.05] });
+      put(b, pkLimb(d.ua, [3.2, 3.5, 3.15, 2.8, 2.7], 10, 6), CH, { c2: DK });
+      if (sx > 0) { put(b, cyl(3.5, 3.35, 2.8, 10), TC, { p: [0, -6.2, 0], g: 0.35 }); put(b, box(1.2, 5, 0.5), TC, { p: [2.6, -9.8, -2.0], r: [0.1, 0, -0.1], g: 0.35 }); put(b, ring(3.5, 0.26, 10, 3), VOID, { p: [0, -4.9, 0] }); put(b, ring(3.4, 0.26, 10, 3), VOID, { p: [0, -7.5, 0] }); }
+      else { put(b, ring(3.3, 0.45, 10, 3), STR, { p: [0, -5.5, 0] }); put(b, ring(3.15, 0.4, 10, 3), STR, { p: [0, -7.6, 0], r: [0, 0, 0.3] }); put(b, box(1.1, 1.3, 0.6), BK, { p: [0, -5.5, 3.3], m: 1 }); }
       b = B['fore' + S];
-      put(b, sph(2.9, 7, 5), LE, {});
-      put(b, cyl(2.8, 2.3, d.fa, 8), DK, { p: [0, -d.fa / 2, 0] });
-      put(b, cyl(3.3, 2.9, 7.4, 8), LE, { p: [0, -6.4, 0], c2: LED });
-      put(b, ring(3.25, 0.4, 8, 4), STR, { p: [0, -4.2, 0] }); put(b, ring(3.05, 0.4, 8, 4), STR, { p: [0, -8.6, 0] });
-      put(b, box(1.0, 1.0, 0.6), BK, { p: [sx * 3.2, -4.2, 0], r: [0, HP, 0], m: 1 });
-      put(b, taper(0.8, 7, 2.6, 1, 0.3), STL, { p: [sx * 3.3, -6.6, -0.4], m: 1 });
+      put(b, sph(3.0, 9, 6), LE, { c2: LED });
+      put(b, cone(1.1, 2.6, 5), LED, { p: [0, 0.2, -3.0], r: [-HP - 0.3, 0, 0] });
+      put(b, pkLimb(d.fa, [2.8, 3.0, 2.6, 2.25], 10, 5), DK, {});
+      put(b, pkLimb(7.6, [3.2, 3.4, 3.15, 2.9], 10, 4), LE, { p: [0, -2.6, 0], c2: LED });
+      put(b, ring(3.38, 0.4, 10, 3), STR, { p: [0, -4.2, 0] }); put(b, ring(3.08, 0.4, 10, 3), STR, { p: [0, -8.6, 0] });
+      put(b, box(1.0, 1.0, 0.6), BK, { p: [sx * 3.3, -4.2, 0], r: [0, HP, 0], m: 1 }); put(b, box(1.0, 1.0, 0.6), BK, { p: [sx * 3.05, -8.6, 0], r: [0, HP, 0], m: 1 });
+      put(b, taper(0.7, 7.4, 2.8, 1, 0.25), STL, { p: [sx * 3.45, -6.6, -0.5], m: 1 }); put(b, taper(0.9, 3.0, 1.6, 1, 0.6), BK, { p: [sx * 3.4, -3.6, -0.3], m: 1 });   // bracer fin blade
+      for (j = 0; j < 4; j++) put(b, box(0.26, 0.9, 0.4), STR, { p: [-sx * 1.0, -4.0 - j * 1.5, 3.05 - j * 0.08], r: [0, 0, j % 2 ? 0.6 : -0.6] });
       b = B['hand' + S];
-      put(b, cyl(2.5, 2.3, 1.6, 7), PUD, { p: [0, -0.3, 0] });
-      put(b, box(3.7, 4.4, 3.3), DK, { p: [0, -2.7, 0.1] });
-      put(b, box(1.3, 2.4, 1.6), DK, { p: [-sx * 1.9, -2.0, 1.9] });
+      pkGrip(b, sx, DK, PUD, { k: LE });
+      put(b, ring(2.3, 0.3, 8, 3), PU, { p: [0, 0.3, 0] });
       b = B['leg' + S];
-      put(b, cyl(4.0, 3.2, d.ul, 8), CH, { p: [0, -d.ul / 2, 0], c2: DK });
-      put(b, ring(3.8, 0.5, 8, 4), STR, { p: [0, -6.5, 0] });
-      if (sx < 0) { put(b, box(1.7, 7.5, 1.3), LED, { p: [-3.9, -10, 0.3] }); put(b, box(0.9, 2.8, 0.9), BK, { p: [-3.9, -4.9, 0.3], m: 1 }); put(b, ring(3.6, 0.45, 8, 4), STR, { p: [0, -11, 0] }); }
+      put(b, pkLimb(d.ul, [4.1, 4.5, 4.1, 3.5, 3.25], 10, 6), CH, { c2: DK });
+      put(b, ring(4.25, 0.5, 10, 3), STR, { p: [0, -6.5, 0] });
+      put(b, box(1.2, 1.4, 0.6), BK, { p: [0, -6.5, 4.3], m: 1 });
+      if (sx < 0) {   // thigh kunai holster
+        put(b, taper(2.0, 8.0, 1.4, 1.2, 1), LED, { p: [-4.2, -10.2, 0.3] });
+        put(b, ring(3.95, 0.45, 10, 3), STR, { p: [0, -11.2, 0] });
+        for (j = -1; j <= 1; j += 2) { put(b, cyl(0.4, 0.4, 2.6, 5), LE, { p: [-4.6, -5.0, 0.3 + j * 0.8] }); put(b, tor(0.55, 0.18, 3, 6), BK, { p: [-4.6, -3.4, 0.3 + j * 0.8], r: [0, HP, 0], m: 1 }); }
+      } else put(b, taper(3.0, 5.6, 0.9, 0.8, 1), LE, { p: [3.6, -9.6, 0.4], r: [0, HP, 0], c2: LED });
       b = B['shin' + S];
-      put(b, sph(3.5, 8, 5), LE, { p: [0, 0, 0.9], s: [1, 1.1, 1.05], c2: LED });
-      put(b, cyl(3.1, 2.4, d.ll, 8), DK, { p: [0, -d.ll / 2, 0] });
-      for (k = 0; k < 3; k++) put(b, ring(2.95 - k * 0.2, 0.38, 8, 4), STR, { p: [0, -6.5 - k * 3.4, 0], r: [0, 0, (k % 2 ? 0.25 : -0.25)] });
-      put(b, cyl(3.3, 3.0, 3, 8), LE, { p: [0, -d.ll + 2.2, 0] });
+      put(b, sph(3.6, 10, 6), LE, { p: [0, 0, 0.9], s: [1, 1.12, 1.05], c2: LED });
+      put(b, taper(2.4, 3.0, 1.2, 0.6, 1), LED, { p: [0, 0.3, 4.1] }); put(b, octa(0.4), BK, { p: [0, 0.2, 4.85], m: 1 });
+      put(b, pkLimb(d.ll, [3.25, 3.6, 3.2, 2.6, 2.4], 10, 6), DK, {});
+      for (k = 0; k < 4; k++) put(b, ring(3.2 - k * 0.2, 0.36, 10, 3), k % 2 ? STRD : STR, { p: [0, -5.6 - k * 2.6, 0], r: [0, 0, (k % 2 ? 0.25 : -0.25)] });
+      put(b, pkLimb(3.4, [3.2, 3.35, 3.0], 10, 3), LE, { p: [0, -d.ll + 3.8, 0], c2: LED });
+      // tabi boot
       b = B['foot' + S];
-      put(b, box(4.4, 3.1, 7), DK, { p: [0, -1.8, 1.0] });
-      put(b, sph(2.2, 7, 5), DK, { p: [0, -2.1, 5.0], s: [1, 0.7, 1.3] });
-      put(b, box(4.6, 0.7, 9.2), VOID, { p: [0, -3.2, 2.0] });
-      put(b, ring(2.6, 0.4, 8, 4), STR, { p: [0, -1.6, 2.2], r: [HP, 0, 0] });
+      pkBoot(b, DK, VOID, VOID, -3.55, 2.15);
+      put(b, box(0.28, 1.5, 2.6), VOID, { p: [sx * 0.5, -2.0, 7.4] });
+      put(b, ring(2.55, 0.36, 8, 3), STR, { p: [0, -1.7, 2.4], r: [HP, 0, 0], s: [1, 1, 0.9] });
+      put(b, ring(2.7, 0.34, 8, 3), STR, { p: [0, -0.2, 0] });
     }
     // twin curved daggers (right: forward grip · left: reverse grip)
     function dagger(name, hand, flip) {
-      var w = bone(D, name, hand, 0, -2.8, 0.3); w.rot = flip ? [-HP, PI, 0] : [HP, 0, 0];
-      put(w, cyl(0.85, 0.85, 5.4, 6), LED, { p: [0, -0.4, 0] });
-      put(w, ring(0.95, 0.3, 6, 4), STR, { p: [0, -1.6, 0] }); put(w, ring(0.95, 0.3, 6, 4), STR, { p: [0, 0.6, 0] });
-      put(w, octa(1.2), BK, { p: [0, -3.6, 0], m: 1 });
-      put(w, box(1.5, 1.0, 4.4), BK, { p: [0, 2.6, 0], m: 1 });
-      put(w, sph(0.75, 6, 4), GR, { p: [0.8, 2.6, 0], g: 1.4 }); put(w, sph(0.75, 6, 4), GR, { p: [-0.8, 2.6, 0], g: 1.4 });
+      var w = bone(D, name, hand, 0, -2.8, 0.3), q; w.rot = flip ? [-HP, PI, 0] : [HP, 0, 0];
+      put(w, cyl(0.85, 0.8, 5.4, 7), LED, { p: [0, -0.4, 0] });
+      for (q = 0; q < 4; q++) put(w, ring(0.92, 0.26, 6, 3), q % 2 ? STRD : STR, { p: [0, -2.2 + q * 1.15, 0], r: [0, 0, 0.3] });
+      put(w, tor(1.15, 0.36, 4, 8), BK, { p: [0, -4.3, 0], r: [0, HP, 0], m: 1 });
+      put(w, cyl(1.0, 1.0, 0.6, 6), BK, { p: [0, -3.0, 0], m: 1 });
+      put(w, ext([-2.6, 0.9, -2.0, -0.5, 2.2, -0.5, 3.4, 1.3, 2.3, 0.6, -1.8, 0.6], 1.6, 0.2), BK, { p: [0, 2.5, 0], r: [0, HP, 0], m: 1 });
+      put(w, sph(0.75, 6, 4), GR, { p: [0.85, 2.7, 0], g: 1.4 }); put(w, sph(0.75, 6, 4), GR, { p: [-0.85, 2.7, 0], g: 1.4 });
       put(w, ext([-1.5, 0, 1.9, 0, 2.9, 5, 4.4, 11, 6.6, 17, 7.6, 21, 4.2, 16.5, 1.2, 11, -0.9, 5.5], 0.7, 0.3), STL, { p: [0, 3.0, 0], r: [0, HP, 0], s: 0.86, m: 1 });
       put(w, ext([1.3, 1, 2.3, 5, 3.8, 11, 5.6, 16.4, 3.4, 11.4, 1.3, 5.6], 1.5, 0), GR, { p: [0, 3.0, 0], r: [0, HP, 0], s: 0.86, g: 0.55 });
+      for (q = 0; q < 3; q++) put(w, cone(0.5, 1.3, 3), STL, { p: [0, 6.4 + q * 1.7, 1.15 + q * 0.2 - (q + 6.4 / 1.7) * 0.0], r: [-HP - 0.5, 0, 0], m: 1 });   // back-edge serrations
       return w;
     }
     dagger('weapon', 'handR', false); dagger('weapon2', 'handL', true);
@@ -615,130 +1065,237 @@
   /* ═════════════════════════════ LIGHTWARDEN ═════════════════════════════ */
   function buildLightwarden(team) {
     var TC = teamHex(team);
-    var WH = 0xf4eedf, CR = 0xd9cdb0, CRD = 0xb3a584, GD = 0xeab64e, GDD = 0xb07f2a, SK = 0xe3b08c, SKD = 0xbf8763, RED = 0xd0483a, GL = 0xffe9a0,
-      INK = 0x7d6f58, BRN = 0x5a3a2a, BOOK = 0x8a2f2a;
+    var WH = 0xf4eedf, WH2 = 0xece5d3, CR = 0xd9cdb0, CRD = 0xb3a584, GD = 0xeab64e, GDD = 0xb07f2a, SK = 0xe3b08c, SKD = 0xbf8763, RED = 0xd0483a, GL = 0xffe9a0,
+      INK = 0x7d6f58, BRN = 0x5a3a2a, BOOK = 0x8a2f2a, BOOKD = 0x5e1c1a, PAGE = 0xfff7e2;
     var D = newDef({ ul: 19, ll: 17, fh: 4, spine: 8, chest: 15.5, neck: 2, shW: 9.6, legX: 3.8, ua: 13, fa: 12 });
-    var B = skeleton(D), d = D.dims, i, sx, S, b, a, k;
+    var B = skeleton(D), d = D.dims, i, j, sx, S, b, a, k, pm, r, m, ro;
     D.sty = { stride: 0.5, knee: 0.9, lean: 0.14, bounce: 0.9, arm: 0.25, back: 8, run: 1, robe: 1, head: 1.1 };
+    /* hips: plated gold girdle with a sun buckle, prayer beads, flask, rear pouch */
     b = B.hips;
-    put(b, cyl(7.7, 8.0, 6.5, 10), WH, { s: [1, 1, 0.82], c2: CR });
-    put(b, cyl(8.3, 8.3, 2.7, 12), GD, { p: [0, 3.3, 0], s: [1, 1, 0.82], m: 1 });
-    put(b, cyl(2.6, 2.6, 1.0, 10), GD, { p: [0, 3.3, 7.0], r: [HP, 0, 0], m: 1 });
-    put(b, sph(1.3, 6, 4), RED, { p: [0, 3.3, 7.6], g: 0.5 });
-    for (i = 0; i < 8; i++) { a = i / 8 * TAU; put(b, cone(0.6, 1.6, 4), GD, { p: [cos(a) * 3.3, 3.3 + sin(a) * 3.3, 7.0], r: [0, 0, a - HP], s: [1, 1, 0.5], m: 1 }); }
-    for (i = 0; i < 7; i++) { k = i / 6; put(b, sph(0.75, 5, 4), GDD, { p: [6.9 + sin(k * PI) * 0.6, 1.8 - sin(k * PI) * 5.5, 4.9 - k * 5.5], m: 0.8 }); }
-    put(b, octa(1.2), GD, { p: [7.5, -4.6, 2.2], s: [0.7, 1.4, 0.7], m: 1 });
+    put(b, lathe([5.6, -4.6, 7.4, -2.4, 8.0, 0.4, 7.8, 3.2, 7.2, 5.4], 16), WH, { s: [1, 1, 0.82], c2: CR });
+    put(b, lathe([8.0, 1.8, 8.45, 2.1, 8.45, 4.6, 8.0, 4.9], 20), GD, { s: [1, 1, 0.82], m: 1, c2: GDD });
+    for (k = -1; k <= 1; k += 2) put(b, ring(8.5, 0.24, 18, 3), GDD, { p: [0, 3.35 + k * 1.2, 0], s: [1, 1, 0.82], m: 1 });
+    for (i = 0; i < 12; i++) { a = (i + 0.5) / 12 * TAU; if (abs(sin(a)) > 0.3 || cos(a) < 0) put(b, gem(0.75, 0.45, 0.01, 4), i % 2 ? RED : GL, { p: [sin(a) * 8.5, 3.35, cos(a) * 8.5 * 0.82], r: [HP, 0, -a], g: i % 2 ? 0.4 : 0.5 }); }
+    pm = mat4([0, 3.3, 7.0], [0, 0, 0]);
+    put(b, cyl(2.9, 2.9, 0.9, 12), GD, { r: [HP, 0, 0], par: pm, m: 1, c2: GDD });
+    put(b, tor(2.9, 0.36, 4, 14), GDD, { p: [0, 0, 0.4], par: pm, m: 1 });
+    put(b, gem(1.5, 0.8, 0.01, 6), RED, { r: [HP, 0, 0], p: [0, 0, 0.5], par: pm, g: 0.55 });
+    for (i = 0; i < 8; i++) { a = i / 8 * TAU; put(b, cone(0.62, i % 2 ? 1.5 : 2.4, 4), GD, { p: [cos(a) * (3.4 + (i % 2 ? 0.2 : 0.6)), sin(a) * (3.4 + (i % 2 ? 0.2 : 0.6)), 0], r: [0, 0, a - HP], s: [1, 1, 0.5], par: pm, m: 1 }); }
+    for (i = 0; i < 9; i++) { k = i / 8; put(b, gem(0.72, 0.72, 0.72, 4), i % 4 === 0 ? RED : GDD, { p: [6.9 + sin(k * PI) * 0.7, 1.8 - sin(k * PI) * 6.4, 5.0 - k * 6.4], m: i % 4 === 0 ? 0 : 0.8, g: i % 4 === 0 ? 0.3 : 0 }); }
+    put(b, cyl(0.14, 0.14, 2.6, 4), GDD, { p: [7.6, -5.6, 1.9], m: 1 });
+    put(b, tor(1.25, 0.3, 4, 10), GD, { p: [7.6, -8.0, 1.9], r: [0, HP * 0.6, 0], m: 1 });                 // sun pendant
+    put(b, gem(0.7, 0.4, 0.4, 6), GL, { p: [7.6, -8.0, 1.9], r: [HP, 0, HP * 0.6], g: 0.9 });
+    // holy-water flask on the right hip
+    pm = mat4([-7.6, -0.6, 3.4], [0.05, -0.9, 0.06]);
+    put(b, lathe([0.5, -2.4, 1.5, -2.0, 1.75, -0.4, 1.3, 1.0, 0.6, 1.6, 0.6, 2.3], 8), 0xbfe8ff, { par: pm, g: 0.5 });
+    put(b, ring(0.72, 0.24, 6, 3), GD, { p: [0, 2.3, 0], par: pm, m: 1 });
+    put(b, cyl(0.45, 0.55, 0.8, 6), BRN, { p: [0, 2.9, 0], par: pm });
+    put(b, lathe([1.8, -0.9, 1.85, -0.2], 8), GD, { par: pm, m: 1 });
+    put(b, box(0.9, 3.4, 0.4), BRN, { p: [0, 2.6, -1.1], par: pm });
+    // rear: satchel with a gold sun clasp and the team gem on the girdle
+    pm = mat4([0, -0.6, -7.3], [0, PI, 0]);
+    put(b, box(7.4, 5.2, 2.6), CR, { par: pm, c2: CRD });
+    put(b, taper(7.8, 3.0, 3.0, 0.94, 0.9), WH2, { p: [0, 1.6, 0.1], r: [PI, 0, 0], par: pm });
+    put(b, box(7.9, 0.5, 0.4), GD, { p: [0, 0.3, 1.55], par: pm, m: 0.8 });
+    put(b, cyl(1.2, 1.2, 0.5, 8), GD, { p: [0, 0.2, 1.6], r: [HP, 0, 0], par: pm, m: 1 });
+    put(b, gem(0.7, 0.4, 0.01, 6), TC, { p: [0, 0.2, 1.85], r: [HP, 0, 0], par: pm, g: 0.7 });
+    for (sx = -1; sx <= 1; sx += 2) put(b, box(1.0, 4.6, 0.5), BRN, { p: [sx * 2.6, 2.4, -0.6], par: pm });
+    /* robe skirt: pleated alb with an orphrey (gold front band), embroidered hem, cream under-robe showing below */
     var sk = chain(D, 'sk', 'hips', 0, 1.2, 0, [13, 13, 12.5], 'skirt');
-    var sr = [8.0, 11.2, 14.2, 17.0], sc = [WH, 0xece5d3, 0xe2d9c2, CR];
+    var sr = [8.0, 11.2, 14.2, 17.0], sc = [WH, WH2, 0xe2d9c2, CR], fa = [0, 0.035, 0.075, 0.115];
     for (i = 0; i < 3; i++) {
-      put(sk[i], cylO(sr[i], sr[i + 1], 13.2, 14), sc[i], { c2: sc[i + 1], s: [1, 1, 0.9] });
-      put(sk[i], cylO(sr[i] + 0.2, sr[i + 1] + 0.2, 13.2, 2, -0.16, 0.32), GD, { c2: GDD, s: [1, 1, 0.9], m: 0.5 });
+      ro = { a0: fa[i], a1: fa[i + 1], F: 8, n: 36, ny: 2 };
+      put(sk[i], robe(sr[i], sr[i + 1], 13.2, ro), sc[i], { c2: sc[i + 1], s: [1, 1, 0.9] });
+      put(sk[i], robe(sr[i], sr[i + 1], 13.2, { a0: fa[i], a1: fa[i + 1], F: 8, n: 4, ny: 2, t0: -0.2, tl: 0.4, off: 0.18 }), GD, { c2: GDD, s: [1, 1, 0.9], m: 0.5 });
+      for (sx = -1; sx <= 1; sx += 2) put(sk[i], robe(sr[i], sr[i + 1], 13.2, { a0: fa[i], a1: fa[i + 1], F: 8, n: 1, ny: 2, t0: sx * 0.235 - 0.022, tl: 0.044, off: 0.24 }), RED, { s: [1, 1, 0.9] });
+      a = 0; r = robeR(a, 0.5, sr[i], sr[i + 1], ro) + 0.36;
+      put(sk[i], gem(1.25, 1.6, 1.6, 4), i === 1 ? RED : WH, { p: [0, -6.6, r * 0.9], r: [-0.23, 0, 0], s: [1, 1, 0.25], g: i === 1 ? 0.4 : 0 });
     }
-    put(sk[2], cylO(16.8, 17.3, 2.3, 14), GD, { p: [0, -11.0, 0], s: [1, 1, 0.9], m: 0.7 });
-    put(sk[2], cylO(16.3, 16.5, 0.7, 14), RED, { p: [0, -9.4, 0], s: [1.005, 1, 0.905] });
-    b = B.spine; put(b, cyl(7.0, 7.4, 9.4, 10), WH, { p: [0, 4, 0], s: [1, 1, 0.82], c2: CR });
+    ro = { a0: fa[2], a1: fa[3], F: 8, n: 36, ny: 1 };
+    ro.off = 0.2; ro.v0 = 0.8; ro.v1 = 1.0; put(sk[2], robe(sr[2], sr[3], 13.2, ro), GD, { s: [1, 1, 0.9], m: 0.7, c2: GDD });
+    ro.off = 0.18; ro.v0 = 0.7; ro.v1 = 0.75; put(sk[2], robe(sr[2], sr[3], 13.2, ro), RED, { s: [1, 1, 0.9] });
+    ro.off = 0.18; ro.v0 = 0.3; ro.v1 = 0.33; put(sk[2], robe(sr[2], sr[3], 13.2, ro), GD, { s: [1, 1, 0.9], m: 0.6 });
+    ro = { a0: fa[2] * 0.8, a1: fa[3] * 0.8, F: 8, n: 32, ny: 1, v0: 0.82, v1: 1.12 };
+    put(sk[2], robe(sr[2] - 0.8, sr[3] - 1.0, 13.2, ro), CRD, { s: [1, 1, 0.9], c2: 0x978868 });                  // under-robe
+    ro = { a0: fa[2], a1: fa[3], F: 8 };
+    for (i = 0; i < 12; i++) {
+      a = (i + 0.5) / 12 * TAU; if (abs(a - PI) > PI - 0.4) continue;
+      r = robeR(a, 0.52, sr[2], sr[3], ro) + 0.25; pm = mat4([sin(a) * r, -6.8, cos(a) * r * 0.9], [0, a, 0]);
+      put(sk[2], gem(i % 2 ? 0.8 : 1.15, 1.2, 1.2, 4), GD, { r: [-0.22, 0, 0], s: [1, 1, 0.25], par: pm, m: 0.8 });
+      if (i % 2 === 0) for (k = -1; k <= 1; k += 2) put(sk[2], gem(0.42, 0.5, 0.5, 4), RED, { p: [k * 1.9, 0, 0.05], r: [-0.22, 0, 0], s: [1, 1, 0.3], par: pm });
+    }
+    /* torso: fitted alb, gold gorget, tiered pauldrons, sun medallion */
+    b = B.spine;
+    put(b, lathe([7.65, -1.2, 7.15, 1.6, 6.9, 4.6, 7.1, 8.8], 16), WH, { s: [1, 1, 0.82], c2: CR });
     b = B.chest;
-    put(b, cyl(8.9, 7.0, 14, 10), WH, { p: [0, 7, 0], s: [1, 1, 0.8], c2: CR });
-    put(b, cyl(5.0, 12.8, 6.6, 14), WH, { p: [0, 13.2, 0], s: [1, 1, 0.86], c2: CR });
-    put(b, ring(12.8, 0.75, 16, 4), GD, { p: [0, 10.0, 0], s: [1, 1, 0.86], m: 1 });
-    put(b, cyl(4.3, 5.4, 3.2, 10), GD, { p: [0, 17.0, 0], m: 1 });
+    put(b, lathe([7.05, -0.6, 7.8, 3.0, 8.7, 7.0, 9.0, 10.2, 8.4, 12.8, 6.4, 14.6, 3.6, 15.8, 2.8, 17.6], 16), WH, { s: [1, 1, 0.8], c2: CR });
+    put(b, lathe([12.2, 9.6, 12.9, 9.9, 12.8, 10.5, 10.4, 12.9, 7.4, 14.9, 5.0, 16.5], 18), WH, { s: [1, 1, 0.86], c2: CR });   // shoulder cape
+    put(b, ring(12.9, 0.62, 18, 4), GD, { p: [0, 10.2, 0], s: [1, 1, 0.86], m: 1 });
+    for (i = 0; i < 12; i++) { a = (i + 0.5) / 12 * TAU; if (abs(sin(a)) < 0.25 && cos(a) > 0) continue; put(b, gem(0.6, 0.8, 0.8, 4), i % 2 ? RED : GD, { par: mat4([sin(a) * 11.5, 11.8, cos(a) * 11.5 * 0.86], [0, a, 0]), r: [-0.8, 0, 0], s: [1, 1, 0.3], m: i % 2 ? 0 : 0.9 }); }
+    put(b, lathe([5.6, 15.2, 5.7, 16.2, 4.9, 17.6, 4.3, 18.6, 4.6, 19.0], 14), GD, { m: 1, c2: GDD });                        // gorget
+    put(b, ring(5.75, 0.3, 14, 3), GDD, { p: [0, 15.6, 0], m: 1 });
     for (sx = -1; sx <= 1; sx += 2) {
-      put(b, dome(4.6, 8, 4), GD, { p: [sx * (d.shW + 0.8), 13.6, 0], r: [0, 0, -sx * 0.35], s: [1.12, 0.72, 1.15], m: 1, c2: GDD });
-      put(b, cone(1.0, 2.6, 5), GD, { p: [sx * (d.shW + 2.1), 17.0, 0], r: [0, 0, -sx * 0.35], m: 1 });
-      put(b, box(3.6, 8.6, 0.8), GD, { p: [sx * 3.9, 12.9, 7.2], r: [0.36, 0, -sx * 0.12], c2: GDD, m: 0.4 });
-      put(b, box(3.6, 9, 0.8), GD, { p: [sx * 3.9, 13.6, -6.4], r: [-0.4, 0, sx * 0.12], c2: GDD, m: 0.4 });
+      pm = mat4([sx * (d.shW + 0.9), 13.4, 0], [0, 0, -sx * 0.38]);
+      put(b, dome(5.0, 10, 4), GD, { s: [1.12, 0.74, 1.18], par: pm, m: 1, c2: GDD });
+      put(b, ring(5.0, 0.42, 10, 3), GDD, { s: [1.12, 1, 1.18], par: pm, m: 1 });
+      put(b, dome(3.7, 8, 3), GD, { p: [-sx * 0.6, 1.5, 0], s: [1.1, 0.8, 1.15], par: pm, m: 1, c2: GDD });
+      put(b, ring(3.7, 0.3, 8, 3), GDD, { p: [-sx * 0.6, 1.5, 0], s: [1.1, 1, 1.15], par: pm, m: 1 });
+      put(b, lathe([0.9, 3.9, 1.1, 4.4, 0.5, 5.2, 0, 7.4], 6), GD, { p: [-sx * 0.6, 0, 0], par: pm, m: 1 });
+      put(b, gem(0.9, 0.5, 0.01, 6), RED, { p: [sx * 4.6, 1.6, 0], r: [0, 0, -sx * 1.15], par: pm, g: 0.45 });
+      for (k = -1; k <= 1; k += 2) put(b, cone(0.7, 2.6, 4), GD, { p: [sx * 4.0, -0.9, k * 3.6], r: [PI, 0, 0], s: [1, 1, 0.5], par: pm, m: 1 });
+      put(b, box(3.6, 8.8, 0.8), GD, { p: [sx * 3.9, 12.9, 7.2], r: [0.36, 0, -sx * 0.12], c2: GDD, m: 0.4 });      // stole over the shoulders
+      put(b, box(3.6, 9.2, 0.8), GD, { p: [sx * 3.9, 13.6, -6.5], r: [-0.4, 0, sx * 0.12], c2: GDD, m: 0.4 });
+      for (k = -1; k <= 1; k += 2) put(b, box(0.4, 8.8, 0.3), RED, { p: [sx * 3.9 + k * 1.45, 12.9, 7.62], r: [0.36, 0, -sx * 0.12] });
+      for (k = -1; k <= 1; k += 2) put(b, box(0.4, 9.2, 0.3), RED, { p: [sx * 3.9 + k * 1.45, 13.6, -6.95], r: [-0.4, 0, sx * 0.12] });
     }
-    put(b, cyl(2.3, 2.3, 0.8, 10), GD, { p: [0, 9.4, 7.5], r: [HP - 0.15, 0, 0], m: 1 });
-    put(b, sph(1.1, 6, 4), RED, { p: [0, 9.4, 8.1], g: 0.5 });
-    // stole: two long gold bands down the front, team-coloured ends
+    pm = mat4([0, 9.3, 7.5], [-0.15, 0, 0]);
+    put(b, cyl(2.5, 2.5, 0.8, 12), GD, { r: [HP, 0, 0], par: pm, m: 1 });
+    put(b, gem(1.25, 0.7, 0.01, 6), RED, { r: [HP, 0, 0], p: [0, 0, 0.45], par: pm, g: 0.55 });
+    for (i = 0; i < 8; i++) { a = i / 8 * TAU; put(b, cone(0.55, 1.9, 4), GD, { p: [cos(a) * 3.2, sin(a) * 3.2, 0], r: [0, 0, a - HP], s: [1, 1, 0.5], par: pm, m: 1 }); }
+    put(b, tor(6.4, 0.3, 3, 12, PI * 0.5), GDD, { p: [0, 15.6, 5.2], r: [0.35, 0, PI * 1.25], s: [0.75, 1, 1], m: 1 });         // medallion chain
+    put(b, box(1.6, 8.0, 0.4), CR, { p: [0, 3.6, -6.9], r: [-0.05, 0, 0] });
+    for (i = 0; i < 3; i++) put(b, gem(0.6, 0.6, 0.6, 4), GD, { p: [0, 1.4 + i * 2.4, -7.1], s: [1, 1, 0.3], m: 1 });
+    /* stole: two long gold bands down the front, embroidered, team-coloured ends, fringe */
     for (i = 0; i < 2; i++) {
       sx = i ? -1 : 1;
       var st = chain(D, 'st' + (i ? 'R' : 'L'), 'chest', sx * 3.9, 9.4, 8.1, [13, 13.5], 'front', { amp: 0.8 });
-      put(st[0], panel(3.6, 3.7, 13.4, 1, 1), GD, { c2: GDD, m: 0.35 });
-      put(st[0], ext([0, -1.5, 1.2, 0, 0, 1.5, -1.2, 0], 0.3, 0), WH, { p: [0, -7, 0.25] });
-      put(st[1], panel(3.7, 4.0, 13.5, 1, 1), GDD, { c2: GD, m: 0.35 });
-      put(st[1], box(4.1, 4.6, 0.45), TC, { p: [0, -9.6, 0.1], g: 0.35 });
-      put(st[1], ext([0, -1.3, 1.0, 0, 0, 1.3, -1.0, 0], 0.3, 0), GD, { p: [0, -9.6, 0.5], m: 1 });
-      put(st[1], panel(4.2, 4.2, 2.2, 4, 1, 0, 1.4), GD, { p: [0, -12.6, 0.05], m: 0.4 });
+      put(st[0], panel(3.6, 3.7, 13.4, 2, 2, -0.3), GD, { c2: GDD, m: 0.35 });
+      for (k = -1; k <= 1; k += 2) put(st[0], box(0.4, 13.2, 0.3), RED, { p: [k * 1.45, -6.7, 0.1] });
+      put(st[0], gem(1.1, 1.5, 1.5, 4), WH, { p: [0, -4.2, 0.2], s: [1, 1, 0.2] });
+      put(st[0], gem(0.7, 0.9, 0.9, 4), RED, { p: [0, -9.6, 0.2], s: [1, 1, 0.25], g: 0.3 });
+      put(st[1], panel(3.7, 4.0, 13.5, 2, 2, -0.3), GDD, { c2: GD, m: 0.35 });
+      for (k = -1; k <= 1; k += 2) put(st[1], box(0.4, 8.0, 0.3), RED, { p: [k * 1.5, -3.6, 0.1] });
+      put(st[1], gem(0.9, 1.2, 1.2, 4), WH, { p: [0, -3.4, 0.2], s: [1, 1, 0.2] });
+      put(st[1], box(4.2, 4.8, 0.45), TC, { p: [0, -9.7, 0.1], g: 0.35 });
+      put(st[1], box(4.4, 0.5, 0.55), GD, { p: [0, -7.2, 0.1], m: 1 });
+      put(st[1], box(4.4, 0.5, 0.55), GD, { p: [0, -12.2, 0.1], m: 1 });
+      put(st[1], gem(1.05, 1.4, 1.4, 4), GD, { p: [0, -9.7, 0.4], s: [1, 1, 0.3], m: 1 });
+      for (k = 0; k < 5; k++) put(st[1], cone(0.45, 2.6, 4), GD, { p: [-1.8 + k * 0.9, -13.8, 0.05], r: [PI, 0, 0], m: 0.5 });
     }
-    // scapular down the back with a sun emblem
+    /* scapular down the back: gold borders, sun emblem in the team colour, tasselled hem */
     var sp = chain(D, 'scp', 'chest', 0, 12.6, -7.6, [16, 15.5], 'back', { rest: 0.06, amp: 0.8, stream: 0.5 });
-    put(sp[0], panel(10.5, 12, 16.4, 4, 1, 1.6), WH, { c2: 0xece5d3 });
-    put(sp[1], panel(12, 13, 15.5, 4, 1, 1.6, 3.0), 0xece5d3, { c2: CR });
-    for (sx = -1; sx <= 1; sx += 2) { put(sp[0], box(1.0, 16.4, 0.4), GD, { p: [sx * 5.3, -8.2, 0.9], r: [0, 0, sx * 0.045], m: 0.6 }); put(sp[1], box(1.0, 15, 0.4), GD, { p: [sx * 6.0, -7.4, 0.9], r: [0, 0, sx * 0.03], m: 0.6 }); }
-    put(sp[1], cyl(3.0, 3.0, 0.5, 10), GD, { p: [0, -6.5, -0.4], r: [HP, 0, 0], m: 1 });
-    put(sp[1], tor(4.4, 0.6, 4, 14), TC, { p: [0, -6.5, -0.45], g: 0.45 });
-    for (i = 0; i < 8; i++) { a = i / 8 * TAU; put(sp[1], cone(0.8, 2.6, 4), GD, { p: [cos(a) * 6.4, -6.5 + sin(a) * 6.4, -0.4], r: [0, 0, a - HP], s: [1, 1, 0.4], m: 1 }); }
-    // head
-    b = B.head;
-    face(b, SK, SKD);
+    put(sp[0], panel(10.5, 12, 16.4, 4, 2, 1.6), WH, { c2: WH2 });
+    put(sp[1], panel(12, 13, 15.5, 4, 2, 1.6), WH2, { c2: CR });
+    put(sp[1], box(12.6, 1.2, 0.4), GD, { p: [0, -14.6, 0.75], m: 0.7 });
+    put(sp[1], box(11.6, 0.4, 0.4), RED, { p: [0, -13.2, 0.7] });
+    for (i = 0; i < 5; i++) put(sp[1], gem(0.55, 0.5, 2.6, 4), GD, { p: [-5.6 + i * 2.8, -15.7, 0.8 - abs(i - 2) * 0.15], m: 0.8 });
     for (sx = -1; sx <= 1; sx += 2) {
-      put(b, box(1.6, 0.34, 0.4), BRN, { p: [sx * 1.65, 7.0, 4.95], r: [0, sx * 0.25, -sx * 0.16] });
-      put(b, box(1.7, 0.3, 0.4), 0x8a6a4a, { p: [sx * 1.7, 8.0, 4.8], r: [0, sx * 0.25, sx * 0.1] });
+      put(sp[0], box(1.0, 16.4, 0.4), GD, { p: [sx * 5.3, -8.2, 0.9], r: [0, 0, sx * 0.045], m: 0.6 });
+      put(sp[1], box(1.0, 15, 0.4), GD, { p: [sx * 6.0, -7.4, 0.9], r: [0, 0, sx * 0.03], m: 0.6 });
+      put(sp[0], box(0.3, 15.6, 0.35), RED, { p: [sx * 4.3, -8.2, 0.55], r: [0, 0, sx * 0.045] });
     }
-    put(b, box(1.5, 0.3, 0.4), 0xb4705c, { p: [0, 4.4, 4.9] });
-    hood(b, 6.2, 7.3, -0.4, 0.86, WH, CR, INK, 1.08, 1.05);
-    hoodTrim(b, 6.3, 7.3, -0.4, 0.86, GD, 0.5);
-    put(b, ring(5.5, 0.6, 14, 4), GD, { p: [0, 10.4, 0.2], r: [0.22, 0, 0], m: 1 });
-    put(b, octa(1.2), RED, { p: [0, 9.2, 5.75], s: [0.9, 1.2, 0.6], g: 0.6 });
-    put(b, new THREE.CylinderGeometry(5.9, 8.2, 12, 9, 1, true, PI * 0.5, PI), WH, { p: [0, 1.2, -0.8], c2: CR });
-    put(b, new THREE.CylinderGeometry(8.2, 8.4, 1.2, 9, 1, true, PI * 0.5, PI), GD, { p: [0, -4.6, -0.8], m: 0.7 });
-    // halo: floating sun-disc
+    pm = mat4([0, -9.8, -0.3], [0, PI, 0]);
+    put(sp[0], gem(1.3, 1.9, 1.9, 4), GD, { s: [1, 1, 0.25], par: pm, m: 1 });
+    for (i = 0; i < 4; i++) put(sp[0], gem(0.5, 0.7, 0.7, 4), RED, { p: [cos(i * HP) * 2.6, sin(i * HP) * 2.6, 0], s: [1, 1, 0.3], par: pm });
+    put(sp[0], box(7.6, 0.4, 0.3), GD, { p: [0, -3.4, 0.2], m: 0.6 });
+    pm = mat4([0, -6.3, -0.45], [0, PI, 0]);
+    put(sp[1], cyl(3.1, 3.1, 0.5, 10), GD, { r: [HP, 0, 0], par: pm, m: 1 });
+    put(sp[1], gem(1.6, 0.6, 0.01, 8), GL, { r: [HP, 0, 0], p: [0, 0, 0.3], par: pm, g: 0.7 });
+    put(sp[1], tor(4.5, 0.62, 4, 14), TC, { par: pm, g: 0.45 });
+    for (i = 0; i < 12; i++) { a = i / 12 * TAU; k = i % 2 ? 1.8 : 3.2; put(sp[1], cone(0.8, k, 4), GD, { p: [cos(a) * (5.3 + k / 2), sin(a) * (5.3 + k / 2), 0], r: [0, 0, a - HP], s: [1, 1, 0.4], par: pm, m: 1 }); }
+    /* head: serene face, hood with gold rim, jewelled circlet, veil */
+    b = B.head;
+    faceHi(b, { skin: SK, skinD: SKD, eye: 0x7a5230, white: 0xf6f1e8, brow: 0x8a6a4a, lip: 0xb4705c, browA: -0.06, lidA: 0.3 });
+    put(b, sph(4.3, 8, 4, 0, TAU, 0, HP), 0xc9a36a, { p: [0, 8.9, 1.4], s: [0.94, 0.72, 0.92], c2: 0x9a7444 });
+    hoodHi(b, { R: 6.2, y: 7.1, z: -0.6, open: 0.83, tilt: 0.12, s: [1.0, 1.14, 1.24], col: WH, col2: CR, inner: INK, rim: GD, rimR: 0.3, rimM: 0.9 });
+    pm = mat4([0, 9.2, 6.9], [-0.25, 0, 0]);
+    put(b, gem(1.7, 0.5, 0.01, 4), GD, { r: [HP, 0, 0], s: [0.85, 1.25, 1], par: pm, m: 1 });
+    put(b, gem(1.0, 0.6, 0.01, 6), RED, { r: [HP, 0, 0], p: [0, 0, 0.3], s: [0.85, 1.2, 1], par: pm, g: 0.6 });
+    put(b, cone(0.5, 2.6, 4), GD, { p: [0, 2.6, 0], s: [1, 1, 0.5], par: pm, m: 1 });
+    for (sx = -1; sx <= 1; sx += 2) { put(b, gem(0.55, 0.4, 0.01, 4), RED, { p: [sx * 5.0, 10.1, 3.6], r: [HP, 0, -sx * 0.95], g: 0.4 }); put(b, cone(0.4, 1.8, 4), GD, { p: [sx * 1.9, 9.5, 6.6], r: [-0.25, 0, -sx * 0.9], s: [1, 1, 0.5], m: 1 }); }
+    put(b, lathe([6.0, 7.2, 6.4, 3.0, 7.4, -1.4, 8.3, -4.8], 12, PI * 0.5, PI), WH, { p: [0, 0, -0.9], c2: CR });   // veil
+    put(b, lathe([8.3, -4.2, 8.5, -4.8, 8.4, -5.4], 12, PI * 0.5, PI), GD, { p: [0, 0, -0.9], m: 0.7 });
+    put(b, lathe([4.6, -0.4, 6.4, 0.2, 5.4, 1.9], 12), WH, { p: [0, -0.9, -0.8], c2: CR });
+    /* halo: floating sun-disc with faceted rays, beaded inner ring and gems */
     b = bone(D, 'halo', 'head', 0, 8.6, -7.8, 2); b.shadow = false;
-    put(b, tor(10.4, 0.95, 5, 28), GD, { g: 0.6, m: 0.6 });
-    put(b, tor(7.4, 0.5, 4, 22), GL, { g: 0.9 });
+    put(b, tor(10.4, 0.95, 4, 28), GD, { g: 0.6, m: 0.6 });
+    put(b, tor(11.5, 0.3, 3, 24), GL, { g: 0.9 });
+    put(b, tor(7.4, 0.45, 3, 20), GL, { g: 0.9 });
+    for (i = 0; i < 12; i++) { a = (i + 0.5) / 12 * TAU; put(b, gem(0.5, 0.5, 0.5, 4), GD, { p: [cos(a) * 8.9, sin(a) * 8.9, 0], g: 0.6, m: 0.5 }); }
     for (i = 0; i < 12; i++) {
-      a = i / 12 * TAU; k = (i % 2) ? 4.6 : 8.2;
-      put(b, cone(1.55, k, 4), GD, { p: [cos(a) * (11.6 + k / 2), sin(a) * (11.6 + k / 2), 0], r: [0, 0, a - HP], s: [1, 1, 0.4], g: 0.6, m: 0.5 });
-      if (i % 3 === 0) put(b, octa(1.0), RED, { p: [cos(a) * 8.9, sin(a) * 8.9, 0], g: 0.7 });
+      a = i / 12 * TAU; k = (i % 2) ? 4.6 : 8.4;
+      put(b, gem(1.5, k, 0.9, 4), GD, { p: [cos(a) * 12.4, sin(a) * 12.4, 0], r: [0, 0, a - HP], s: [1, 1, 0.42], g: 0.6, m: 0.5 });
+      if (i % 3 === 0) put(b, gem(1.0, 1.0, 1.0, 4), RED, { p: [cos(a) * 10.4, sin(a) * 10.4, 0], r: [0, 0, a], s: [1, 1, 1.1], g: 0.7 });
     }
     for (i = 0; i < 2; i++) {
-      S = i ? 'R' : 'L'; sx = i ? -1 : 1;
+      S = i ? 'R' : 'L'; sx = i ? -1 : 1; m = -sx;
       b = B['arm' + S];
-      put(b, cyl(3.2, 3.0, d.ua, 8), WH, { p: [0, -d.ua / 2, 0], c2: CR });
-      put(b, ring(3.2, 0.45, 8, 4), GD, { p: [0, -8, 0], m: 1 });
+      put(b, sph(3.5, 8, 6), WH, { p: [0, -0.3, 0], c2: CR });
+      put(b, lathe([3.4, 0.2, 3.55, -3.0, 3.25, -7.6, 3.1, -d.ua + 1.4, 3.4, -d.ua - 0.5], 10), WH, { c2: CR });
+      put(b, lathe([3.5, -6.6, 3.6, -7.0, 3.6, -8.6, 3.45, -9.0], 10), GD, { m: 1 });
+      put(b, gem(0.7, 0.4, 0.01, 4), RED, { p: [sx * 3.55, -7.8, 0], r: [0, 0, -sx * HP], g: 0.4 });
+      put(b, sph(3.3, 8, 5), WH2, { p: [0, -d.ua, -0.3], s: [1, 0.8, 1] });
       b = B['fore' + S];
-      put(b, cyl(3.1, 4.8, d.fa, 10), WH, { p: [0, -d.fa / 2, 0], c2: CR });
-      put(b, cyl(4.9, 5.0, 1.5, 10), GD, { p: [0, -d.fa + 0.5, 0], m: 1 });
-      put(b, cyl(4.3, 4.3, 0.3, 10), CRD, { p: [0, -d.fa - 0.3, 0] });
-      put(b, cyl(1.9, 1.9, 3, 6), SK, { p: [0, -d.fa - 0.4, 0] });
+      put(b, lathe([3.05, 0.4, 3.2, -2.8, 3.85, -7.2, 4.95, -d.fa + 0.3, 5.25, -d.fa - 0.9], 12), WH, { c2: CR });
+      put(b, lathe([5.3, -d.fa - 0.9, 5.35, -d.fa + 0.9, 4.8, -d.fa + 1.4], 12), GD, { m: 1 });
+      put(b, lathe([5.15, -d.fa - 0.85, 3.4, -d.fa + 0.4, 2.0, -d.fa + 2.4], 12, 0, TAU, true), CRD, {});
+      put(b, ring(4.35, 0.26, 10, 3), RED, { p: [0, -d.fa + 2.4, 0] });
+      for (k = 0; k < 5; k++) { a = (k + 0.5) / 5 * TAU; put(b, gem(0.55, 0.7, 0.7, 4), GD, { par: mat4([sin(a) * 4.2, -d.fa + 3.9, cos(a) * 4.2], [0, a, 0]), s: [1, 1, 0.3], m: 0.9 }); }
+      put(b, cyl(1.95, 1.85, 3.2, 8), SK, { p: [0, -d.fa - 0.3, 0], c2: SKD });
+      put(b, ring(2.05, 0.4, 8, 4), GD, { p: [0, -d.fa - 0.9, 0], m: 1 });                 // bangle
       b = B['hand' + S];
-      put(b, sph(2.3, 8, 6), SK, { p: [0, -2.3, 0], s: [0.85, 1.15, 0.72], c2: SKD });
-      put(b, box(1.2, 2.2, 1.4), SK, { p: [-sx * 1.5, -1.8, 1.6] });
-      b = B['leg' + S]; put(b, cyl(3.3, 2.9, d.ul, 6), CRD, { p: [0, -d.ul / 2, 0] });
+      hand(b, m, SK, SKD, i === 1, 0);
+      put(b, ring(0.62, 0.22, 6, 3), GD, { p: [i ? m * 0.45 : m * 0.3, i ? -4.5 : -5.0, i ? -0.25 : -0.42], r: [0, 0, i ? 0 : m * 0.22], m: 1 });
+      b = B['leg' + S]; put(b, cyl(3.4, 2.9, d.ul, 8), CRD, { p: [0, -d.ul / 2, 0] });
       b = B['shin' + S];
-      put(b, cyl(2.9, 2.4, d.ll, 6), CRD, { p: [0, -d.ll / 2, 0] });
-      put(b, cyl(3.3, 2.8, 8, 7), WH, { p: [0, -d.ll + 4, 0], c2: CR });
-      put(b, ring(3.3, 0.45, 8, 4), GD, { p: [0, -d.ll + 7.8, 0], m: 1 });
-      boot(D, S, WH, GD, GDD);
+      put(b, sph(3.0, 8, 5), CRD, { p: [0, 0, 0.3] });
+      put(b, cyl(2.9, 2.4, d.ll, 8), CRD, { p: [0, -d.ll / 2, 0] });
+      put(b, lathe([2.75, -d.ll + 0.2, 3.0, -d.ll + 4.0, 3.3, -d.ll + 8.0, 3.6, -d.ll + 8.6], 10), WH, { c2: CR });
+      put(b, ring(3.4, 0.45, 10, 4), GD, { p: [0, -d.ll + 7.8, 0], m: 1 });
+      put(b, taper(2.6, 6.4, 1.0, 0.7, 1), GD, { p: [0, -d.ll + 4.2, 2.7], r: [-0.06, 0, 0], m: 1, c2: GDD });    // greave plate
+      put(b, gem(0.6, 0.4, 0.01, 4), RED, { p: [0, -d.ll + 5.6, 3.25], r: [HP, 0, 0], g: 0.4 });
+      b = B['foot' + S];
+      shoe(b, { col: WH, colD: CR, sole: GDD, curl: 0.08, len: 0.94 });
+      put(b, sph(2.2, 6, 3, 0, TAU, 0, HP), GD, { p: [0, -2.75, 5.6], s: [0.92, 0.72, 1.25], m: 1, c2: GDD });       // gold toe cap
+      put(b, ring(3.1, 0.36, 8, 3), GD, { p: [0, 1.6, 0], m: 1 });
+      put(b, box(4.9, 0.8, 1.2), GD, { p: [0, -1.5, 1.9], r: [0.5, 0, 0], m: 0.9 });
     }
-    // censer-mace
+    /* censer-mace: wrapped grip, flanged cage round a glowing core, crown finial, chained thurible */
     b = bone(D, 'weapon', 'handR', 0, -2.7, 0.4); b.rot = [HP, 0, 0];
-    put(b, cyl(1.0, 1.05, 36, 6), WH, { p: [0, 9.5, 0], c2: CR });
-    for (i = 0; i < 5; i++) put(b, ring(1.15, 0.42, 6, 4), GD, { p: [0, -6 + i * 7.4, 0], m: 1 });
-    put(b, sph(1.8, 7, 5), GD, { p: [0, -9.2, 0], m: 1 });
-    put(b, cone(1.0, 2.6, 5), RED, { p: [0, -11.6, 0], r: [PI, 0, 0] });
-    put(b, cyl(2.4, 1.5, 2.6, 8), GD, { p: [0, 27.4, 0], m: 1 });
-    put(b, sph(3.3, 8, 6), GL, { p: [0, 33, 0], g: 1.0 });
-    for (i = 0; i < 6; i++) put(b, ext([1.2, -5.2, 5.0, -2.6, 6.0, 1.8, 3.6, 5.6, 1.2, 6.6], 0.9, 0.25), GD, { p: [0, 33, 0], par: mat4([0, 0, 0], [0, i / 6 * TAU, 0]), m: 1 });
-    put(b, cyl(1.6, 2.2, 1.6, 8), GD, { p: [0, 39.4, 0], m: 1 });
-    put(b, cone(1.3, 5.4, 6), GD, { p: [0, 42.8, 0], m: 1 });
-    put(b, tor(2.5, 0.45, 4, 10), GD, { p: [0, 43.2, 0], m: 1 });
-    for (i = 0; i < 4; i++) put(b, sph(0.5, 4, 3), GDD, { p: [2.3 + i * 0.35, 26.4 - i * 1.5, 0], m: 0.8 });
-    put(b, sph(2.0, 7, 5), GDD, { p: [3.5, 19.2, 0], s: [1, 1.15, 1], m: 1 });
-    put(b, ring(2.05, 0.35, 8, 4), GD, { p: [3.5, 19.6, 0], m: 1 });
-    put(b, sph(1.3, 6, 4), GL, { p: [3.5, 18.6, 0], s: [1.25, 0.7, 1.25], g: 1.2 });
-    put(b, cone(0.8, 2, 5), GD, { p: [3.5, 16.4, 0], r: [PI, 0, 0], m: 1 });
-    // open tome
+    put(b, lathe([1.05, -8.4, 1.0, 0, 1.0, 20, 1.1, 26.4], 8), WH, { c2: CR });
+    put(b, cyl(1.32, 1.32, 8.6, 8), BRN, { p: [0, 0, 0] });
+    for (i = 0; i < 5; i++) put(b, ring(1.38, 0.24, 6, 3), GDD, { p: [0, -3.5 + i * 1.4, 0], r: [0, 0, 0.18], m: 0.8 });
+    for (k = -1; k <= 1; k += 2) put(b, ring(1.45, 0.4, 8, 4), GD, { p: [0, k * 4.7, 0], m: 1 });
+    for (i = 0; i < 3; i++) put(b, ring(1.2, 0.36, 8, 3), GD, { p: [0, 9.5 + i * 6.2, 0], m: 1 });
+    put(b, lathe([0, -12.6, 0.9, -11.6, 1.9, -10.2, 1.9, -9.2, 1.2, -8.2], 8), GD, { m: 1, c2: GDD });
+    put(b, gem(0.9, 0.5, 2.4, 5), RED, { p: [0, -12.2, 0], g: 0.4 });
+    put(b, lathe([1.2, 25.6, 2.6, 26.6, 2.6, 27.4, 1.6, 28.4, 1.5, 29.0], 10), GD, { m: 1, c2: GDD });
+    put(b, sph(3.2, 8, 6), GL, { p: [0, 33, 0], g: 1.0 });
+    for (i = 0; i < 6; i++) {
+      pm = mat4([0, 33, 0], [0, i / 6 * TAU, 0]);
+      put(b, ext([1.2, -5.2, 4.4, -3.4, 5.4, -2.2, 6.2, 1.8, 5.0, 2.6, 3.6, 5.6, 1.2, 6.6], 0.9, 0), GD, { par: pm, m: 1 });
+      put(b, cone(0.6, 1.8, 4), GD, { p: [6.9, 1.9, 0], r: [0, 0, -HP], par: pm, m: 1 });
+    }
+    put(b, ring(3.9, 0.4, 12, 4), GDD, { p: [0, 33, 0], m: 1 });
+    put(b, lathe([1.4, 38.8, 2.3, 39.4, 2.3, 40.0, 1.5, 40.6, 1.2, 41.6, 1.9, 42.2, 0.9, 43.4, 0, 46.6], 8), GD, { m: 1 });
+    for (i = 0; i < 4; i++) put(b, cone(0.45, 1.8, 4), GD, { p: [cos(i * HP) * 2.2, 42.9, sin(i * HP) * 2.2], r: [sin(i * HP) * 0.5, 0, -cos(i * HP) * 0.5], m: 1 });
+    put(b, gem(0.8, 0.9, 0.9, 6), RED, { p: [0, 47.2, 0], g: 0.6 });
+    for (i = 0; i < 5; i++) put(b, tor(0.62, 0.2, 3, 6), GDD, { p: [2.5 + i * 0.3, 26.2 - i * 1.15, 0], r: [0, i % 2 ? HP : 0, 0], m: 0.9 });
+    pm = mat4([3.9, 19.0, 0], [0, 0, 0]);
+    put(b, lathe([0, -2.9, 1.0, -2.5, 2.1, -1.0, 2.2, 0.2, 1.7, 1.0], 8), GDD, { par: pm, m: 1 });
+    put(b, lathe([1.7, 1.0, 1.9, 1.3, 1.3, 2.2, 0.5, 2.6, 0.3, 3.2], 8), GD, { par: pm, m: 1 });
+    put(b, ring(2.25, 0.3, 8, 3), GD, { p: [0, 0.2, 0], par: pm, m: 1 });
+    for (i = 0; i < 4; i++) put(b, gem(0.5, 0.6, 0.6, 4), GL, { p: [cos(i * HP + 0.8) * 2.0, -0.6, sin(i * HP + 0.8) * 2.0], par: pm, g: 1.3 });
+    put(b, gem(0.6, 0.4, 1.6, 5), GD, { p: [0, -3.2, 0], par: pm, m: 1 });
+    /* open tome: bound boards, fanned page blocks, glowing script, ribbon, clasp and corner caps */
     b = bone(D, 'tome', 'handL', 0, -3.6, 3.4, 2); b.rot = [HP + 0.5, 0, 0]; b.shadow = false;
     for (sx = -1; sx <= 1; sx += 2) {
-      put(b, box(7.4, 0.7, 10.4), BOOK, { p: [sx * 3.7, 0.75, 0], r: [0, 0, sx * 0.22], c2: 0x5e1c1a });
-      put(b, box(6.6, 1.3, 9.4), 0xfff7e2, { p: [sx * 3.55, 1.65, 0], r: [0, 0, sx * 0.22], g: 0.12 });
-      for (i = 0; i < 4; i++) put(b, box(4.6 - (i % 2), 0.12, 0.5), GL, { p: [sx * 3.5, 2.42 + 0.77 * 0.22 * 3.5 * 0 + 0.0, -2.9 + i * 1.9], r: [0, 0, sx * 0.22], g: 0.55 });
-      for (i = -1; i <= 1; i += 2) put(b, box(1.5, 0.9, 1.5), GD, { p: [sx * 6.7, 1.5, i * 4.6], r: [0, 0, sx * 0.22], m: 1 });
+      pm = mat4([0, 0, 0], [0, 0, sx * 0.22]);
+      put(b, box(7.6, 0.75, 10.8), BOOK, { p: [sx * 3.8, 0.75, 0], par: pm, c2: BOOKD });
+      put(b, box(6.8, 0.5, 9.8), 0xe7dcc0, { p: [sx * 3.55, 1.35, 0], par: pm });
+      put(b, box(6.6, 0.5, 9.6), PAGE, { p: [sx * 3.5, 1.8, 0], par: pm, g: 0.1 });
+      put(b, panel(6.4, 6.4, 9.4, 3, 1, -0.22), PAGE, { p: [sx * 3.4, 2.32, -4.7], r: [-HP, 0, 0], par: pm, g: 0.14 });
+      for (i = 0; i < 5; i++) put(b, box(4.6 - (i % 2) * 1.2, 0.1, 0.42), GL, { p: [sx * 3.4 - (i % 2) * 0.6, 2.42, -3.4 + i * 1.6], par: pm, g: 0.6 });
+      put(b, gem(0.8, 0.9, 0.9, 4), sx > 0 ? RED : GD, { p: [sx * 3.4, 2.44, 3.5], r: [HP, 0, 0], s: [1, 0.15, 1], par: pm, g: 0.5 });
+      for (i = -1; i <= 1; i += 2) put(b, taper(1.9, 1.1, 1.9, 0.8, 0.8), GD, { p: [sx * 6.75, 0.8, i * 4.6], par: pm, m: 1 });
+      put(b, cyl(1.5, 1.5, 0.3, 8), GD, { p: [sx * 3.8, 0.3, 0], par: pm, m: 1 });
+      put(b, gem(0.9, 0.4, 0.01, 6), sx > 0 ? TC : RED, { p: [sx * 3.8, 0.15, 0], r: [PI, 0, 0], par: pm, g: 0.6 });
     }
-    put(b, box(1.4, 1.0, 10.6), GDD, { p: [0, 0.3, 0], m: 0.8 });
-    put(b, box(0.9, 0.25, 5), RED, { p: [0.6, 1.3, -7.2], r: [0.25, 0, 0] });
+    put(b, cyl(0.95, 0.95, 11.0, 6), BOOKD, { p: [0, 0.35, 0], r: [HP, 0, 0] });
+    for (i = -1; i <= 1; i++) put(b, ring(1.0, 0.24, 6, 3), GD, { p: [0, 0.35, i * 3.4], r: [HP, 0, 0], m: 1 });
+    put(b, box(0.9, 0.2, 6), RED, { p: [0.5, 1.6, -7.4], r: [0.3, 0, 0] });
+    put(b, cone(0.6, 1.4, 4), RED, { p: [0.5, 0.6, -10.4], r: [PI + 0.3, 0, 0], s: [1, 1, 0.3] });
+    put(b, box(2.2, 0.5, 1.3), GD, { p: [8.6, 1.9, 0], r: [0, 0, 0.22], m: 1 });
     D.drops.push({ bone: 'weapon', hand: 'handR', x: -20, z: 2, yaw: 0.6, y: 1.6 });
     D.drops.push({ bone: 'tome', hand: 'handL', x: 19, z: -8, yaw: -0.4, y: 0.4, flat: 1 });
     D.sprites.push({ bone: 'halo', p: [0, 0, -1], s: 46, col: 0xffe2a0, op: 0.30, fx: 1 });
@@ -751,128 +1308,198 @@
   function buildRanger(team) {
     var TC = teamHex(team);
     var GN = 0x347a41, GND = 0x1c4426, GNL = 0x67b25e, ML = 0x9fb3a8, MLD = 0x566860, LT = 0x8a5c36, LTD = 0x4d321e, SK = 0xdfa67e, SKD = 0xb97d58,
-      HR = 0x9a3f1c, FW = 0xf0eadb, WD = 0x9a642f, WDD = 0x5a3719, TAN = 0xdcae5c, TRS = 0x5e4a33, STL = 0xd3dbe5, INK = 0x14301c;
+      HR = 0x9a3f1c, HRD = 0x6e2a12, FW = 0xf0eadb, WD = 0x9a642f, WDD = 0x5a3719, TAN = 0xdcae5c, TRS = 0x5e4a33, TRSD = 0x47372a, STL = 0xd3dbe5, INK = 0x14301c, FUR = 0xb9a583, FURD = 0x7d6a4c;
     var D = newDef({ ul: 19, ll: 17, fh: 4, spine: 8, chest: 14.5, neck: 1.8, shW: 8.8, legX: 3.8, ua: 13, fa: 12.5 });
-    var B = skeleton(D), d = D.dims, i, sx, S, b, a, k, R, par;
+    var B = skeleton(D), d = D.dims, i, j, sx, S, b, a, k, R, par, c, w0, w1;
     D.sty = { stride: 0.88, knee: 1.25, lean: 0.3, bounce: 1.2, arm: 0.6, back: 9, run: 1, head: 1.12 };
     function scales(bn, y, rad, zs, n, off, col) {
       for (var q = 0; q < n; q++) { var an = (q + off) / n * TAU; put(bn, cone(1.75, 3.6, 4), col, { r: [PI, 0, 0], s: [1, 1, 0.3], par: mat4([sin(an) * rad, y, cos(an) * rad * zs], [0, an, 0]), m: 0.9, flat: true }); }
     }
+    // hips: scale skirt, tooled belt, pouches, hunting knife
     b = B.hips;
-    put(b, cyl(7.2, 6.8, 6.4, 8), LTD, { s: [1, 1, 0.8] });
-    put(b, cyl(7.7, 10.4, 9.5, 10), MLD, { p: [0, -2.6, 0], s: [1, 1, 0.84], c2: 0x3d4c46, m: 0.5 });
+    put(b, pkLathe([0.01, -5.0, 5.4, -4.2, 6.9, -2, 7.3, 0.6, 6.9, 3.2], 12), LTD, { s: [1, 1, 0.8] });
+    put(b, cyl(7.7, 10.4, 9.5, 14), MLD, { p: [0, -2.6, 0], s: [1, 1, 0.84], c2: 0x3d4c46, m: 0.5 });
     scales(b, -1.0, 8.7, 0.84, 11, 0, ML); scales(b, -3.8, 9.6, 0.84, 12, 0.5, 0x8aa094); scales(b, -6.4, 10.4, 0.84, 13, 0, ML);
-    put(b, cyl(7.9, 7.9, 2.5, 10), LT, { p: [0, 3.3, 0], s: [1, 1, 0.82] });
-    put(b, box(3.0, 3.2, 1.0), TAN, { p: [0, 3.3, 6.5], m: 1 });
-    put(b, box(3.8, 4.2, 2.8), LT, { p: [-6.2, 0.4, 3.2], r: [0, -0.85, 0], c2: LTD });
-    put(b, box(4.0, 1.3, 3.0), LTD, { p: [-6.2, 2.4, 3.2], r: [0, -0.85, 0] });
-    put(b, box(1.8, 9, 1.3), LTD, { p: [5.4, -1.2, -5.8], r: [0, 0, -0.5] });
-    put(b, cyl(0.7, 0.7, 3.6, 5), WD, { p: [3.0, 3.6, -5.8], r: [0, 0, -0.5] });
-    put(b, box(2.6, 0.7, 1.5), TAN, { p: [3.9, 2.2, -5.8], r: [0, 0, -0.5], m: 1 });
+    put(b, cyl(7.9, 7.9, 2.5, 14), LT, { p: [0, 3.3, 0], s: [1, 1, 0.82], c2: LTD });
+    put(b, ring(7.95, 0.3, 14, 3), LTD, { p: [0, 4.5, 0], s: [1, 1, 0.82] }); put(b, ring(7.95, 0.3, 14, 3), LTD, { p: [0, 2.1, 0], s: [1, 1, 0.82] });
+    pkRivets(b, 10, 8.05, 3.3, 0.82, 0.36, TAN, { m: 1, a0: 0.5, arc: TAU - 1.0 });
+    put(b, tor(1.5, 0.4, 4, 8), TAN, { p: [0, 3.3, 6.7], s: [1.15, 1, 1], m: 1 });
+    put(b, box(0.5, 2.6, 0.5), TAN, { p: [0.3, 3.3, 6.9], m: 1 });
+    put(b, box(2.2, 1.9, 0.7), LTD, { p: [-2.6, 3.3, 6.45] });
+    par = mat4([-6.2, 0.4, 3.2], [0, -0.85, 0]);
+    put(b, box(3.9, 4.4, 2.8), LT, { par: par, c2: LTD });
+    put(b, box(4.2, 1.9, 3.1), LTD, { p: [0, 1.6, 0], par: par });
+    put(b, octa(0.45), TAN, { p: [0, 0.9, 1.65], par: par, m: 1 });
+    put(b, box(0.4, 1.2, 0.3), TAN, { p: [0, 0.2, 1.5], par: par });
+    par = mat4([6.6, 0.2, -1.0], [0, 1.45, 0]);                                    // herb / potion satchel on the left hip
+    put(b, box(3.4, 3.8, 2.4), GND, { par: par }); put(b, box(3.7, 1.5, 2.7), GN, { p: [0, 1.4, 0], par: par });
+    put(b, cyl(0.7, 0.7, 2.6, 6), 0x7fd0c0, { p: [0.2, 3.2, 0], par: par, g: 0.5 }); put(b, cyl(0.5, 0.5, 0.7, 5), WD, { p: [0.2, 4.7, 0], par: par });
+    par = mat4([4.6, 0.4, -6.2], [0.05, 0, -0.5]);                                 // hunting knife across the small of the back
+    put(b, taper(2.0, 9.4, 1.4, 1.2, 1), LTD, { p: [0.4, -1.4, 0], par: par });
+    put(b, box(2.5, 0.8, 1.6), TAN, { p: [0.4, 2.8, 0], par: par, m: 1 });
+    put(b, box(2.3, 0.6, 1.6), LT, { p: [0.4, -2.0, 0], par: par });
+    put(b, cyl(0.75, 0.7, 3.8, 6), WD, { p: [0.4, 5.3, 0], par: par, c2: WDD });
+    put(b, box(2.8, 0.6, 1.1), STL, { p: [0.4, 3.4, 0], par: par, m: 1 });
+    put(b, sph(0.95, 6, 4), TAN, { p: [0.4, 7.4, 0], par: par, m: 1 });
     var sa = chain(D, 'sash', 'hips', 4.4, 2.2, 6.9, [10, 9.5], 'front', { amp: 1.0 });
     put(sa[0], panel(4.2, 4.6, 10.4, 2, 1, -0.4), TC, { g: 0.22 });
-    put(sa[1], panel(4.6, 3.6, 9.5, 2, 1, -0.4, 2.2), TC, { g: 0.22 });
+    put(sa[1], panel(4.6, 3.6, 9.5, 3, 1, -0.4, 2.2), TC, { g: 0.22 });
+    put(sa[1], panel(4.4, 4.0, 0.8, 2, 1, -0.4), FW, { p: [0, -5.6, 0.15] });
     b = B.spine;
-    put(b, cyl(6.4, 6.9, 9.4, 8), MLD, { p: [0, 4, 0], s: [1, 1, 0.8], m: 0.5 });
+    put(b, cyl(6.4, 6.9, 9.4, 14), MLD, { p: [0, 4, 0], s: [1, 1, 0.8], m: 0.5 });
     scales(b, 6.6, 6.9, 0.8, 10, 0.5, ML); scales(b, 3.8, 7.0, 0.8, 10, 0, 0x8aa094);
+    // chest: scale hauberk, quiver harness, leaf mantle
     b = B.chest;
-    put(b, cyl(8.2, 6.4, 13.4, 8), MLD, { p: [0, 6.6, 0], s: [1, 1, 0.78], m: 0.5 });
-    scales(b, 2.0, 7.0, 0.78, 10, 0, ML); scales(b, 4.8, 7.4, 0.78, 11, 0.5, 0x8aa094); scales(b, 7.6, 7.8, 0.78, 11, 0, ML);
-    put(b, ring(8.1, 0.85, 14, 4), LT, { p: [0, 6.8, 0], r: [0, 0, 0.68], s: [1, 1, 0.8] });
-    put(b, box(2.4, 2.8, 0.9), TAN, { p: [1.2, 5.6, 6.6], r: [0, 0, 0.68], m: 1 });
-    put(b, cyl(4.7, 11.0, 5.8, 12), GN, { p: [0, 12.4, 0], s: [1, 1, 0.9], c2: GND });
-    put(b, ring(11.0, 0.55, 14, 4), GNL, { p: [0, 9.6, 0], s: [1, 1, 0.9] });
-    for (i = 0; i < 10; i++) { a = (i + 0.5) / 10 * TAU; put(b, cone(2.4, 4.6, 4), GN, { r: [PI, 0, 0], s: [1, 1, 0.3], par: mat4([sin(a) * 10.6, 7.4, cos(a) * 10.6 * 0.9], [0, a, 0]), c2: GND }); }
-    put(b, cyl(2.2, 2.2, 0.9, 8), TAN, { p: [0, 11.6, 8.8], r: [HP - 0.5, 0, 0], m: 1 });
-    put(b, sph(1.3, 6, 4), TC, { p: [0, 11.7, 9.5], g: 0.8 });
+    put(b, pkLathe([6.4, 0, 7.5, 3.5, 8.3, 8, 7.9, 11, 6.0, 13.4, 3.4, 15, 2.6, 16.2], 14, 10), MLD, { s: [1, 1, 0.78], m: 0.5 });
+    scales(b, 2.0, 7.0, 0.78, 10, 0, ML); scales(b, 4.8, 7.4, 0.78, 11, 0.5, 0x8aa094); scales(b, 7.6, 7.9, 0.78, 11, 0, ML);
+    put(b, ring(8.15, 0.85, 16, 4), LT, { p: [0, 6.8, 0], r: [0, 0, 0.68], s: [1, 1, 0.8], c2: LTD });
+    put(b, tor(1.3, 0.36, 4, 8), TAN, { p: [1.2, 5.6, 6.85], r: [0, 0, 0.68], m: 1 });
+    put(b, box(2.6, 3.0, 0.7), LTD, { p: [1.2, 5.6, 6.5], r: [0, 0, 0.68] });
+    for (i = 0; i < 3; i++) put(b, octa(0.34), TAN, { p: [3.4 + i * 1.5, 7.6 + i * 1.5, 6.1 - i * 0.55], m: 1 });
+    put(b, pkLathe([11.2, 9.3, 10.7, 10.6, 9.0, 12.4, 6.6, 14.2, 4.9, 15.4, 4.5, 16.4], 16, 8), GN, { s: [1, 1, 0.9], c2: GND });
+    put(b, ring(11.1, 0.55, 16, 3), GNL, { p: [0, 9.5, 0], s: [1, 1, 0.9] });
+    put(b, ring(4.7, 0.6, 12, 3), GNL, { p: [0, 16.3, 0], s: [1, 1, 0.9] });
+    for (i = 0; i < 12; i++) {   // leaf-cut mantle hem with veins
+      a = (i + 0.5) / 12 * TAU; par = mat4([sin(a) * 10.8, 7.2, cos(a) * 10.8 * 0.9], [0, a, 0]);
+      put(b, ext([0, -3.4, 2.2, -0.6, 2.4, 2.2, -2.4, 2.2, -2.2, -0.6], 0.5, 0), i % 2 ? GN : 0x2e6e3a, { par: par, c2: GND });
+      put(b, box(0.3, 4.4, 0.3), GNL, { p: [0, -0.4, 0.3], par: par });
+    }
+    put(b, cyl(2.3, 2.3, 0.9, 10), TAN, { p: [0, 11.6, 8.9], r: [HP - 0.5, 0, 0], m: 1 });
+    put(b, octa(1.4), TC, { p: [0, 11.8, 9.6], r: [-0.5, 0, 0], s: [1, 1, 0.5], g: 0.8 });
+    for (sx = -1; sx <= 1; sx += 2) put(b, box(2.4, 0.7, 0.5), TAN, { p: [sx * 3.2, 11.5, 8.5], r: [-0.5, 0, sx * 0.25], m: 1 });
     // feathered left shoulder
-    put(b, dome(4.7, 8, 4), LT, { p: [d.shW + 0.9, 12.6, 0], r: [0, 0, -0.38], s: [1.15, 0.78, 1.2], c2: LTD });
-    put(b, ring(4.7, 0.45, 10, 4), TAN, { p: [d.shW + 0.9, 12.6, 0], r: [0, 0, -0.38], s: [1.15, 1, 1.2], m: 1 });
+    put(b, dome(4.8, 10, 4), LT, { p: [d.shW + 0.9, 12.6, 0], r: [0, 0, -0.38], s: [1.15, 0.78, 1.2], c2: LTD });
+    put(b, ring(4.8, 0.45, 12, 3), TAN, { p: [d.shW + 0.9, 12.6, 0], r: [0, 0, -0.38], s: [1.15, 1, 1.2], m: 1 });
+    pkRivets(b, 5, 4.3, 1.5, 1, 0.36, TAN, { m: 1, a0: 0.4, arc: 2.3, par: mat4([d.shW + 0.9, 12.6, 0], [0, 0, -0.38], [1.15, 0.78, 1.2]) });
     for (i = 0; i < 6; i++) {
       k = i - 2.5; par = mat4([d.shW + 2.2, 14.4, k * 1.7], [k * 0.2, 0, -1.25 - abs(k) * 0.12 - (i % 2) * 0.35]);
       put(b, ext([0, 0, 1.5, 2.6, 1.7, 8.2, 0, 12.5, -1.7, 8.2, -1.5, 2.6], 0.3, 0), FW, { par: par, c2: 0xcfc6ae });
       put(b, ext([1.7, 8.0, 0, 12.6, -1.7, 8.0, 0, 6.6], 0.45, 0), TC, { par: par, g: 0.3 });
       put(b, box(0.3, 11, 0.5), 0x8b7d62, { p: [0, 5.5, 0], par: par });
+      if (i % 2) { par = mat4([d.shW + 1.6, 13.4, k * 1.9], [k * 0.26, 0, -1.9 - abs(k) * 0.1]); put(b, ext([0, 0, 1.2, 2.0, 1.3, 5.6, 0, 8.4, -1.3, 5.6, -1.2, 2.0], 0.3, 0), 0xcfc6ae, { par: par, c2: 0x9c8f72 }); }
     }
     // quiver + fletched arrows (on the back, over the right shoulder)
     par = mat4([-1.2, 6.4, -9.4], [0.16, 0, 0.52]);
-    put(b, cyl(3.2, 2.6, 23, 8), LT, { par: par, c2: LTD });
-    put(b, ring(3.25, 0.55, 10, 4), TAN, { p: [0, 11.3, 0], par: par, m: 1 });
-    put(b, ring(2.95, 0.45, 10, 4), LTD, { p: [0, 2, 0], par: par }); put(b, ring(2.75, 0.45, 10, 4), TAN, { p: [0, -8, 0], par: par, m: 1 });
-    put(b, sph(2.6, 7, 4), LTD, { p: [0, -11.5, 0], par: par, s: [1, 0.6, 1] });
+    put(b, pkLathe([0.01, -12.6, 2.3, -12.2, 2.7, -10, 2.9, 0, 3.3, 11.5], 12), LT, { par: par, c2: LTD });
+    put(b, ring(3.35, 0.6, 12, 4), TAN, { p: [0, 11.3, 0], par: par, m: 1 });
+    put(b, ring(3.05, 0.45, 12, 3), LTD, { p: [0, 2, 0], par: par }); put(b, ring(2.85, 0.45, 12, 3), TAN, { p: [0, -8, 0], par: par, m: 1 });
+    put(b, cylO(3.5, 3.3, 2.2, 12), FUR, { p: [0, 10.6, 0], par: par, c2: FURD });
+    put(b, ext([0, -2.6, 1.7, 0, 0, 2.6, -1.7, 0], 0.4, 0.1), GNL, { p: [0, -3, -3.0], par: par });
+    for (i = 0; i < 6; i++) put(b, box(0.9, 0.24, 0.3), TAN, { p: [(i % 2 ? 0.45 : -0.45), 4.0 + i * 0.95, -3.12], r: [0, 0, i % 2 ? 0.6 : -0.6], par: par });
     for (i = 0; i < 6; i++) {
       a = i / 6 * TAU; k = i === 5 ? 0 : 1.55; var ax = cos(a) * k, az = sin(a) * k, hh = 16 + (i * 7 % 4) * 1.1;
       put(b, cyl(0.3, 0.3, 9, 4), WD, { p: [ax, hh - 4, az], par: par });
-      put(b, box(2.6, 4.6, 0.22), TC, { p: [ax, hh - 1.5, az], r: [0, a, 0], par: par, g: 0.4 });
-      put(b, box(0.22, 4.6, 2.6), TC, { p: [ax, hh - 1.5, az], r: [0, a, 0], par: par, g: 0.4 });
-      put(b, cyl(0.42, 0.42, 0.8, 4), FW, { p: [ax, hh + 0.9, az], par: par });
+      for (j = 0; j < 3; j++) put(b, ext([0, -2.4, 1.35, -1.8, 1.35, 1.6, 0, 2.4], 0.16, 0), j ? TC : FW, { p: [ax, hh - 1.5, az], r: [0, a + j * TAU / 3, 0], par: par, g: j ? 0.4 : 0.1 });
+      put(b, cyl(0.42, 0.42, 0.8, 4), FW, { p: [ax, hh + 1.2, az], par: par });
     }
-    // head + hood
+    // head: sculpted face, fringe, hood with tip
     b = B.head;
-    face(b, SK, SKD);
+    put(b, pkLathe([2.6, -0.9, 2.2, 1.4, 2.5, 3.4], 10), SKD, {});
+    put(b, sph(4.6, 14, 10), SK, { p: [0, 6.6, 0.9], s: [0.88, 1.08, 0.94], c2: SKD });
+    put(b, sph(3.1, 10, 7), SK, { p: [0, 4.5, 2.0], s: [0.98, 0.82, 0.98], c2: SKD });                        // jaw + chin
+    put(b, taper(1.0, 2.3, 1.5, 0.45, 0.4), SK, { p: [0, 6.2, 5.2] });
+    put(b, sph(0.62, 6, 4), 0xd49a74, { p: [0, 5.35, 5.55], s: [1.15, 0.8, 0.9] });
+    put(b, sph(0.9, 6, 4), 0xa8604c, { p: [0, 4.3, 4.88], s: [1.15, 0.3, 0.45] });
+    put(b, sph(0.7, 6, 4), 0xbf7a62, { p: [0, 3.95, 4.8], s: [0.9, 0.3, 0.45] });
     for (sx = -1; sx <= 1; sx += 2) {
-      put(b, sph(0.58, 6, 4), 0x2a1a10, { p: [sx * 1.65, 7.1, 4.75], s: [1.2, 0.9, 0.6] });
-      put(b, sph(0.24, 4, 3), 0xffffff, { p: [sx * 1.5, 7.3, 5.1] });
-      put(b, box(1.8, 0.4, 0.4), HR, { p: [sx * 1.7, 8.15, 4.8], r: [0, sx * 0.25, -sx * 0.14] });
-      put(b, cyl(1.5, 0.7, 6.5, 5), HR, { p: [sx * 3.5, 4.8, 2.7], r: [0.2, 0, sx * 0.16], c2: 0x6e2a12 });
-      put(b, box(1.8, 0.35, 0.3), TC, { p: [sx * 2.5, 5.6, 4.35], r: [0, sx * 0.5, sx * 0.3], g: 0.4 });
+      put(b, sph(0.64, 8, 5), 0xf4f0e6, { p: [sx * 1.7, 7.05, 4.66], s: [1.3, 0.85, 0.5] });
+      put(b, sph(0.4, 6, 4), 0x3f8a4a, { p: [sx * 1.66, 7.05, 4.9], s: [1, 1, 0.45] });
+      put(b, sph(0.2, 5, 3), 0x0c0c0c, { p: [sx * 1.64, 7.05, 5.05], s: [1, 1, 0.4] });
+      put(b, octa(0.1), 0xffffff, { p: [sx * 1.5, 7.22, 5.14] });
+      put(b, box(1.75, 0.26, 0.4), 0x3a2414, { p: [sx * 1.72, 7.56, 4.78], r: [0, sx * 0.22, -sx * 0.1] });      // lash line
+      put(b, box(1.9, 0.42, 0.42), HR, { p: [sx * 1.75, 8.25, 4.82], r: [0, sx * 0.25, -sx * 0.18] });
+      put(b, sph(1.0, 6, 4), SK, { p: [sx * 2.5, 5.6, 3.9], s: [1, 0.9, 0.6] });                               // cheekbone
+      put(b, box(1.8, 0.35, 0.3), TC, { p: [sx * 2.55, 5.65, 4.4], r: [0, sx * 0.55, sx * 0.3], g: 0.4 });
+      put(b, box(1.2, 0.3, 0.3), TC, { p: [sx * 2.75, 5.0, 4.15], r: [0, sx * 0.6, sx * 0.3], g: 0.4 });
+      put(b, horn([[sx * 3.3, 9.2, 3.2], [sx * 3.9, 6.4, 3.3], [sx * 3.6, 3.2, 3.6], [sx * 3.0, 0.6, 4.3]], 1.35, 0.45, 6, 6), HR, { c2: HRD });   // side lock
+      put(b, ring(0.75, 0.26, 6, 3), TC, { p: [sx * 3.45, 2.4, 3.8], g: 0.4 });
     }
-    put(b, box(1.6, 0.3, 0.4), 0xa8604c, { p: [0, 4.4, 4.9] });
-    put(b, sph(4.6, 8, 5), HR, { p: [0, 10.1, 1.2], s: [0.97, 0.5, 0.93], c2: 0x6e2a12 });
-    hood(b, 6.3, 7.3, -0.4, 0.88, GN, GND, INK, 1.08, 1.08);
+    put(b, sph(4.6, 10, 6), HR, { p: [0, 10.1, 1.2], s: [0.97, 0.5, 0.93], c2: HRD });
+    for (i = -2; i <= 2; i++) put(b, horn([[i * 1.2, 10.9, 3.0], [i * 1.35 + 0.3, 9.9, 4.75], [i * 1.5 + 0.7, 8.75, 5.1]], 1.05, 0.3, 4, 5), i % 2 ? HR : 0xa9471f, { c2: HRD });
+    put(b, sph(6.3, 18, 10, HP + 0.88, TAU - 1.76), GN, { p: [0, 7.3, -0.4], s: [1, 1.08, 1.08], c2: GND });
+    put(b, sph(5.2, 10, 7), INK, { p: [0, 7.3, -1.4], s: [1.0, 1.08, 0.9] });
     hoodTrim(b, 6.4, 7.3, -0.4, 0.88, GNL, 0.45);
-    put(b, horn([[0, 12.2, -2.2], [0, 13.6, -6], [0, 11.6, -9.4], [0, 8.2, -10.6]], 3.6, 0.5, 6, 7), GN, { c2: GND });
-    put(b, sph(4.4, 8, 6), GN, { p: [0, 2.6, -3.6], s: [1.2, 1, 0.9], c2: GND });
+    put(b, horn([[0, 12.2, -2.2], [0, 13.6, -6], [0, 11.6, -9.4], [0, 8.2, -10.6]], 3.6, 0.5, 7, 8), GN, { c2: GND });
+    put(b, ring(1.15, 0.36, 6, 3), TAN, { p: [0, 9.4, -10.1], r: [0.5, 0, 0], m: 1 });
+    put(b, sph(4.4, 10, 6), GN, { p: [0, 2.6, -3.6], s: [1.2, 1, 0.9], c2: GND });
     for (i = 0; i < 2; i++) {
       S = i ? 'R' : 'L'; sx = i ? -1 : 1;
       b = B['arm' + S];
-      put(b, sph(3.3, 7, 5), GN, { p: [0, -0.3, 0] });
-      put(b, cyl(3.1, 2.7, d.ua, 8), GN, { p: [0, -d.ua / 2, 0], c2: GND });
-      if (sx < 0) { put(b, cyl(3.3, 3.15, 2.2, 8), TC, { p: [0, -5.5, 0], g: 0.35 }); }
+      put(b, sph(3.45, 9, 6), GN, { p: [0, -0.4, 0], s: [1, 1.08, 1.04] });
+      put(b, pkLimb(d.ua, [3.2, 3.45, 3.1, 2.85, 2.8], 10, 6), GN, { c2: GND });
+      put(b, ring(2.95, 0.3, 10, 3), GND, { p: [0, -10.4, 0], r: [0, 0, 0.12] }); put(b, ring(3.0, 0.3, 10, 3), GND, { p: [0, -11.7, 0], r: [0, 0, -0.1] });
+      if (sx < 0) { put(b, cyl(3.5, 3.35, 2.2, 10), TC, { p: [0, -5.5, 0], g: 0.35 }); put(b, ring(3.5, 0.24, 10, 3), FW, { p: [0, -4.5, 0] }); put(b, ring(3.4, 0.24, 10, 3), FW, { p: [0, -6.5, 0] }); }
       b = B['fore' + S];
-      put(b, sph(2.9, 7, 5), GND, {});
-      put(b, cyl(2.7, 2.3, d.fa, 8), GND, { p: [0, -d.fa / 2, 0] });
-      put(b, cyl(3.4, 2.9, 8.4, 8), LT, { p: [0, -7, 0], c2: LTD });
-      for (k = 0; k < 3; k++) put(b, ring(3.25 - k * 0.15, 0.36, 8, 4), LTD, { p: [0, -4.6 - k * 2.4, 0], r: [0, 0, 0.2] });
-      put(b, ring(3.45, 0.42, 8, 4), TAN, { p: [0, -3.1, 0], m: 1 });
+      put(b, sph(3.0, 9, 6), GND, {});
+      put(b, taper(2.6, 3.4, 1.0, 0.7, 1), LT, { p: [0, 0, -2.8], c2: LTD });
+      put(b, pkLimb(d.fa, [2.75, 2.95, 2.6, 2.3], 10, 5), GND, {});
+      put(b, pkLimb(8.4, [3.25, 3.5, 3.2, 2.95], 10, 4), LT, { p: [0, -2.8, 0], c2: LTD });
+      put(b, ring(3.42, 0.4, 10, 3), TAN, { p: [0, -3.0, 0], m: 1 });
+      put(b, ring(3.0, 0.36, 10, 3), LTD, { p: [0, -11.0, 0] });
+      for (k = 0; k < 4; k++) { put(b, box(1.9, 0.26, 0.3), TAN, { p: [0, -4.6 - k * 1.6, (sx > 0 ? 1 : -1) * 0 + 3.3 - k * 0.1], r: [0, 0, 0.55] }); put(b, box(1.9, 0.26, 0.3), TAN, { p: [0, -4.6 - k * 1.6, 3.3 - k * 0.1], r: [0, 0, -0.55] }); }
+      if (sx > 0) put(b, taper(2.8, 6.4, 0.7, 0.8, 1), LTD, { p: [-3.25, -6.8, 0], r: [0, HP, 0] });   // string guard on the bow arm
       b = B['hand' + S];
-      put(b, cyl(2.5, 2.3, 1.6, 7), LTD, { p: [0, -0.3, 0] });
-      put(b, box(3.6, 4.4, 3.2), sx < 0 ? LT : LTD, { p: [0, -2.7, 0.1] });
-      put(b, box(1.3, 2.4, 1.6), SK, { p: [-sx * 1.9, -2.0, 1.9] });
+      pkGrip(b, sx, sx < 0 ? LT : LTD, LTD, { gy: -2.7, th: SK, k: sx < 0 ? TAN : LT });
       b = B['leg' + S];
-      put(b, cyl(4.0, 3.2, d.ul, 8), TRS, { p: [0, -d.ul / 2, 0], c2: 0x47372a });
+      put(b, pkLimb(d.ul, [4.1, 4.45, 4.0, 3.5, 3.3], 10, 6), TRS, { c2: TRSD });
+      put(b, box(0.3, d.ul - 4, 0.4), TRSD, { p: [sx * 4.2, -d.ul / 2, 0], r: [0, 0, -sx * 0.045] });
+      if (sx > 0) { put(b, ring(4.2, 0.42, 10, 3), LT, { p: [0, -7.5, 0] }); put(b, box(3.0, 3.4, 1.6), LT, { p: [4.4, -9.8, 0.4], c2: LTD }); put(b, box(3.3, 1.3, 1.9), LTD, { p: [4.4, -8.6, 0.4] }); put(b, octa(0.36), TAN, { p: [5.45, -9.3, 0.4], m: 1 }); }
       b = B['shin' + S];
-      put(b, sph(3.4, 7, 5), LT, { p: [0, 0, 0.8], c2: LTD });
-      put(b, cyl(3.1, 2.5, d.ll, 8), TRS, { p: [0, -d.ll / 2, 0] });
-      put(b, cyl(3.7, 3.0, 11.5, 8), LT, { p: [0, -d.ll + 5.6, 0], c2: LTD });
-      put(b, cyl(4.3, 3.9, 2.8, 8), LTD, { p: [0, -5.0, 0] });
-      for (k = 0; k < 3; k++) put(b, box(2.6, 0.5, 0.5), TAN, { p: [0, -8.4 - k * 2.3, 3.3 - k * 0.18], m: 0.5 });
-      boot(D, S, LT, LTD, 0x2a1b10);
+      put(b, sph(3.5, 9, 6), LT, { p: [0, 0, 0.8], s: [1, 1.1, 1.05], c2: LTD });
+      put(b, taper(2.3, 2.8, 1.1, 0.6, 1), LTD, { p: [0, 0.3, 4.0] });
+      put(b, pkLimb(d.ll, [3.2, 3.5, 3.1, 2.7, 2.6], 10, 5), TRS, { c2: TRSD });
+      put(b, pkLathe([3.05, -d.ll - 0.2, 3.1, -d.ll + 3, 3.55, -d.ll + 7.4, 3.9, -d.ll + 11.6], 10, 6), LT, { c2: LTD });
+      put(b, pkLathe([4.0, -7.6, 4.55, -7.0, 4.6, -5.2, 4.15, -4.4], 10), LTD, {});
+      put(b, cylO(4.75, 4.6, 1.5, 10), FUR, { p: [0, -4.0, 0], c2: FURD });
+      for (k = 0; k < 4; k++) { put(b, box(2.5, 0.3, 0.4), TAN, { p: [0, -8.6 - k * 2.0, 3.72 - k * 0.2], r: [0, 0, 0.4], m: 0.3 }); put(b, box(2.5, 0.3, 0.4), TAN, { p: [0, -8.6 - k * 2.0, 3.72 - k * 0.2], r: [0, 0, -0.4], m: 0.3 }); }
+      b = B['foot' + S];
+      pkBoot(b, LT, LTD, 0x2a1b10, -4.1, 2.3);
+      put(b, ring(2.75, 0.36, 8, 3), LTD, { p: [0, -1.8, 2.6], r: [HP, 0, 0], s: [1, 1, 0.9] });
+      put(b, box(1.2, 1.0, 0.5), TAN, { p: [sx * 2.2, -1.6, 2.6], r: [0, HP, 0], m: 1 });
     }
-    // cloak
+    // cloak with leaf-green border, hem band and crest
     var cw = [18, 20, 21.5, 21.5, 18], cc = [GN, 0x2e6e3a, 0x286233, 0x225529, GND];
     var cp = chain(D, 'cape', 'chest', 0, 12.4, -7.9, [13.5, 13.5, 13.5, 13], 'back', { rest: 0.12, stream: 0.85 });
-    for (i = 0; i < 4; i++) put(cp[i], panel(cw[i], cw[i + 1], 13.9, 6, 2, 4.2, i === 3 ? 5.5 : 0), cc[i], { c2: cc[i + 1] });
-    put(cp[2], box(16, 0.9, 0.4), GNL, { p: [0, -11.5, -0.3] });
+    for (i = 0; i < 4; i++) {
+      c = 4.2; w0 = cw[i]; w1 = cw[i + 1];
+      put(cp[i], panel(w0, w1, 13.9, 8, 2, c, i === 3 ? 5.5 : 0), cc[i], { c2: cc[i + 1] });
+      k = 4 * c * (0.25 - (0.5 - 1.4 / w0) * (0.5 - 1.4 / w0));
+      for (sx = -1; sx <= 1; sx += 2) put(cp[i], panel(1.1, 1.1, i === 3 ? 12.6 : 13.9, 1, 1, 0), GNL, { p: [sx * (w0 / 2 - 0.8), 0, c - k * 0.55 - 0.7], r: [0, -sx * Math.atan(k / 1.4), sx * Math.atan((w1 - w0) / 2 / 13.9)] });
+    }
+    put(cp[2], panel(20.6, 20.8, 0.9, 8, 1, 4.2), GNL, { p: [0, -11.5, -0.3] });
     put(cp[3], ext([0, -3.6, 2.2, 0, 0, 3.6, -2.2, 0], 0.4, 0), GNL, { p: [0, -4.4, -0.3] });
+    put(cp[1], ext([0, -5.2, 3.0, -1.2, 3.2, 2.4, 0, 5.6, -3.2, 2.4, -3.0, -1.2], 0.4, 0), GNL, { p: [0, -6.5, -0.35] });   // leaf crest
+    put(cp[1], box(0.5, 9.6, 0.3), GND, { p: [0, -6.6, -0.6] });
+    for (sx = -1; sx <= 1; sx += 2) put(cp[1], box(0.4, 3.4, 0.3), GND, { p: [sx * 1.3, -5.6, -0.6], r: [0, 0, -sx * 0.8] });
     // recurve longbow (left hand) + live string + nocked arrow
     b = bone(D, 'bow', 'handL', 0, -2.7, 0.3); b.rot = [HP, 0, 0];
-    put(b, cyl(1.4, 1.4, 8.4, 6), LT, { c2: LTD });
-    put(b, box(1.4, 2.0, 2.4), WDD, { p: [0, 0, 1.0] });
+    put(b, cyl(1.4, 1.4, 8.4, 8), LT, { c2: LTD });
+    for (i = 0; i < 5; i++) put(b, ring(1.46, 0.26, 7, 3), i % 2 ? LTD : TAN, { p: [0, -3.2 + i * 1.6, 0], r: [0, 0, 0.25] });
+    put(b, box(1.5, 2.2, 2.6), WDD, { p: [0, 0, 1.1] });
+    put(b, box(1.9, 0.5, 1.4), TAN, { p: [0.5, 1.3, -1.2], m: 1 });                                         // arrow shelf
+    put(b, octa(0.7), TC, { p: [0, 0, 2.5], s: [1, 1.4, 0.5], g: 0.7 });
     for (sx = -1; sx <= 1; sx += 2) {
-      put(b, horn([[0, sx * 3.6, 0.4], [0, sx * 14, 2.8], [0, sx * 25, 0.6], [0, sx * 33, -5.4], [0, sx * 37, -6.2], [0, sx * 39, -4.4]], 1.5, 0.55, 12, 6), WD, { c2: sx > 0 ? WDD : undefined, s: [1.25, 1, 1] });
-      put(b, ring(1.5, 0.42, 6, 4), TAN, { p: [0, sx * 5.4, 0.9], r: [0.2 * sx, 0, 0], m: 1 });
-      put(b, ring(1.25, 0.4, 6, 4), TAN, { p: [0, sx * 24.5, 0.8], r: [-0.25 * sx, 0, 0], m: 1 });
-      put(b, sph(0.95, 5, 4), TAN, { p: [0, sx * 37.2, -6.1], m: 1 });
+      put(b, horn([[0, sx * 3.6, 0.4], [0, sx * 14, 2.8], [0, sx * 25, 0.6], [0, sx * 33, -5.4], [0, sx * 37, -6.2], [0, sx * 39, -4.4]], 1.5, 0.55, 14, 7), WD, { c2: sx > 0 ? WDD : undefined, s: [1.25, 1, 1] });
+      put(b, ring(1.5, 0.42, 7, 3), TAN, { p: [0, sx * 5.4, 0.9], r: [0.2 * sx, 0, 0], m: 1 });
+      for (j = 0; j < 3; j++) put(b, ring(1.34 - j * 0.07, 0.3, 7, 3), j === 1 ? TAN : LTD, { p: [0, sx * (13.2 + j * 1.3), 2.7 - j * 0.06], r: [0.02 * sx, 0, 0], m: j === 1 ? 1 : 0 });
+      put(b, ring(1.25, 0.4, 7, 3), TAN, { p: [0, sx * 24.5, 0.8], r: [-0.25 * sx, 0, 0], m: 1 });
+      put(b, ring(0.95, 0.3, 6, 3), LTD, { p: [0, sx * 31.5, -4.0], r: [-0.6 * sx, 0, 0] });
+      put(b, sph(0.95, 6, 4), TAN, { p: [0, sx * 37.2, -6.1], m: 1 });
+      put(b, cone(0.6, 2.4, 5), FW, { p: [0, sx * 40.0, -3.5], r: [sx > 0 ? 0.75 : PI - 0.75, 0, 0] });         // horn tip nock
     }
     put(b, box(0.4, 7, 1.6), TC, { p: [0.9, 20, 0.6], r: [0.5, 0, 0.1], g: 0.4 });
     put(b, box(0.4, 5, 1.4), TC, { p: [-0.9, 21, 0.2], r: [0.9, 0, -0.1], g: 0.4 });
+    put(b, ext([0, 0, 1.0, 1.6, 1.0, 4.6, 0, 6.6, -1.0, 4.6, -1.0, 1.6], 0.2, 0), FW, { p: [0.9, 17.0, -1.2], r: [2.2, 0.3, 0.1] });
     b = bone(D, 'strT', 'bow', 0, 37, -6.1); b.shadow = false; put(b, cyl(0.28, 0.28, 1, 4), 0xf7f1dd, { p: [0, -0.5, 0], g: 0.25 });
     b = bone(D, 'strB', 'bow', 0, -37, -6.1); b.shadow = false; put(b, cyl(0.28, 0.28, 1, 4), 0xf7f1dd, { p: [0, 0.5, 0], g: 0.25 });
     b = bone(D, 'arrow', 'bow', 0.9, 0.4, -6.1, 2); b.shadow = false;
-    put(b, cyl(0.32, 0.32, 31, 5), WD, { p: [0, 0, 15.5], r: [HP, 0, 0] });
-    put(b, cone(1.0, 3.6, 4), STL, { p: [0, 0, 32.6], r: [HP, 0, 0], m: 1, g: 0.25 });
-    put(b, box(2.4, 0.2, 4.6), TC, { p: [0, 0, 3.4], g: 0.4 }); put(b, box(0.2, 2.4, 4.6), TC, { p: [0, 0, 3.4], g: 0.4 });
+    put(b, cyl(0.32, 0.32, 31, 6), WD, { p: [0, 0, 15.5], r: [HP, 0, 0] });
+    put(b, ext([0, 4.4, 1.25, 0.6, 0.5, 0, -0.5, 0, -1.25, 0.6], 0.3, 0.08), STL, { p: [0, 0, 30.6], r: [HP, 0, 0], m: 1, g: 0.25 });
+    put(b, ext([0, 4.4, 1.25, 0.6, 0.5, 0, -0.5, 0, -1.25, 0.6], 0.3, 0.08), STL, { p: [0, 0, 30.6], r: [HP, HP, 0], m: 1, g: 0.25 });
+    put(b, cyl(0.45, 0.45, 1.4, 5), TAN, { p: [0, 0, 30.2], r: [HP, 0, 0], m: 1 });
+    for (j = 0; j < 3; j++) put(b, ext([0, -2.6, 1.3, -2.0, 1.3, 1.6, 0, 2.6], 0.14, 0), j ? TC : FW, { p: [0, 0, 3.6], r: [HP, j * TAU / 3 + 0.5, 0], g: 0.4 });
+    put(b, cyl(0.42, 0.42, 0.9, 5), FW, { p: [0, 0, 0.5], r: [HP, 0, 0] });
+    put(b, cyl(0.4, 0.4, 0.5, 5), TC, { p: [0, 0, 6.6], r: [HP, 0, 0], g: 0.4 });
     bone(D, 'nock', 'bow', 0, 0, -6.1);
     D.ik = { side: 'R', target: 'nock' };
     D.bow = { tipY: 37, z: -6.1, pull: 20 };
@@ -884,165 +1511,224 @@
   /* ═════════════════════════════ BLIGHTCALLER ═════════════════════════════ */
   function buildBlightcaller(team) {
     var TC = teamHex(team);
-    var BK = 0x2a2238, BKD = 0x0d0a14, PU = 0x55308c, PUD = 0x2c1754, GN = 0x9be24a, GND = 0x5f9a2c, BN = 0xddd3b6, BND = 0x8f8263,
-      IR = 0x6a6c7a, IRD = 0x34353f, SK = 0xb9b4a6, SKD = 0x7d7770, WD = 0x45302a, WDD = 0x1e1512, LE = 0x3a2830, LED = 0x1c1418, PG = 0xcfc39a, FL = 0x63c61e;
+    var BK = 0x2a2238, BKD = 0x0d0a14, PU = 0x55308c, PUD = 0x2c1754, PUK = 0x180c30, GN = 0x9be24a, GND = 0x5f9a2c, BN = 0xddd3b6, BND = 0x8f8263,
+      IR = 0x6a6c7a, IRD = 0x34353f, SK = 0xb9b4a6, SKD = 0x7d7770, WD = 0x45302a, WDD = 0x1e1512, LE = 0x3a2830, LED = 0x1c1418, PG = 0xcfc39a, FL = 0x63c61e, GH = 0x9d86c8, GHD = 0x6f58a6;
     var D = newDef({ ul: 20, ll: 18, fh: 4, spine: 8, chest: 15, neck: 2, shW: 8.4, legX: 3.4, ua: 13.5, fa: 12.5 });
-    var B = skeleton(D), d = D.dims, i, sx, S, b, k, a, h, gm;
+    var B = skeleton(D), d = D.dims, i, j, sx, S, b, k, a, h, gm, pm, r, m, ro, tips;
     D.sty = { stride: 0.5, knee: 0.9, lean: 0.2, bounce: 0.8, arm: 0.3, back: 8, run: 1, robe: 1, head: 1.1 };
+    /* hips: studded belt, skull buckle, chained grimoire, bone charms, vials */
     b = B.hips;
-    put(b, cyl(7.0, 7.4, 6.5, 10), BKD, { s: [1, 1, 0.82] });
-    put(b, cyl(7.8, 7.8, 2.2, 12), LE, { p: [0, 3.5, 0], s: [1, 1, 0.82] });
-    put(b, ring(7.9, 0.45, 12, 4), IR, { p: [0, 2.2, 0], s: [1, 1, 0.82], m: 0.9 });
-    // skull buckle
-    put(b, sph(2.1, 7, 5), BN, { p: [0, 3.4, 6.5], s: [1, 1.1, 0.7], c2: BND });
-    put(b, box(1.7, 1.2, 1.0), BN, { p: [0, 1.7, 6.6] });
-    for (sx = -1; sx <= 1; sx += 2) put(b, sph(0.55, 5, 4), GN, { p: [sx * 0.8, 3.6, 7.75], s: [1, 1, 0.5], g: 1.4 });
+    put(b, lathe([5.2, -4.6, 6.8, -2.4, 7.4, 0.4, 7.2, 3.2, 6.6, 5.4], 16), BKD, { s: [1, 1, 0.82] });
+    put(b, lathe([7.4, 2.2, 7.85, 2.5, 7.85, 4.5, 7.4, 4.8], 18), LE, { s: [1, 1, 0.82], c2: LED });
+    put(b, ring(7.95, 0.42, 16, 4), IR, { p: [0, 2.2, 0], s: [1, 1, 0.82], m: 0.9 });
+    for (i = 0; i < 12; i++) { a = (i + 0.5) / 12 * TAU; if (abs(sin(a)) > 0.35 || cos(a) < 0) put(b, cone(0.5, 1.1, 4), IR, { p: [sin(a) * 8.1, 3.6, cos(a) * 8.1 * 0.82], r: [HP, 0, -a], m: 1 }); }
+    // skull buckle: cranium, cheekbones, jaw, sockets, teeth
+    put(b, sph(2.3, 8, 6), BN, { p: [0, 3.8, 6.4], s: [1, 1.05, 0.72], c2: BND });
+    put(b, taper(2.4, 1.6, 1.2, 1.25, 1), BN, { p: [0, 1.9, 6.6], c2: BND });
+    for (sx = -1; sx <= 1; sx += 2) {
+      put(b, sph(0.7, 6, 4), 0x08060c, { p: [sx * 0.85, 3.7, 7.75], s: [1.05, 1, 0.45] });
+      put(b, sph(0.4, 5, 3), GN, { p: [sx * 0.85, 3.65, 7.95], s: [1, 1, 0.5], g: 1.4 });
+      put(b, sph(0.8, 5, 3), BN, { p: [sx * 1.75, 2.9, 6.9], s: [0.7, 0.6, 0.6] });
+    }
+    put(b, cone(0.4, 0.9, 3), 0x08060c, { p: [0, 2.75, 7.75], s: [1, 1, 0.4] });
+    for (i = 0; i < 4; i++) put(b, box(0.42, 0.7, 0.3), BN, { p: [-0.75 + i * 0.5, 1.55, 7.25] });
     // chained grimoire on the left hip
-    gm = mat4([10.3, -4.6, -0.6], [0.1, 0.2, 0.2]);
-    put(b, box(2.8, 8.6, 6.6), PUD, { par: gm, c2: 0x1c0e36 });
-    put(b, box(2.1, 7.8, 6.0), PG, { p: [0, 0, 0.5], par: gm });
-    put(b, box(3.0, 8.8, 0.9), PU, { p: [0, 0, -3.2], par: gm });
-    put(b, box(3.2, 0.7, 7.0), IR, { p: [0, 1.6, 0], par: gm, m: 1 });
-    put(b, box(3.2, 0.7, 7.0), IR, { p: [0, -2.2, 0], par: gm, m: 1 });
-    put(b, octa(1.5), GN, { p: [1.5, -0.3, -0.2], s: [0.35, 1.3, 1], par: gm, g: 1.2 });
-    put(b, octa(1.5), GN, { p: [-1.5, -0.3, -0.2], s: [0.35, 1.3, 1], par: gm, g: 0.8 });
-    for (i = 0; i < 4; i++) put(b, box(3.3, 1.5, 1.5), IR, { p: [0, (i & 1 ? 1 : -1) * 3.7, (i & 2 ? 1 : -1) * 2.7], par: gm, m: 1 });
-    for (i = 0; i < 4; i++) put(b, tor(1.15, 0.36, 4, 7), IR, { p: [8.3 + i * 0.55, 1.9 - i * 1.5, -0.5], r: [0, i % 2 ? HP : 0.3, 0.3], m: 1 });
-    put(b, tor(8.6, 0.4, 4, 10, PI * 0.42), IRD, { p: [1.5, 1.6, -0.6], r: [HP + 0.42, 0, 0.15], s: [1, 0.86, 1], m: 0.9 });   // chain slung low across the back
-    // back of the belt: bone charms, a vial and the team gem
-    put(b, cyl(2.3, 2.3, 0.8, 8), IR, { p: [0, 3.5, -6.6], r: [HP, 0, 0], m: 1 });
-    put(b, octa(1.7), TC, { p: [0, 3.5, -7.1], s: [1, 1.2, 0.45], g: 0.7 });
-    for (i = 0; i < 4; i++) { k = i < 2 ? -1 : 1; a = (i % 2 ? 5.9 : 3.6) * k; put(b, cone(0.75, 4.4 - (i % 2), 5), BN, { p: [a, 0.0, -6.9 + abs(a) * 0.2], r: [PI + 0.12, 0, 0], c2: BND }); }
-    put(b, cyl(1.0, 1.25, 3.4, 6), GN, { p: [-7.4, 0.4, -2.8], g: 0.9 });
-    put(b, cyl(0.6, 0.6, 1.1, 5), LED, { p: [-7.4, 2.6, -2.8] });
-    // robe skirt: 3 swaying rings, violet inner front, green embroidery, ragged hem
+    bookClosed(b, mat4([10.3, -4.6, -0.6], [HP + 0.1, 0.0, HP + 0.2]), 6.8, 2.9, 8.8, PUD, 0x1c0e36, PG, IR, GN, 1.1);
+    for (i = 0; i < 5; i++) put(b, tor(1.1, 0.34, 4, 7), IR, { p: [8.1 + i * 0.5, 2.2 - i * 1.25, -0.5], r: [0, i % 2 ? HP : 0.3, 0.3], m: 1 });
+    put(b, tor(8.6, 0.4, 4, 12, PI * 0.42), IRD, { p: [1.5, 1.6, -0.6], r: [HP + 0.42, 0, 0.15], s: [1, 0.86, 1], m: 0.9 });
+    // back of the belt: team gem in an iron setting, bone charms, vial, small skull
+    pm = mat4([0, 3.5, -6.55], [0, PI, 0]);
+    put(b, cyl(2.5, 2.5, 0.8, 8), IR, { r: [HP, 0, 0], par: pm, m: 1 });
+    put(b, gem(1.7, 0.7, 0.01, 6), TC, { r: [HP, 0, 0], p: [0, 0, 0.4], par: pm, g: 0.7 });
+    for (i = 0; i < 4; i++) put(b, cone(0.5, 1.5, 4), IR, { p: [cos(i * HP + HP / 2) * 2.7, sin(i * HP + HP / 2) * 2.7, 0], r: [0, 0, i * HP - HP / 2], s: [1, 1, 0.5], par: pm, m: 1 });
+    for (i = 0; i < 6; i++) {
+      k = i < 3 ? -1 : 1; a = (3.4 + (i % 3) * 1.7) * k; h = 4.6 - ((i * 2) % 3) * 0.9;
+      put(b, cyl(0.1, 0.1, 1.2, 3), LED, { p: [a, 1.7, -6.9 + abs(a) * 0.2] });
+      put(b, horn([[0, 0, 0], [0.2 * k, -h * 0.5, -0.2], [0, -h, 0.3]], 0.55, 0.12, 4, 5), BN, { p: [a, 1.2, -6.9 + abs(a) * 0.2], c2: BND });
+    }
+    for (i = 0; i < 2; i++) {
+      pm = mat4([-7.3 - i * 0.3, 0.2, -2.9 + i * 2.6], [0, 0, 0.06]);
+      put(b, lathe([0.3, -2.0, 1.0, -1.7, 1.25, -0.2, 1.0, 1.0, 0.5, 1.5, 0.5, 2.1], 6), i ? 0xb36bff : GN, { par: pm, g: 0.9 });
+      put(b, cyl(0.42, 0.5, 0.8, 5), LED, { p: [0, 2.5, 0], par: pm });
+      put(b, ring(1.25, 0.22, 6, 3), LE, { p: [0, 0.3, 0], par: pm });
+    }
+    /* robe skirt: pleated, violet inner front, green embroidery, rune hem, ragged edge */
     var sk = chain(D, 'sk', 'hips', 0, 1.2, 0, [13, 13, 12.5], 'skirt');
-    var sr = [7.4, 10.0, 12.6, 14.8], sc = [BK, 0x2b1e42, 0x201535, BKD];
+    var sr = [7.4, 10.0, 12.6, 14.8], sc = [BK, 0x2b1e42, 0x201535, BKD], fa = [0, 0.04, 0.085, 0.13], SL = 0.28;
     for (i = 0; i < 3; i++) {
-      put(sk[i], cylO(sr[i], sr[i + 1], 13.2, 14), sc[i], { c2: sc[i + 1], s: [1, 1, 0.9] });
-      put(sk[i], cylO(sr[i] + 0.2, sr[i + 1] + 0.2, 13.2, 3, -0.26, 0.52), PU, { c2: PUD, s: [1, 1, 0.9] });
-      for (sx = -1; sx <= 1; sx += 2) put(sk[i], cylO(sr[i] + 0.3, sr[i + 1] + 0.3, 13.2, 1, sx * 0.3 - 0.035, 0.07), GN, { s: [1, 1, 0.9], g: 0.45 });
+      ro = { a0: fa[i], a1: fa[i + 1], F: 6, n: 36, ny: 2, t0: SL, tl: TAU - SL * 2, ph: 0.6 };
+      put(sk[i], robe(sr[i], sr[i + 1], 13.2, ro), sc[i], { c2: sc[i + 1], s: [1, 1, 0.9] });
+      put(sk[i], robe(sr[i], sr[i + 1], 13.2, { a0: fa[i] * 0.5, a1: fa[i + 1] * 0.5, F: 9, n: 8, ny: 2, t0: -SL - 0.1, tl: SL * 2 + 0.2, off: -0.4 }), PU, { c2: PUD, s: [1, 1, 0.9] });
+      for (sx = -1; sx <= 1; sx += 2) put(sk[i], robe(sr[i], sr[i + 1], 13.2, { a0: fa[i], a1: fa[i + 1], F: 6, ph: 0.6, n: 2, ny: 2, t0: sx > 0 ? SL - 0.01 : TAU - SL - 0.07, tl: 0.08, off: 0.16 }), GN, { s: [1, 1, 0.9], g: 0.45 });
     }
-    put(sk[1], cylO(12.45, 12.75, 1.1, 14), GND, { p: [0, -11.2, 0], s: [1, 1, 0.9], g: 0.35 });
-    for (i = 0; i < 10; i++) { a = (i + 0.5) / 10 * TAU; put(sk[2], box(1.5, 1.5, 0.4), GN, { p: [sin(a) * 13.9, -6.8, cos(a) * 13.9 * 0.9], r: [0, a, PI / 4], g: 0.7 }); }
-    for (i = 0; i < 14; i++) {
-      a = (i + 0.5) / 14 * TAU; h = 3.2 + ((i * 7) % 5) * 0.8;
-      put(sk[2], cone(2.9, h, 4), i % 3 ? BKD : PUD, { r: [PI, PI / 4, 0], s: [1, 1, 0.22], par: mat4([sin(a) * 14.7, -12.3 - h / 2, cos(a) * 14.7 * 0.9], [0, a, 0]) });
+    ro = { a0: fa[1], a1: fa[2], F: 6, ph: 0.6, n: 36, ny: 1, t0: SL, tl: TAU - SL * 2, off: 0.16, v0: 0.84, v1: 0.9 };
+    put(sk[1], robe(sr[1], sr[2], 13.2, ro), GND, { s: [1, 1, 0.9], g: 0.35 });
+    ro = { a0: fa[2], a1: fa[3], F: 6, ph: 0.6, n: 36, ny: 1, t0: SL, tl: TAU - SL * 2, off: 0.16, v0: 0.76, v1: 0.8 };
+    put(sk[2], robe(sr[2], sr[3], 13.2, ro), PU, { s: [1, 1, 0.9] });
+    ro = { a0: fa[2], a1: fa[3], F: 6, ph: 0.6 };
+    for (i = 0; i < 11; i++) {
+      a = SL + 0.25 + (TAU - SL * 2 - 0.5) * i / 10; r = robeR(a, 0.5, sr[2], sr[3], ro) + 0.22; pm = mat4([sin(a) * r, -6.6, cos(a) * r * 0.9], [0, a, 0]);
+      if (i % 2) rune(sk[2], i + 2, GN, pm, 0.95, { g: 0.8, tilt: -0.17 });
+      else put(sk[2], gem(1.0, 1.5, 1.5, 4), GN, { r: [-0.17, 0, 0], s: [1, 1, 0.25], par: pm, g: 0.7 });
     }
-    // ragged cloak tails down the back (split, tattered ends)
+    for (i = 0; i < 18; i++) {
+      a = (i + 0.5) / 18 * TAU; h = 3.4 + ((i * 7) % 5) * 0.9; r = robeR(a, 1, sr[2], sr[3], ro) - 0.1;
+      put(sk[2], cone(2.6, h, 4), i % 3 ? BKD : PUD, { r: [PI, PI / 4, 0], s: [1, 1, 0.22], par: mat4([sin(a) * r, -12.5 - h / 2, cos(a) * r * 0.9], [0, a, 0]) });
+    }
+    /* ragged cloak tails down the back (split, tattered ends, stitched seams, bone toggles) */
     for (i = 0; i < 2; i++) {
       S = i ? 'R' : 'L'; sx = i ? -1 : 1;
       var ct = chain(D, 'ct' + S, 'chest', sx * 4.9, 12.6, -8.6, [22, 20], 'back', { rest: 0.22, amp: 1.3, stream: 0.42 });
-      put(ct[0], panel(8.6, 9.6, 22.4, 3, 2, 1.3), PU, { r: [0, sx * 0.24, 0], c2: PUD });
+      put(ct[0], panel(8.6, 9.6, 22.4, 4, 3, 1.3), PU, { r: [0, sx * 0.24, 0], c2: PUD });
       put(ct[0], box(0.7, 21, 0.3), GN, { p: [-sx * 3.6, -11, -0.35], r: [0, sx * 0.24, sx * 0.02], g: 0.4 });
-      put(ct[1], panel(9.6, 8.2, 20, 4, 2, 1.1, 5.5), PUD, { r: [0, sx * 0.24, 0], c2: 0x180c30 });
+      put(ct[0], box(0.5, 21, 0.3), PUK, { p: [sx * 3.4, -11, -1.0], r: [0, sx * 0.24, -sx * 0.02] });
+      for (k = 0; k < 4; k++) put(ct[0], box(1.6, 0.3, 0.3), BN, { p: [-sx * 3.6, -4 - k * 4.4, -0.42], r: [0, sx * 0.24, 0.5] });
+      rune(ct[0], i * 2 + 1, GN, mat4([sx * 0.4, -8.5, -0.6], [0, PI + sx * 0.24, 0]), 1.25, { g: 0.7 });
+      put(ct[1], panel(9.6, 8.2, 20, 5, 3, 1.1, 5.5), PUD, { r: [0, sx * 0.24, 0], c2: PUK });
       put(ct[1], box(0.7, 15, 0.3), GN, { p: [-sx * 3.9, -7.5, -0.3], r: [0, sx * 0.24, -sx * 0.03], g: 0.4 });
-      put(ct[1], octa(1.6), GN, { p: [sx * 0.6, -10, -0.5], s: [1, 1.5, 0.25], g: 0.6 });
+      put(ct[1], gem(1.5, 2.3, 2.3, 4), GN, { p: [sx * 0.6, -10, -0.5], s: [1, 1, 0.22], g: 0.6 });
+      put(ct[1], tor(3.0, 0.24, 3, 10), GND, { p: [sx * 0.6, -10, -0.5], g: 0.4 });
+      put(ct[1], box(3.0, 2.4, 0.3), 0x3a2466, { p: [sx * 1.6, -3.6, -0.45], r: [0, sx * 0.24, 0.2] });   // patch
     }
-    // team tabard strip at the front
+    /* team tabard strip at the front */
     var sa = chain(D, 'sash', 'hips', -2.6, 2.4, 7.0, [11, 10.5], 'front', { amp: 1.0 });
-    put(sa[0], panel(4.2, 4.6, 11.4, 2, 1, -0.4), TC, { g: 0.22 });
-    put(sa[0], octa(1.2), BN, { p: [0, -6, 0.25], s: [1, 1.5, 0.3] });
-    put(sa[1], panel(4.6, 3.6, 10.5, 4, 1, -0.4, 3.2), TC, { g: 0.22 });
+    put(sa[0], panel(4.2, 4.6, 11.4, 3, 2, -0.4), TC, { g: 0.22 });
+    put(sa[0], sph(1.25, 6, 4), BN, { p: [0, -5.6, 0.4], s: [1, 1.15, 0.55], c2: BND });
+    for (sx = -1; sx <= 1; sx += 2) put(sa[0], sph(0.36, 4, 3), 0x08060c, { p: [sx * 0.5, -5.5, 1.0], s: [1, 1, 0.4] });
+    put(sa[0], box(1.0, 0.7, 0.5), BN, { p: [0, -6.9, 0.45] });
+    for (k = -1; k <= 1; k += 2) put(sa[0], box(0.35, 10.6, 0.25), BKD, { p: [k * 1.8, -5.6, 0.1] });
+    put(sa[1], panel(4.6, 3.6, 10.5, 4, 2, -0.4, 3.2), TC, { g: 0.22 });
+    rune(sa[1], 3, BKD, mat4([0, -4.2, 0.2], [0, 0, 0]), 1.0, {});
+    /* torso: gaunt waist with rib bones, hunched back, ragged mantle, bone spurs */
     b = B.spine;
-    put(b, cyl(6.2, 6.9, 9.4, 10), BK, { p: [0, 4, 0], s: [1, 1, 0.82], c2: BKD });
-    for (i = 0; i < 2; i++) put(b, arcRing(6.6 - i * 0.15, 0.55, 8, HP - 1.0, 2.0), BN, { p: [0, 3.2 + i * 3.4, 0.2], s: [1, 1, 0.84] });
+    put(b, lathe([6.9, -1.2, 6.35, 1.6, 6.1, 4.6, 6.4, 8.8], 14), BK, { s: [1, 1, 0.82], c2: BKD });
+    for (i = 0; i < 2; i++) put(b, arcRing(6.55 - i * 0.2, 0.55, 10, HP - 1.05, 2.1), BN, { p: [0, 3.0 + i * 3.2, 0.25], s: [1, 1, 0.84], c2: BND });
     b = B.chest;
-    put(b, cyl(7.8, 6.3, 13.4, 10), BK, { p: [0, 6.6, 0], s: [1, 1, 0.8], c2: 0x1b1528 });
-    put(b, arcRing(7.0, 0.55, 8, HP - 1.0, 2.0), BN, { p: [0, 2.4, 0.2], s: [1, 1, 0.82] });
-    put(b, box(1.1, 9.5, 0.9), BN, { p: [0, 4.6, 5.9], r: [0.1, 0, 0], c2: BND });
-    put(b, sph(6.6, 9, 6), PUD, { p: [0, 9.2, -3.6], s: [1.12, 1, 0.92], c2: BKD });   // hunched back
-    put(b, cyl(4.4, 11.4, 6.4, 14), PU, { p: [0, 12.5, 0], s: [1, 1, 0.88], c2: PUD });   // ragged mantle
-    put(b, ring(11.3, 0.5, 16, 4), GN, { p: [0, 9.7, 0], s: [1, 1, 0.88], g: 0.4 });
-    for (i = 0; i < 11; i++) { a = (i + 0.5) / 11 * TAU; h = 3.4 + ((i * 5) % 4) * 0.9; put(b, cone(2.2, h, 4), i % 2 ? PUD : 0x1b1030, { r: [PI, PI / 4, 0], s: [1, 1, 0.3], par: mat4([sin(a) * 11.0, 9.4 - h / 2, cos(a) * 11.0 * 0.88], [0, a, 0]) }); }
-    put(b, cyl(2.2, 2.2, 0.8, 8), IR, { p: [0, 11.6, 9.3], r: [HP - 0.55, 0, 0], m: 1 });
-    put(b, octa(1.5), GN, { p: [0, 11.7, 9.9], s: [1, 1.2, 0.5], g: 1.2 });
-    put(b, cyl(3.0, 3.0, 0.9, 6), IR, { p: [0, 12.2, -9.9], r: [HP + 0.5, 0, 0], m: 1 });   // cloak clasp (team colour) between the tails
-    put(b, octa(2.3), TC, { p: [0, 12.2, -10.5], r: [0.5, 0, 0], s: [1, 1.25, 0.4], g: 0.7 });
+    put(b, lathe([6.35, -0.6, 7.0, 3.0, 7.75, 7.0, 7.95, 10.0, 7.4, 12.4, 5.8, 14.2, 3.4, 15.4, 2.6, 17.0], 14), BK, { s: [1, 1, 0.8], c2: 0x1b1528 });
+    for (i = 0; i < 2; i++) put(b, arcRing(7.15 + i * 0.5, 0.58, 10, HP - 1.05 + i * 0.1, 2.1 - i * 0.2), BN, { p: [0, 1.6 + i * 3.2, 0.25], s: [1, 1, 0.82], c2: BND });
+    put(b, taper(1.3, 10.5, 1.0, 1.5, 1), BN, { p: [0, 4.4, 6.1], r: [0.1, 0, 0], c2: BND });          // sternum
+    for (i = 0; i < 4; i++) put(b, sph(0.75, 5, 3), BND, { p: [0, 0.6 + i * 2.5, 6.45 + i * 0.25], s: [1.3, 0.6, 0.6] });
+    put(b, sph(6.8, 10, 6), PUD, { p: [0, 9.2, -3.6], s: [1.12, 1, 0.92], c2: BKD });                      // hunched back
+    for (i = 0; i < 4; i++) put(b, cone(0.8, 2.6 + (i % 2), 4), BN, { p: [0, 3.2 + i * 3.1, -8.3 - sin(i / 3 * PI) * 1.6], r: [-HP - 0.2 + i * 0.25, 0, 0], c2: BND });   // spine spurs through the cloth
+    put(b, lathe([10.8, 9.0, 11.5, 9.3, 11.4, 9.9, 9.2, 12.2, 6.6, 14.1, 4.4, 15.7], 18), PU, { s: [1, 1, 0.88], c2: PUD });   // mantle
+    put(b, ring(11.45, 0.48, 18, 4), GN, { p: [0, 9.7, 0], s: [1, 1, 0.88], g: 0.4 });
+    for (i = 0; i < 13; i++) { a = (i + 0.5) / 13 * TAU; h = 3.4 + ((i * 5) % 4) * 1.0; put(b, cone(2.2, h, 4), i % 2 ? PUD : 0x1b1030, { r: [PI, PI / 4, 0], s: [1, 1, 0.3], par: mat4([sin(a) * 11.1, 9.4 - h / 2, cos(a) * 11.1 * 0.88], [0, a, 0]) }); }
+    for (i = 0; i < 8; i++) { a = (i + 0.5) / 8 * TAU; if (abs(sin(a)) > 0.3) rune(b, i, GN, mat4([sin(a) * 10.2, 11.1, cos(a) * 10.2 * 0.88], [0, a, 0]), 0.7, { g: 0.7, tilt: -0.8 }); }
+    pm = mat4([0, 11.6, 9.35], [-0.55, 0, 0]);
+    put(b, cyl(2.4, 2.4, 0.8, 8), IR, { r: [HP, 0, 0], par: pm, m: 1 });
+    put(b, gem(1.5, 0.9, 0.01, 6), GN, { r: [HP, 0, 0], p: [0, 0, 0.4], par: pm, g: 1.1 });
+    for (sx = -1; sx <= 1; sx += 2) put(b, horn([[sx * 2.2, 0, 0], [sx * 4.0, -0.6, 0.2], [sx * 5.2, -2.2, 0]], 0.55, 0.12, 4, 5), BN, { par: pm, c2: BND });
+    pm = mat4([0, 12.2, -9.95], [0.5, PI, 0]);                                                            // cloak clasp (team colour) between the tails
+    put(b, cyl(3.2, 3.2, 0.9, 6), IR, { r: [HP, 0, 0], par: pm, m: 1 });
+    put(b, gem(2.3, 0.9, 0.01, 6), TC, { r: [HP, 0, 0], p: [0, 0, 0.45], par: pm, g: 0.7 });
+    for (i = 0; i < 6; i++) put(b, cone(0.6, 1.9, 4), IR, { p: [cos(i * PI / 3) * 3.6, sin(i * PI / 3) * 3.6, 0], r: [0, 0, i * PI / 3 - HP], s: [1, 1, 0.5], par: pm, m: 1 });
     for (sx = -1; sx <= 1; sx += 2) {
-      put(b, cone(1.5, 7.5, 5), BN, { p: [sx * 10.2, 16.0, -0.8], r: [-0.15, 0, -sx * 0.7], c2: BND });
-      put(b, cone(1.1, 5.0, 5), BN, { p: [sx * 8.6, 15.4, -4.2], r: [-0.6, 0, -sx * 0.5], c2: BND });
-      put(b, cone(1.0, 4.2, 5), BN, { p: [sx * 10.6, 13.4, 2.6], r: [0.4, 0, -sx * 1.0], c2: BND });
+      put(b, horn([[sx * 8.6, 13.2, -0.8], [sx * 10.6, 15.6, -0.9], [sx * 11.6, 19.8, -1.6]], 1.7, 0.15, 5, 6), BN, { c2: BND });
+      put(b, horn([[sx * 7.6, 13.4, -3.6], [sx * 8.9, 15.6, -4.8], [sx * 9.4, 18.2, -6.4]], 1.25, 0.12, 4, 5), BN, { c2: BND });
+      put(b, horn([[sx * 9.6, 12.6, 2.2], [sx * 11.6, 13.6, 3.0], [sx * 13.0, 15.6, 3.4]], 1.1, 0.12, 4, 5), BN, { c2: BND });
+      put(b, ring(1.75, 0.4, 6, 3), IR, { p: [sx * 8.9, 13.7, -0.8], r: [0, 0, -sx * 0.7], m: 1 });
     }
-    // tall spiked collar (double sided)
+    /* tall spiked collar (double sided) */
     b = bone(D, 'collar', 'chest', 0, 14.2, 0, 1); b.shadow = false;
-    put(b, new THREE.CylinderGeometry(9.6, 5.0, 11.5, 10, 1, true, PI * 0.34, PI * 1.32), PUD, { p: [0, 5.6, -0.6], c2: BKD });
-    put(b, new THREE.CylinderGeometry(9.8, 9.6, 0.9, 10, 1, true, PI * 0.34, PI * 1.32), GN, { p: [0, 11.3, -0.6], g: 0.45 });
+    put(b, lathe([5.0, 0, 6.2, 3.6, 8.0, 8.0, 9.6, 11.4], 14, PI * 0.34, PI * 1.32), PUD, { p: [0, 0, -0.6], c2: BKD });
+    put(b, lathe([9.55, 10.8, 9.85, 11.1, 9.85, 11.7, 9.55, 11.9], 14, PI * 0.34, PI * 1.32), GN, { p: [0, 0, -0.6], g: 0.45 });
     for (i = 0; i < 7; i++) {
       a = PI * (0.38 + 1.24 * i / 6); h = i % 2 ? 5.0 : 8.0;
       put(b, cone(1.9, h, 4), i % 2 ? PUD : 0x1b1030, { r: [0.42, PI / 4, 0], s: [1, 1, 0.3], par: mat4([sin(a) * 9.7, 11.3 + h * 0.45, cos(a) * 9.7 - 0.6], [0, a, 0]) });
+      if (i % 2 === 0) put(b, gem(0.6, 0.9, 0.9, 4), GN, { p: [0, 0, 0.35], s: [1, 1, 0.3], par: mat4([sin(a) * 8.6, 8.0, cos(a) * 8.6 - 0.6], [0, a, 0]), g: 0.7 });
     }
-    // head: cowl, horned bone half-mask, glowing eyes
+    /* head: gaunt face under a cowl, horned bone half-mask with brow ridges, nasal cavity and teeth, glowing eyes */
     b = B.head;
-    face(b, SK, SKD);
-    put(b, box(2.6, 0.35, 0.4), 0x2a1f24, { p: [0, 3.5, 4.55] });
-    hood(b, 6.5, 7.3, -0.3, 0.8, BK, BKD, 0x07050b);
-    hoodTrim(b, 6.6, 7.3, -0.3, 0.8, GND, 0.5);
-    put(b, tor(6.62, 0.38, 4, 10, PI * 0.62), GN, { p: [0, 7.3, -0.3], r: [0, HP, 0], s: [1.08, 1.08, 1], g: 0.4 });   // embroidered spine of the cowl
-    put(b, sph(4.95, 10, 5, HP - 1.02, 2.04, PI * 0.2, PI * 0.38), BN, { p: [0, 6.6, 0.9], s: [0.9, 1.08, 0.98], c2: BND });
-    put(b, taper(1.2, 3.4, 1.0, 0.45, 0.6), BN, { p: [0, 7.0, 5.55], r: [-0.1, 0, 0] });
+    faceHi(b, { skin: SK, skinD: SKD, gaunt: 1, noEyes: 1, noLip: 1 });
+    put(b, box(2.3, 0.3, 0.4), 0x1c1418, { p: [0, 3.75, 5.0] });
+    for (k = -1; k <= 1; k++) put(b, box(0.2, 0.9, 0.4), 0x1c1418, { p: [k * 0.7, 3.75, 5.05] });   // stitched mouth
+    hoodHi(b, { R: 6.5, y: 7.1, z: -0.6, open: 0.84, tilt: 0.12, s: [1.0, 1.14, 1.24], col: BK, col2: BKD, inner: 0x07050b, rim: GND, rimR: 0.22 });
+    put(b, tor(6.62, 0.38, 4, 12, PI * 0.62), GN, { p: [0, 7.3, -0.6], r: [0, HP, 0], s: [1.16, 1.16, 1], g: 0.4 });   // embroidered spine of the cowl
+    put(b, lathe([4.6, -0.2, 6.4, 0.3, 5.4, 2.0], 12), BK, { p: [0, -0.9, -0.9], c2: BKD });
+    put(b, sph(4.95, 12, 6, HP - 1.05, 2.1, PI * 0.17, PI * 0.42), BN, { p: [0, 6.6, 0.95], s: [0.9, 1.08, 0.98], c2: BND });      // mask plate
+    put(b, taper(1.3, 3.2, 1.0, 0.5, 0.6), BN, { p: [0, 7.1, 5.6], r: [-0.1, 0, 0], c2: BND });
+    put(b, cone(0.62, 1.5, 3), 0x08060c, { p: [0, 5.55, 5.72], s: [1, 1, 0.4] });                                                 // nasal cavity
+    put(b, box(0.16, 3.0, 0.2), BND, { p: [0.9, 10.2, 4.7], r: [-0.42, 0, 0.5] });                                                // crack
+    put(b, box(0.16, 1.6, 0.2), BND, { p: [0.2, 10.9, 4.2], r: [-0.5, 0, -0.7] });
     for (sx = -1; sx <= 1; sx += 2) {
-      put(b, sph(1.15, 6, 4), 0x050408, { p: [sx * 1.75, 7.35, 5.05], s: [1.15, 0.8, 0.5] });
-      put(b, sph(0.66, 6, 4), 0x6cf01e, { p: [sx * 1.72, 7.3, 5.4], s: [1.3, 0.75, 0.6], g: 1.5 });
-      put(b, box(2.5, 0.6, 0.7), BN, { p: [sx * 1.9, 8.55, 5.1], r: [0, sx * 0.3, -sx * 0.32] });
-      put(b, cone(0.42, 1.7, 4), BN, { p: [sx * 0.85, 4.7, 5.05], r: [PI, 0, 0] });
-      put(b, cone(0.42, 1.4, 4), BN, { p: [sx * 2.3, 4.9, 4.55], r: [PI, 0, 0] });
-      put(b, horn([[sx * 4.0, 10.4, 2.8], [sx * 7.8, 11.8, 2.0], [sx * 10.6, 16.0, 0.6], [sx * 9.4, 21.5, -1.4]], 2.0, 0.2, 8, 6), BN, { c2: BND });
-      put(b, sph(2.3, 6, 4), BND, { p: [sx * 4.4, 10.5, 2.6] });
-      put(b, cone(0.9, 3.4, 5), BN, { p: [sx * 2.4, 12.6, 4.0], r: [0.5, 0, -sx * 0.3], c2: BND });
+      put(b, sph(1.2, 7, 4), 0x050408, { p: [sx * 1.75, 7.3, 5.0], s: [1.18, 0.86, 0.5] });
+      put(b, sph(0.62, 6, 4), 0x6cf01e, { p: [sx * 1.72, 7.25, 5.38], s: [1.3, 0.8, 0.6], g: 1.6 });
+      put(b, sph(0.26, 4, 3), 0xe6ffb0, { p: [sx * 1.7, 7.25, 5.66], s: [1, 1, 0.5], g: 2.0 });
+      put(b, taper(2.7, 0.75, 0.9, 0.85, 0.8), BN, { p: [sx * 1.95, 8.6, 5.15], r: [0.15, sx * 0.3, -sx * 0.34], c2: BND });       // brow ridge
+      put(b, sph(1.2, 6, 4), BN, { p: [sx * 3.0, 5.9, 4.1], s: [0.8, 0.6, 0.7], c2: BND });                                        // cheekbone
+      for (k = 0; k < 3; k++) put(b, cone(0.36, 1.3 + (k === 1 ? 0.4 : 0), 4), BN, { p: [sx * (0.55 + k * 0.85), 4.78 + k * 0.14, 5.35 - k * 0.42], r: [PI, 0, 0], c2: BND });   // teeth
+      put(b, horn([[sx * 3.6, 10.2, 2.9], [sx * 7.6, 11.6, 2.1], [sx * 10.6, 15.8, 0.6], [sx * 9.6, 21.8, -1.4]], 2.1, 0.2, 10, 7), BN, { c2: BND });
+      for (k = 0; k < 4; k++) put(b, tor(1.95 - k * 0.3, 0.26, 3, 8), BND, { p: [sx * (5.0 + k * 1.45), 10.75 + k * k * 0.42, 2.6 - k * 0.3], r: [0, sx * HP, sx * (0.25 + k * 0.22)] });   // growth ridges
+      put(b, sph(2.4, 7, 4), BND, { p: [sx * 4.2, 10.4, 2.7] });
+      put(b, cone(0.9, 3.6, 5), BN, { p: [sx * 2.4, 12.7, 4.2], r: [0.5, 0, -sx * 0.3], c2: BND });
+      put(b, horn([[sx * 3.4, 4.6, 3.6], [sx * 4.6, 3.4, 4.4], [sx * 4.2, 1.8, 5.4]], 0.7, 0.1, 4, 5), BN, { c2: BND });           // jaw tusk
     }
     for (i = 0; i < 2; i++) {
-      S = i ? 'R' : 'L'; sx = i ? -1 : 1;
+      S = i ? 'R' : 'L'; sx = i ? -1 : 1; m = -sx;
       b = B['arm' + S];
-      put(b, sph(3.2, 8, 6), PU, { p: [0, -0.4, 0], c2: PUD });
-      put(b, cyl(2.7, 2.4, d.ua, 8), BK, { p: [0, -d.ua / 2, 0], c2: BKD });
+      put(b, sph(3.4, 8, 6), PU, { p: [0, -0.3, 0], c2: PUD });
+      put(b, lathe([3.1, 0.2, 3.15, -3.0, 2.75, -7.8, 2.6, -d.ua + 1.4, 2.9, -d.ua - 0.5], 10), BK, { c2: BKD });
+      put(b, sph(2.9, 7, 4), 0x201a2c, { p: [0, -d.ua, -0.3], s: [1, 0.8, 1] });
+      for (k = 0; k < 3; k++) put(b, tor(2.95 - k * 0.12, 0.26, 3, 8), k === 1 ? BN : LE, { p: [0, -4.6 - k * 1.5, 0], r: [HP + 0.2, 0, 0] });   // wrappings
       b = B['fore' + S];
-      put(b, cyl(2.6, 4.6, d.fa, 10), BK, { p: [0, -d.fa / 2, 0], c2: PUD });
-      put(b, cyl(4.7, 4.8, 0.9, 10), GN, { p: [0, -d.fa + 2.2, 0], g: 0.4 });
-      for (k = 0; k < 6; k++) { a = (k + 0.5) / 6 * TAU; put(b, cone(2.3, 3.2 + (k % 3), 4), PUD, { r: [PI, PI / 4, 0], s: [1, 1, 0.3], par: mat4([sin(a) * 4.5, -d.fa - 1.0 - (k % 3) * 0.5, cos(a) * 4.5], [0, a, 0]) }); }
-      put(b, cyl(4.1, 4.1, 0.3, 10), BKD, { p: [0, -d.fa - 0.3, 0] });
-      put(b, cyl(1.7, 1.7, 3, 6), SK, { p: [0, -d.fa - 0.4, 0] });
+      put(b, lathe([2.65, 0.4, 2.85, -2.8, 3.55, -7.4, 4.7, -d.fa + 0.3, 4.9, -d.fa - 0.6], 12), BK, { c2: PUD });
+      put(b, lathe([4.55, -d.fa + 1.7, 4.8, -d.fa + 2.0, 4.6, -d.fa + 2.9, 4.3, -d.fa + 3.1], 12), GN, { g: 0.4 });
+      put(b, lathe([4.8, -d.fa - 0.55, 3.2, -d.fa + 0.6, 1.9, -d.fa + 2.4], 12, 0, TAU, true), PUK, {});
+      for (k = 0; k < 8; k++) { a = (k + 0.5) / 8 * TAU; put(b, cone(2.0, 3.0 + (k % 3) * 1.1, 4), k % 2 ? PUD : BKD, { r: [PI, PI / 4, 0], s: [1, 1, 0.3], par: mat4([sin(a) * 4.6, -d.fa - 1.2 - (k % 3) * 0.55, cos(a) * 4.6], [0, a, 0]) }); }
+      for (k = 0; k < 3; k++) { a = k * 2.1 + i; rune(b, k + i * 3, GN, mat4([sin(a) * 3.5, -6.2, cos(a) * 3.5], [0, a, 0]), 0.6, { g: 0.7, tilt: -0.12 }); }
+      put(b, cyl(1.75, 1.65, 3.2, 7), GHD, { p: [0, -d.fa - 0.3, 0] });
       b = B['hand' + S]; b.mat = 2; b.shadow = false;
-      put(b, sph(2.3, 8, 6), 0x9d86c8, { p: [0, -2.4, 0], s: [0.85, 1.15, 0.7], g: 0.4 });
-      put(b, cone(0.6, 3.0, 4), GN, { p: [-sx * 1.7, -2.6, 1.7], r: [PI - 0.5, 0, sx * 0.3], g: 0.8 });
-      for (k = -1; k <= 1; k++) put(b, cone(0.55, 3.6, 4), GN, { p: [k * 1.25, -5.6, 0.6], r: [PI - 0.45, 0, k * 0.16], g: 0.8 });
-      b = B['leg' + S]; put(b, cyl(3.0, 2.6, d.ul, 6), 0x15121c, { p: [0, -d.ul / 2, 0] });
+      tips = hand(b, m, GH, GHD, i === 1, 0.4);
+      for (k = 0; k < tips.length; k++) put(b, cone(0.42, i ? 1.7 : 2.6, 4), GN, { p: [tips[k][0], tips[k][1] + (i ? 0.7 : -1.0), tips[k][2]], r: i ? [0, 0, -m * 0.3] : [PI, 0, m * 0.75], g: 0.85 });
+      put(b, ring(1.9, 0.3, 7, 3), BN, { p: [0, -0.6, 0], s: [0.82, 1, 1.05] });
+      b = B['leg' + S]; put(b, cyl(3.0, 2.6, d.ul, 7), 0x15121c, { p: [0, -d.ul / 2, 0] });
       b = B['shin' + S];
-      put(b, cyl(2.6, 2.2, d.ll, 6), 0x15121c, { p: [0, -d.ll / 2, 0] });
-      put(b, cyl(3.1, 2.7, 9, 7), LE, { p: [0, -d.ll + 4.5, 0], c2: LED });
-      put(b, ring(3.1, 0.4, 8, 4), BN, { p: [0, -d.ll + 8.6, 0] });
-      b = B['foot' + S];
-      put(b, box(4.2, 3.2, 6.4), LE, { p: [0, -2.1, 0.6], c2: LED });
-      put(b, cone(2.0, 5.6, 6), LE, { p: [0, -2.7, 5.8], r: [HP - 0.2, 0, 0], s: [1, 1, 0.75] });
-      put(b, box(4.4, 0.8, 8), LED, { p: [0, -3.7, 1.4] });
+      put(b, sph(2.7, 7, 4), 0x15121c, { p: [0, 0, 0.3] });
+      put(b, cyl(2.6, 2.2, d.ll, 7), 0x15121c, { p: [0, -d.ll / 2, 0] });
+      put(b, lathe([2.6, -d.ll + 0.2, 2.85, -d.ll + 4.0, 3.15, -d.ll + 8.8, 3.5, -d.ll + 9.6], 9), LE, { c2: LED });
+      put(b, ring(3.2, 0.4, 9, 3), BN, { p: [0, -d.ll + 8.6, 0] });
+      for (k = 0; k < 3; k++) put(b, box(3.4, 0.5, 0.4), LED, { p: [0, -d.ll + 2.2 + k * 2.2, 2.75 + k * 0.1], r: [0, 0, k % 2 ? 0.25 : -0.25] });
+      put(b, cone(0.7, 2.4, 4), BN, { p: [0, -d.ll + 9.6, 3.2], r: [0.5, 0, 0], c2: BND });
+      shoe(B['foot' + S], { col: LE, colD: LED, sole: 0x0c090a, curl: 0.3 });
+      put(B['foot' + S], cone(0.6, 1.8, 4), BN, { p: [0, -1.6, 5.4], r: [0.9, 0, 0], c2: BND });
     }
-    // gnarled staff with a caged soul-flame
+    /* gnarled staff with a caged soul-flame, bone talons, hanging skull and team rag */
     b = bone(D, 'weapon', 'handR', 0, -2.7, 0.4); b.rot = [HP, 0, 0];
-    put(b, horn([[0.7, -31, 0.3], [-1.0, -15, 0.8], [0.3, 0, 0], [1.9, 14, -1.0], [-1.7, 27, 0.9], [0.9, 39, -0.5], [0, 47.5, 0]], 1.35, 0.95, 14, 6), WD, { c2: WDD });
-    put(b, cyl(1.6, 1.6, 7, 6), LE, { p: [0.3, 0, 0] });
-    put(b, sph(1.9, 6, 4), WD, { p: [1.9, 14, -1.0], s: [1, 0.8, 1] });
-    put(b, sph(1.8, 6, 4), WD, { p: [-1.7, 27, 0.9], s: [1, 0.8, 1] });
-    put(b, horn([[-1.2, 29, 0.8], [-4.8, 32.5, 1.6], [-6.2, 37.5, 0.6], [-5.0, 41, -0.4]], 0.9, 0.12, 5, 5), WD, { c2: WDD });
-    put(b, cone(1.4, 4.2, 6), IR, { p: [0.75, -32.5, 0.3], r: [PI, 0, 0], m: 1 });
-    put(b, box(0.35, 9.5, 2.8), TC, { p: [1.6, 41.6, 0.6], r: [0, 0.5, -0.16], g: 0.3 });   // team rag knotted under the cage
-    put(b, box(0.35, 6.5, 2.2), TC, { p: [1.3, 42.6, -1.0], r: [0, -0.7, 0.2], g: 0.3 });
+    put(b, horn([[0.7, -31, 0.3], [-1.0, -15, 0.8], [0.3, 0, 0], [1.9, 14, -1.0], [-1.7, 27, 0.9], [0.9, 39, -0.5], [0, 47.5, 0]], 1.4, 0.95, 20, 7), WD, { c2: WDD });
+    put(b, cyl(1.6, 1.6, 7.6, 7), LE, { p: [0.3, 0, 0] });
+    for (i = 0; i < 5; i++) put(b, ring(1.66, 0.24, 6, 3), LED, { p: [0.3, -2.8 + i * 1.4, 0], r: [0, 0, 0.2] });
+    put(b, sph(1.95, 6, 4), WD, { p: [1.9, 14, -1.0], s: [1, 0.8, 1] });
+    put(b, sph(1.85, 6, 4), WD, { p: [-1.7, 27, 0.9], s: [1, 0.8, 1] });
+    put(b, horn([[-1.2, 29, 0.8], [-4.8, 32.5, 1.6], [-6.2, 37.5, 0.6], [-5.0, 41, -0.4]], 0.9, 0.12, 6, 5), WD, { c2: WDD });
+    put(b, horn([[1.6, 15, -1.0], [3.6, 17.5, -1.8], [3.9, 20.5, -1.2]], 0.6, 0.1, 4, 4), WD, { c2: WDD });
+    for (i = 0; i < 4; i++) rune(b, i + 1, GN, mat4([i % 2 ? -0.4 : 0.6, -22 + i * 10.5 + (i > 1 ? 6 : 0), 1.35 + (i === 0 ? 0.2 : 0)], [0, 0, 0]), 0.6, { g: 0.9 });
+    put(b, cone(1.4, 4.4, 6), IR, { p: [0.75, -32.6, 0.3], r: [PI, 0, 0], m: 1 });
+    put(b, ring(1.5, 0.36, 6, 3), IR, { p: [0.72, -29.6, 0.3], m: 1 });
+    put(b, panel(2.8, 2.2, 9.5, 2, 2, 0.4, 1.6), TC, { p: [1.6, 46.2, 0.7], r: [0.1, 0.5 + HP, 0.16], g: 0.3 });      // team rag knotted under the cage
+    put(b, panel(2.2, 1.6, 6.5, 2, 2, 0.3, 1.2), TC, { p: [1.3, 45.8, -1.0], r: [-0.1, -0.7 + HP, -0.2], g: 0.3 });
     put(b, ring(1.5, 0.6, 6, 4), TC, { p: [0.3, 46.2, 0], g: 0.3 });
-    put(b, cyl(3.0, 1.5, 2.4, 6), IR, { p: [0, 48.2, 0], m: 1, c2: IRD });
-    for (i = 0; i < 5; i++) put(b, horn([[2.4, 48.6, 0], [5.4, 52, 0], [5.6, 57.5, 0], [2.6, 62.5, 0], [0.2, 65, 0]], 0.6, 0.38, 7, 4), IR, { par: mat4([0, 0, 0], [0, i / 5 * TAU, 0]), m: 1 });
-    put(b, ring(5.75, 0.42, 10, 4), IR, { p: [0, 54.8, 0], m: 1 });
-    put(b, cone(1.0, 6, 5), IR, { p: [0, 67.4, 0], m: 1 });
-    put(b, horn([[-1.6, 48, 0], [-7.0, 49, 0.4], [-9.6, 55, 0.2], [-7.4, 61.5, -0.4]], 1.25, 0.15, 7, 5), BN, { c2: BND });   // one bone talon: crooked silhouette
-    put(b, horn([[1.6, 48, 0], [5.6, 46.6, -0.3], [8.2, 49.5, -0.2]], 0.9, 0.15, 4, 5), BN, { c2: BND });
-    for (i = 0; i < 3; i++) put(b, tor(0.85, 0.28, 4, 6), IR, { p: [5.0, 44.6 - i * 1.3, -0.3], r: [0, i % 2 ? HP : 0, 0], m: 1 });
-    put(b, cone(0.8, 3.6, 5), BN, { p: [5.0, 39.6, -0.3], r: [PI, 0, 0], c2: BND });
+    put(b, lathe([1.3, 46.9, 1.7, 47.3, 3.1, 49.0, 3.2, 49.5, 2.4, 49.7], 8), IR, { m: 1, c2: IRD });
+    for (i = 0; i < 6; i++) put(b, horn([[2.4, 48.6, 0], [5.4, 52, 0], [5.6, 57.5, 0], [2.6, 62.5, 0], [0.2, 65, 0]], 0.6, 0.38, 8, 4), IR, { par: mat4([0, 0, 0], [0, i / 6 * TAU, 0]), m: 1 });
+    put(b, ring(5.75, 0.42, 12, 4), IR, { p: [0, 54.8, 0], m: 1 });
+    put(b, ring(4.4, 0.34, 12, 3), IRD, { p: [0, 60.2, 0], m: 1 });
+    for (i = 0; i < 6; i++) { a = (i + 0.5) / 6 * TAU; put(b, cone(0.5, 1.6, 4), IR, { p: [cos(a) * 6.3, 54.8, sin(a) * 6.3], r: [0, -a, -HP], m: 1 }); }
+    put(b, lathe([0.9, 64.4, 1.3, 65.2, 0.7, 66.0, 0.9, 66.6, 0, 71.0], 6), IR, { m: 1 });
+    put(b, horn([[-1.6, 48, 0], [-7.0, 49, 0.4], [-9.6, 55, 0.2], [-7.4, 61.5, -0.4]], 1.3, 0.15, 8, 6), BN, { c2: BND });   // bone talon: crooked silhouette
+    put(b, horn([[1.6, 48, 0], [5.6, 46.6, -0.3], [8.2, 49.5, -0.2]], 0.95, 0.15, 5, 5), BN, { c2: BND });
+    for (i = 0; i < 4; i++) put(b, tor(0.8, 0.26, 3, 6), IR, { p: [5.0, 45.0 - i * 1.25, -0.3], r: [0, i % 2 ? HP : 0, 0], m: 1 });
+    pm = mat4([5.0, 38.6, -0.3], [0.1, -0.5, 0.1]);                                                        // little hanging skull
+    put(b, sph(1.5, 7, 5), BN, { par: pm, s: [0.95, 1.05, 1.05], c2: BND });
+    put(b, box(1.3, 0.9, 1.2), BN, { p: [0, -1.4, 0.45], par: pm, c2: BND });
+    for (sx = -1; sx <= 1; sx += 2) { put(b, sph(0.42, 5, 3), 0x08060c, { p: [sx * 0.55, 0, 1.4], s: [1, 1, 0.4], par: pm }); put(b, sph(0.2, 4, 3), GN, { p: [sx * 0.55, 0, 1.55], par: pm, g: 1.4 }); }
     b = bone(D, 'flame', 'weapon', 0, 54.6, 0, 2); b.shadow = false;
-    put(b, sph(2.7, 8, 6), FL, { p: [0, -0.9, 0], s: [1, 1.15, 1], g: 0.95 });
-    put(b, cone(2.45, 6.4, 7), 0x4fae18, { p: [0.3, 3.4, 0], r: [0, 0, 0.08], g: 0.9 });
-    put(b, octa(1.9), 0xd9ff9a, { p: [0, 0.2, 2.0], s: [0.6, 1.5, 0.3], g: 1.3 });
-    put(b, octa(1.9), 0xd9ff9a, { p: [0, 0.2, -2.0], s: [0.6, 1.5, 0.3], g: 1.3 });
+    put(b, sph(2.7, 10, 7), FL, { p: [0, -0.9, 0], s: [1, 1.15, 1], g: 0.95 });
+    put(b, horn([[0, 0.4, 0], [0.5, 3.0, 0.2], [-0.3, 5.4, -0.2], [0.4, 7.6, 0.1]], 2.4, 0.15, 6, 8), 0x4fae18, { g: 0.9 });
+    put(b, gem(1.15, 2.8, 2.8, 4), 0xd9ff9a, { p: [0, 0.2, 2.0], s: [1, 1, 0.5], g: 1.3 });
+    put(b, gem(1.15, 2.8, 2.8, 4), 0xd9ff9a, { p: [0, 0.2, -2.0], s: [1, 1, 0.5], g: 1.3 });
     put(b, octa(0.8), 0xc6ff7a, { p: [2.9, 2.2, 0.8], s: [0.7, 1.6, 0.7], g: 1.4 });
     put(b, octa(0.7), 0xc6ff7a, { p: [-2.4, 3.6, -1.4], s: [0.7, 1.6, 0.7], g: 1.4 });
     put(b, octa(0.6), 0xc6ff7a, { p: [-0.6, 6.6, 2.0], s: [0.7, 1.6, 0.7], g: 1.4 });
+    put(b, octa(0.5), 0xc6ff7a, { p: [1.6, -2.6, -1.8], s: [0.7, 1.6, 0.7], g: 1.4 });
     D.drops.push({ bone: 'weapon', hand: 'handR', x: -22, z: -6, yaw: -0.5, y: 1.6 });
     D.sprites.push({ bone: 'flame', p: [0, 0.6, 0], s: 27, col: 0x62e02a, op: 0.42, fx: 1 });
     D.sprites.push({ bone: 'handL', p: [0, -3.4, 0.6], s: 13, col: 0xa27dff, op: 0.34, fx: 1 });
@@ -1125,24 +1811,47 @@
         A[ARMR] = 0.06; A[ARMR + 2] = -0.18; A[FORER] = -0.4;
         break;
     }
+    var r = 1 - ud.ready, q, i;
+    if (r > 0.001) {            // no target: stand taller, guard lowered, weight settled, looking about
+      q = 1 - 0.55 * r;
+      for (i = LEGL; i < WPN; i++) A[i] *= q;
+      A[ROOTP + 1] = br * 0.3 + (A[ROOTP + 1] - br * 0.3) * q * q; A[ROOTP] += 0.5 * r * sw;
+      q = 1 - 0.5 * r; A[SPINE] *= q; A[CHEST] *= q; A[HEAD] *= q; A[HIPS + 1] *= q; A[CHEST + 1] *= q;
+      A[HEAD + 1] += 0.2 * r * sw2; A[HEAD] += 0.03 * r * sin(t * 0.37 + sd);
+      switch (cls) {
+        case 'vanguard': A[ARMR] = lerp(A[ARMR], -0.2, r); A[FORER] = lerp(A[FORER], -0.8, r); A[WPN] += 0.5 * r; break;
+        case 'shade':
+          A[ARMR] = lerp(A[ARMR], -0.12, r); A[ARMR + 2] = lerp(A[ARMR + 2], -0.22, r); A[FORER] = lerp(A[FORER], -0.55, r);
+          A[ARML] = lerp(A[ARML], 0.05, r); A[ARML + 2] = lerp(A[ARML + 2], 0.22, r); A[FOREL] = lerp(A[FOREL], -0.55, r); A[HANDL + 1] *= 1 - r; break;
+        case 'ranger': A[FOREL] = lerp(A[FOREL], -0.3, r); A[ARMR] = lerp(A[ARMR], 0, r); break;
+        case 'lightwarden': A[ARMR] = lerp(A[ARMR], -0.22, r); A[FOREL] = lerp(A[FOREL], -0.95, r); break;
+        default: A[ARML] = lerp(A[ARML], 0.02, r * 0.85); A[FOREL] = lerp(A[FOREL], -0.35, r * 0.85); A[HANDL] *= 1 - 0.6 * r;   // casters: off-hand drops to the side
+      }
+    }
   }
 
   /* ───────────────────────────── run (ph = stride phase, mf/ms = forward/side fraction in the hips frame) ───────────────────────────── */
   function poseRun(cls, A, ph, mf, ms, amp, tw) {
     A.fill(0);
-    var s = sin(ph), c = cos(ph), c2 = cos(2 * ph), dir = mf < -0.25 ? -1 : 1, St = cs.stride * amp * (mf < 0 ? 0.75 : 1), K = cs.knee * amp;
-    A[LEGL] = -St * s * mf - 0.1; A[LEGR] = St * s * mf - 0.1;
-    A[SHINL] = K * (0.2 + 0.8 * max(0, c * dir)); A[SHINR] = K * (0.2 + 0.8 * max(0, -c * dir));
-    A[FOOTL] = 0.3 * s * mf - 0.1; A[FOOTR] = -0.3 * s * mf - 0.1;
+    var s = sin(ph), c = cos(ph), c2 = cos(2 * ph - 0.5), dir = mf < -0.25 ? -1 : 1, bk = max(0, -mf), St = cs.stride * amp * (mf < 0 ? 0.72 : 1), K = cs.knee * amp;
+    var swL = max(0, c * dir), swR = max(0, -c * dir);                                                   // swing (foot in the air)
+    var ldL = 2 * max(0, s * dir) * max(0, -c * dir), ldR = 2 * max(0, -s * dir) * max(0, c * dir);       // knee gives just after each contact
+    var sm = s * mf, ftL, ftR;
+    A[LEGL] = -St * sm - 0.1; A[LEGR] = St * sm - 0.1;
+    A[SHINL] = K * (0.14 + 0.86 * swL * (1.4 - 0.4 * swL)) + 0.2 * ldL * amp; A[SHINR] = K * (0.14 + 0.86 * swR * (1.4 - 0.4 * swR)) + 0.2 * ldR * amp;
+    // feet in world terms: heel strike at contact, flat through stance, heel peels up at push-off, toes trail through the swing
+    ftL = -0.24 * max(0, sm) + 0.5 * max(0, -sm); ftR = -0.24 * max(0, -sm) + 0.5 * max(0, sm);
+    A[FOOTL] = clamp(ftL - (A[LEGL] + A[SHINL]), -0.8, 0.9); A[FOOTR] = clamp(ftR - (A[LEGR] + A[SHINR]), -0.8, 0.9);
     A[LEGL + 2] = 0.55 * St * ms * s + 0.04; A[LEGR + 2] = -0.55 * St * ms * s - 0.04;
-    A[ROOTP + 1] = cs.bounce * amp * (c2 * 0.5 - 0.5);
-    A[ROOT] = cs.lean * (mf > 0 ? mf : mf * 0.3) * amp; A[ROOT + 2] = -0.12 * ms;
-    A[HIPS + 1] = -0.1 * s * mf + tw; A[SPINE + 1] = 0.07 * s * mf - tw * 0.5; A[CHEST + 1] = 0.13 * s * mf - tw * 0.5; A[HEAD + 1] = -0.1 * s * mf;
-    A[HEAD] = -cs.lean * 0.6 * max(0, mf); A[HIPS + 2] = 0.04 * s;
-    var aa = cs.arm * amp;
-    A[ARML] = aa * s * mf; A[ARML + 2] = 0.16; A[FOREL] = -0.95 - 0.25 * s * mf;
-    A[ARMR] = -aa * s * mf; A[ARMR + 2] = -0.16; A[FORER] = -0.95 + 0.25 * s * mf;
-    crouch(A, 0.1);
+    A[ROOTP + 1] = cs.bounce * amp * (c2 * 0.5 - 0.5); A[ROOTP] = -0.8 * amp * c * dir * (1 - abs(ms));  // weight rides over the stance foot
+    A[ROOT] = cs.lean * (mf > 0 ? mf : mf * 0.35) * amp; A[ROOT + 2] = -0.12 * ms;
+    A[HIPS + 1] = -0.13 * sm + tw; A[HIPS + 2] = -0.05 * c * dir; A[SPINE + 2] = 0.045 * c * dir;        // pelvis drops on the swing side, spine levels the shoulders
+    A[SPINE + 1] = 0.08 * sm - tw * 0.5; A[CHEST + 1] = 0.17 * sm - tw * 0.5; A[HEAD + 1] = -0.12 * sm;   // shoulders counter-rotate against the hips
+    A[HEAD] = -cs.lean * 0.6 * max(0, mf) + 0.02 * c2; A[SPINE] = -0.07 * bk;
+    var aa = cs.arm * amp, sl = sin(ph - 0.5) * mf;                                                       // forearms lag the upper arms
+    A[ARML] = aa * sm; A[ARML + 2] = 0.16 + 0.1 * abs(ms) + 0.12 * bk; A[FOREL] = -0.95 - 0.3 * sl;
+    A[ARMR] = -aa * sm; A[ARMR + 2] = -0.16 - 0.1 * abs(ms) - 0.12 * bk; A[FORER] = -0.95 + 0.3 * sl;
+    crouch(A, 0.1 + 0.05 * bk);
     switch (cls) {
       case 'vanguard':
         A[ARMR] = -0.3 + 0.08 * c2; A[ARMR + 2] = -0.28; A[FORER] = -1.3; A[WPN] = -0.42 + 0.07 * s; A[WPN + 2] = -0.1;
@@ -1172,6 +1881,49 @@
   }
 
   /* ───────────────────────────── actions ───────────────────────────── */
+  // Overlapping action: channel groups reach each key slightly apart (hips/legs lead → spine → chest/head → arms → hands/weapon drag behind).
+  var LAGG = new Uint8Array(NCH), WA = new Float32Array(5), WB = new Float32Array(5), LAGS = [-0.022, -0.006, 0.01, 0.026, 0.044], MVYAW = 0;
+  (function () {
+    var i;
+    for (i = SPINE; i < CHEST; i++) LAGG[i] = 1;
+    for (i = CHEST; i < ARML; i++) LAGG[i] = 2;
+    for (i = ARML; i < LEGL; i++) LAGG[i] = 3;
+    for (i = 0; i < 3; i++) { LAGG[HANDL + i] = 4; LAGG[HANDR + i] = 4; LAGG[WPN + i] = 4; LAGG[OFF + i] = 4; }
+  })();
+  function applyG(A) { var i, g; for (i = 0; i < NCH; i++) { g = LAGG[i]; A[i] += WA[g] * (KA[i] - A[i]) + WB[g] * (KB[i] - A[i]); } }
+  // anticipation (→KA by tA, eased out) → strike (→KB by tB, accelerating into the hit) → follow-through overshoot → hold to tH → eased settle by tE
+  function strike(A, s, tA, tB, tH, tE, ov) {
+    var g, x, k;
+    for (g = 0; g < 5; g++) {
+      x = s - LAGS[g]; WA[g] = 0; WB[g] = 0;
+      if (x <= 0 || x >= tE) continue;
+      if (x < tA) WA[g] = eOut(x / tA);
+      else if (x < tB) { k = (x - tA) / (tB - tA); k = k * k * (1.6 - 0.6 * k); WA[g] = 1 - k; WB[g] = k; }
+      else if (x < tH) { k = (x - tB) / (tH - tB); WB[g] = 1 + ov * sin(PI * sqrt(k)); }
+      else WB[g] = 1 - smooth((x - tH) / (tE - tH));
+    }
+    applyG(A);
+  }
+  // single-pose gesture (pose in KA): ease in by tI, hold to tH, settle by tE
+  function gest(A, s, tI, tH, tE) {
+    var g, x;
+    for (g = 0; g < 5; g++) {
+      x = s - LAGS[g]; WB[g] = 0;
+      WA[g] = (x <= 0 || x >= tE) ? 0 : x < tI ? eOut(x / tI) : x < tH ? 1 : 1 - smooth((x - tH) / (tE - tH));
+    }
+    applyG(A);
+  }
+  // carry the body over planted feet: the root travels (dx, dz) and both legs counter-rotate so the soles stay where they were
+  function shift(K, dz, dx, w) {
+    var L = cd.ul + cd.ll, a = dz * w / L, b = dx * w / L;
+    K[ROOTP + 2] += dz * w; K[ROOTP] += dx * w;
+    K[LEGL] += a; K[LEGR] += a; K[FOOTL] -= a; K[FOOTR] -= a;
+    K[LEGL + 2] -= b; K[LEGR + 2] -= b; K[FOOTL + 2] += b; K[FOOTR + 2] += b;
+  }
+  function aR(K, p, z, f, h) { K[ARMR] = p; K[ARMR + 1] = 0; K[ARMR + 2] = z; K[FORER] = f; K[HANDR] = h; K[WPN] = 0; K[WPN + 1] = 0; K[WPN + 2] = 0; }
+  function aL(K, p, z, f, h) { K[ARML] = p; K[ARML + 1] = 0; K[ARML + 2] = z; K[FOREL] = f; K[HANDL] = h; K[HANDL + 1] = 0; K[HANDL + 2] = 0; }
+  function torso(K, sp, yaw, hd) { K[SPINE] = sp; K[SPINE + 1] = yaw * 0.35; K[CHEST + 1] = yaw * 0.65; K[HEAD + 1] = -yaw * 0.85; K[HEAD] = hd; }
+
   function rangerAim(A, legW, draw) {
     var yaw = -1.2;
     A[ROOT + 1] += yaw * legW; A[SPINE + 1] = yaw * (1 - legW) * 0.5; A[CHEST + 1] = yaw * (1 - legW) * 0.5; A[HEAD + 1] = -yaw * 0.9; A[HEAD] = 0; A[HEAD + 2] = 0.06;
@@ -1181,15 +1933,11 @@
     A[LEGL + 2] += 0.16 * legW; A[LEGR + 2] -= 0.16 * legW; A[LEGL] *= 1 - legW * 0.7; A[LEGR] *= 1 - legW * 0.7;
     A[EX] = draw; A[EX + 2] = 1;
   }
-  function rangerShot(A, p, legW, ud) {
-    var up = seg(p, 0, 0.2), dr = p < 0.6 ? eOut((p - 0.16) / 0.42) : 0, rel = seg(p, 0.6, 0.72), down = 1 - seg(p, 0.76, 1);
-    KA.set(A); rangerAim(KA, legW, dr);
-    if (p >= 0.6) {
-      KA[EX + 2] = 0; KA[ARMR] = -1.45; KA[ARMR + 2] = lerp(-1.05, -1.3, rel); KA[FORER] = lerp(-2.2, -1.5, rel);
-      KA[EX] = -0.07 * sin((p - 0.6) * 70) * Math.exp(-(p - 0.6) * 14);
-    }
-    mix(A, KA, up * down);
-    ud.arrowOn = p > 0.06 && p < 0.6;
+  // string hand after the release: x = seconds since the arrow left, kick = how far the hand flies back
+  function rangerLoose(K, x, kick) {
+    var rel = seg(x, 0, 0.06);
+    K[EX + 2] = 0; K[ARMR] = -1.45; K[ARMR + 2] = lerp(-1.05, -1.3 - kick, rel); K[FORER] = lerp(-2.2, -1.5 + kick, rel);
+    K[EX] = -0.07 * sin(x * 60) * Math.exp(-x * 12);
   }
   function casterThrust(cls, K, legW) {     // staff / mace thrust toward the target
     K[ARMR] = -1.5; K[ARMR + 2] = -0.1; K[FORER] = -0.22; K[HANDR] = cls === 'arcanist' ? 0.95 : 0.75; K[WPN] = 0; K[WPN + 2] = 0;
@@ -1197,126 +1945,329 @@
     if (cls === 'arcanist') { K[ARML] = 0.5; K[ARML + 2] = 0.5; K[FOREL] = -0.5; }
     K[EX + 1] = 1; K[EX2] = 0.8;
   }
-  function actAttack(cls, A, p, legW, ud) {
-    var w, rec, r, l, lw, i, b0, b1, b2, b3, b4, b5, cy;
-    switch (cls) {
-      case 'vanguard':
-        KA.set(A); KB.set(A);
-        KA[ROOT] -= 0.1; KA[SPINE] = -0.16; KA[SPINE + 1] = -0.25; KA[CHEST + 1] = -0.5; KA[HEAD + 1] = 0.55; KA[HEAD] = 0.05;
-        KA[ARMR] = -2.5; KA[ARMR + 2] = -0.4; KA[FORER] = -1.25; KA[HANDR] = -0.15; KA[WPN] = 0; KA[WPN + 2] = 0;
-        KA[ROOTP + 2] -= 3 * legW; KA[ROOTP + 1] += 1.2; KA[EX + 2] = 1;
-        KB[ROOT] += 0.16; KB[SPINE] = 0.34; KB[SPINE + 1] = 0.25; KB[CHEST + 1] = 0.5; KB[HEAD + 1] = -0.5; KB[HEAD] = -0.4;
-        KB[ARMR] = -0.7; KB[ARMR + 2] = 0.35; KB[FORER] = -0.2; KB[HANDR] = 1.15; KB[WPN] = 0.1; KB[WPN + 2] = 0;
-        KB[ROOTP + 2] += 5 * legW; crouch(KB, 0.26, legW); KB[LEGL] -= 0.35 * legW; KB[LEGR] += 0.3 * legW; KB[EX + 2] = 1;
-        if (p < 0.32) mix(A, KA, eOut(p / 0.32));
-        else if (p < 0.58) lerpP(A, KA, KB, Math.pow((p - 0.32) / 0.26, 1.5));
-        else mix(A, KB, 1 - smooth((p - 0.64) / 0.36));
-        break;
-      case 'shade':
-        rec = 1 - seg(p, 0.78, 1); w = seg(p, 0, 0.1) * rec; r = seg(p, 0.1, 0.38); l = seg(p, 0.42, 0.7); lw = seg(p, 0.14, 0.42) * rec;
-        b0 = A[ARML]; b1 = A[ARML + 1]; b2 = A[ARML + 2]; b3 = A[FOREL]; b4 = A[HANDL]; b5 = A[HANDL + 1];
-        KA.set(A);
-        KA[ARMR] = lerp(-1.25, -1.35, r); KA[ARMR + 2] = lerp(-1.1, 0.7, r); KA[FORER] = lerp(-1.0, -0.3, r); KA[HANDR] = 0.2 + 0.4 * r; KA[WPN + 2] = 0;
-        cy = lerp(lerp(-0.5, 0.6, r), -0.6, l);
-        KA[CHEST + 1] = cy; KA[SPINE + 1] = cy * 0.4; KA[HEAD + 1] = -cy * 0.8; KA[SPINE] += 0.1; KA[HIPS + 1] = 0;
-        KA[ROOTP + 2] += 11 * legW; crouch(KA, 0.14, legW); KA[LEGL] -= 0.3 * legW; KA[LEGR] += 0.3 * legW;
-        mix(A, KA, w);
-        A[ARML] = lerp(b0, -1.3, lw); A[ARML + 1] = b1 * (1 - lw); A[ARML + 2] = lerp(b2, lerp(1.0, -0.75, l), lw); A[FOREL] = lerp(b3, lerp(-1.3, -0.45, l), lw);
-        A[HANDL] = lerp(b4, 0, lw); A[HANDL + 1] = lerp(b5, 0, lw);
-        break;
-      case 'ranger':
-        rangerShot(A, p, legW, ud); break;
-      case 'blightcaller':   // lunging jab with the caged flame
-        KA.set(A); casterThrust('arcanist', KA, legW);
-        KA[SPINE] = 0.3; KA[CHEST] = 0.08; KA[HEAD] = -0.26; KA[HANDR] = 0.8; KA[ARML] = 0.6; KA[ARML + 2] = 0.55; KA[FOREL] = -0.9; KA[HANDL] = -0.6; crouch(KA, 0.12, legW);
-        w = p < 0.3 ? eOut(p / 0.3) : 1 - smooth((p - 0.38) / 0.62);
-        mix(A, KA, w); break;
-      default:   // arcanist / lightwarden: weapon thrust
-        KA.set(A); casterThrust(cls, KA, legW);
-        w = p < 0.3 ? eOut(p / 0.3) : 1 - smooth((p - 0.38) / 0.62);
-        mix(A, KA, w);
+
+  /* Every move function poses A for `s` seconds into the move and returns the move's full length (anticipation → settle).
+     kind = 'attack' | 'casti'; ab = u.animAb (unknown ids fall back to the class's generic motion). */
+  function mvVanguard(A, kind, ab, s, legW, ud) {
+    KA.set(A); KB.set(A); KA[EX + 2] = 1; KB[EX + 2] = 1;
+    switch (ab) {
+      case 'rending_blow':      // overhead chop: blade straight up and over, dropped through the target
+        aR(KA, -2.95, -0.12, -1.15, -0.55); torso(KA, -0.3, -0.12, -0.2); KA[ROOT] -= 0.07; KA[ROOTP + 1] += 2.2; shift(KA, -3, 0, legW);
+        aR(KB, -0.85, 0.12, -0.12, 1.3); torso(KB, 0.5, 0.1, -0.42); KB[CHEST] += 0.16; KB[ROOT] += 0.12; crouch(KB, 0.32, legW); shift(KB, 7, 0, legW); KB[LEGL] -= 0.22 * legW; KB[LEGR] += 0.2 * legW;
+        strike(A, s, 0.12, 0.22, 0.38, 0.66, 0.14); return 0.7;
+      case 'crippling_sweep':   // coil, then a full 360° pirouette with the blade held flat and wide
+        aR(KA, -1.3, -1.2, -1.1, 0.3); torso(KA, 0.12, -0.75, 0.05); crouch(KA, 0.2, legW);
+        aR(KB, -1.5, -0.8, -0.12, 1.0); torso(KB, 0.16, 0.25, -0.1); crouch(KB, 0.3, legW); KB[LEGL + 2] += 0.1 * legW; KB[LEGR + 2] -= 0.1 * legW;
+        strike(A, s, 0.09, 0.17, 0.48, 0.72, 0.06);
+        MVYAW = TAU * smooth((s - 0.1) / 0.38); return 0.74;
+      case 'executioners_arc':  // huge coil over the back shoulder, weight on the rear foot → diagonal cleave driven through to the far hip
+        aR(KA, -2.55, -0.75, -1.5, -0.35); torso(KA, -0.22, -0.95, 0.05); KA[ROOT] -= 0.14; KA[ROOTP + 1] += 1.5; crouch(KA, 0.1, legW); shift(KA, -6, 2, legW);
+        aR(KB, -0.5, 0.7, -0.08, 1.35); torso(KB, 0.5, 0.9, -0.45); KB[ROOT] += 0.2; crouch(KB, 0.4, legW); shift(KB, 10, -2, legW); KB[LEGL] -= 0.3 * legW; KB[LEGR] += 0.3 * legW;
+        strike(A, s, 0.17, 0.29, 0.52, 0.86, 0.18); return 0.9;
+      case 'skullcrack':        // hilt drawn to the hip, pommel punched forward
+        aR(KA, 0.1, -0.3, -1.9, -0.3); torso(KA, 0.05, -0.4, 0);
+        aR(KB, -1.35, 0.1, -1.0, -1.0); torso(KB, 0.2, 0.55, -0.2); crouch(KB, 0.14, legW); shift(KB, 6, 0, legW);
+        strike(A, s, 0.07, 0.14, 0.26, 0.5, 0.2); return 0.54;
+      case 'bull_rush':         // shoulder down, blade trailing (held while the charge lasts — see update())
+        KA[EX + 2] = 0; aR(KA, 0.55, -0.35, -0.5, 0.5); aL(KA, -0.7, -0.5, -2.0, 0); torso(KA, 0.3, -0.6, -0.35); KA[ROOT] += 0.3; KA[HEAD + 1] = 0.45;
+        gest(A, s, 0.12, 0.3, 0.6); return 0.62;
+      case 'iron_resolve':      // brace: blade upright before the face, knees sunk, stance widened
+        aR(KA, -1.25, 0.25, -1.45, -0.1); torso(KA, 0.16, 0.1, 0.12); crouch(KA, 0.3, legW); KA[LEGL + 2] += 0.1 * legW; KA[LEGR + 2] -= 0.1 * legW;
+        gest(A, s, 0.12, 0.5, 0.8); return 0.82;
     }
+    if (kind === 'casti') {     // war cry: blade thrust skyward
+      KA[ARMR] = -2.75; KA[ARMR + 2] = -0.3; KA[FORER] = -0.25; KA[HANDR] = 0.55; KA[WPN] = 0; KA[WPN + 2] = 0;
+      KA[SPINE] = -0.18; KA[HEAD] = -0.3; KA[ROOT] -= 0.06; KA[ARML] = -0.3; KA[ARML + 2] = 0.7; KA[FOREL] = -1.2; KA[EX + 2] = 0; crouch(KA, 0.12, legW);
+      gest(A, s, 0.12, 0.2, 0.5); return 0.52;
+    }
+    // auto / unknown: diagonal chop
+    KA[ROOT] -= 0.1; KA[SPINE] = -0.16; KA[SPINE + 1] = -0.25; KA[CHEST + 1] = -0.5; KA[HEAD + 1] = 0.55; KA[HEAD] = 0.05;
+    KA[ARMR] = -2.5; KA[ARMR + 2] = -0.4; KA[FORER] = -1.25; KA[HANDR] = -0.15; KA[WPN] = 0; KA[WPN + 2] = 0;
+    shift(KA, -3, 0, legW); KA[ROOTP + 1] += 1.2;
+    KB[ROOT] += 0.16; KB[SPINE] = 0.34; KB[SPINE + 1] = 0.25; KB[CHEST + 1] = 0.5; KB[HEAD + 1] = -0.5; KB[HEAD] = -0.4;
+    KB[ARMR] = -0.7; KB[ARMR + 2] = 0.35; KB[FORER] = -0.2; KB[HANDR] = 1.15; KB[WPN] = 0.1; KB[WPN + 2] = 0;
+    crouch(KB, 0.26, legW); shift(KB, 5, 0, legW); KB[LEGL] -= 0.3 * legW; KB[LEGR] += 0.26 * legW;
+    strike(A, s, 0.11, 0.2, 0.34, 0.6, 0.1); return 0.64;
   }
-  function actCastHold(cls, A, k, ct, legW, t, ud) {   // k = cast progress 0..1, ct = seconds into the cast
-    var up = smooth(ct / 0.28), tr = sin(t * 27) * 0.012;
+
+  function mvShade(A, kind, ab, s, legW, ud) {
+    var p, rec, w, r, l, lw, cy, b0, b1, b2, b3, b4, b5;
+    KA.set(A); KB.set(A);
+    switch (ab) {
+      case 'viper_strike':      // blades crossed → ripped outward in an X, then scissored back in low
+        aR(KA, -1.45, 0.85, -1.25, 0.2); aL(KA, -1.45, -0.85, -1.25, 0); torso(KA, 0.36, 0, -0.3); crouch(KA, 0.15, legW);
+        aR(KB, -0.95, -1.15, -0.12, 0.5); aL(KB, -0.95, 1.15, -0.12, 0); torso(KB, 0.08, 0, -0.2); shift(KB, 10, 0, legW); KB[LEGL] -= 0.25 * legW; KB[LEGR] += 0.25 * legW;
+        strike(A, s, 0.08, 0.17, 0.27, 0.5, 0.12);
+        if (s > 0.22) {
+          KA.set(A); aR(KA, -0.8, 0.75, -0.7, 0.6); aL(KA, -0.8, -0.75, -0.7, 0); torso(KA, 0.5, 0, -0.35); crouch(KA, 0.22, legW); shift(KA, 6, 0, legW);
+          gest(A, s - 0.25, 0.11, 0.2, 0.44);
+        }
+        return 0.72;
+      case 'nerve_strike':      // coiled at the hip → full-extension lunge stab, off arm thrown back for balance
+        aR(KA, 0.3, -0.25, -1.8, 0.4); aL(KA, -1.1, -0.3, -0.9, 0); torso(KA, 0.3, -0.6, -0.3); crouch(KA, 0.18, legW); shift(KA, -3, 0, legW);
+        aR(KB, -1.5, 0.12, -0.05, 0.95); aL(KB, 0.9, 0.5, -0.4, 0); torso(KB, 0.42, 0.75, -0.4); crouch(KB, 0.12, legW); shift(KB, 13, 0, legW);
+        KB[LEGL] -= 0.42 * legW; KB[LEGR] += 0.4 * legW; KB[SHINL] += 0.3 * legW;
+        strike(A, s, 0.1, 0.18, 0.36, 0.62, 0.1); return 0.66;
+      case 'throat_jab':        // short off-hand hilt/elbow jab driven up under the chin
+        aL(KA, 0.2, 0.3, -2.0, 0); torso(KA, 0.3, 0.35, -0.35);
+        aL(KB, -1.75, -0.35, -1.55, 0); torso(KB, 0.22, -0.6, -0.35); shift(KB, 7, 0, legW);
+        strike(A, s, 0.06, 0.13, 0.24, 0.46, 0.2); return 0.5;
+      case 'shadowstep': case 'veil':   // drop low, cloak arm swept across the face
+        aL(KA, -1.55, -0.95, -1.7, 0); aR(KA, 0.45, -0.5, -0.6, 0.3); torso(KA, 0.55, -0.3, -0.1); crouch(KA, 0.5, legW);
+        gest(A, s, 0.12, 0.3, 0.6); return 0.62;
+      case 'phantom_guard':     // crossed-daggers guard, held
+        aR(KA, -1.4, 0.6, -1.4, 0.3); aL(KA, -1.4, -0.6, -1.4, 0); torso(KA, 0.12, 0, -0.1); crouch(KA, 0.1, legW);
+        gest(A, s, 0.1, 0.45, 0.76); return 0.78;
+    }
+    if (kind === 'casti') {     // quick cross-blade flourish
+      KA[ARMR] = -1.35; KA[ARMR + 2] = 0.55; KA[FORER] = -1.35; KA[HANDR] = 0.3; KA[ARML] = -1.35; KA[ARML + 1] = 0; KA[ARML + 2] = -0.55; KA[FOREL] = -1.35;
+      KA[SPINE] += 0.12; KA[HEAD] += 0.25; crouch(KA, 0.2, legW);
+      gest(A, s, 0.1, 0.18, 0.46); return 0.48;
+    }
+    // auto / unknown: right slash, left slash
+    p = sat(s / 0.52);
+    rec = 1 - seg(p, 0.74, 1); w = seg(p, 0, 0.1) * rec; r = seg(p, 0.08, 0.34); l = seg(p, 0.38, 0.66); lw = seg(p, 0.12, 0.4) * rec;
+    b0 = A[ARML]; b1 = A[ARML + 1]; b2 = A[ARML + 2]; b3 = A[FOREL]; b4 = A[HANDL]; b5 = A[HANDL + 1];
+    KA[ARMR] = lerp(-1.25, -1.35, r); KA[ARMR + 2] = lerp(-1.1, 0.7, r); KA[FORER] = lerp(-1.0, -0.3, r); KA[HANDR] = 0.2 + 0.4 * r; KA[WPN + 2] = 0;
+    cy = lerp(lerp(-0.5, 0.6, r), -0.6, l);
+    KA[CHEST + 1] = cy; KA[SPINE + 1] = cy * 0.4; KA[HEAD + 1] = -cy * 0.8; KA[SPINE] += 0.1; KA[HIPS + 1] = 0;
+    crouch(KA, 0.14, legW); shift(KA, 9, 0, legW); KA[LEGL] -= 0.22 * legW; KA[LEGR] += 0.22 * legW;
+    mix(A, KA, w);
+    A[ARML] = lerp(b0, -1.3, lw); A[ARML + 1] = b1 * (1 - lw); A[ARML + 2] = lerp(b2, lerp(1.0, -0.75, l), lw); A[FOREL] = lerp(b3, lerp(-1.3, -0.45, l), lw);
+    A[HANDL] = lerp(b4, 0, lw); A[HANDL + 1] = lerp(b5, 0, lw);
+    return 0.54;
+  }
+
+  function mvRanger(A, kind, ab, s, legW, ud) {
+    var up, n, x, dr;
+    KA.set(A); KB.set(A);
+    switch (ab) {
+      case 'quick_volley':      // three snap draws inside 0.45 s
+        up = seg(s, 0, 0.07) * (1 - seg(s, 0.52, 0.76));
+        n = min(2, Math.floor(s / 0.15)); x = s - n * 0.15;
+        rangerAim(KA, legW, x < 0.1 ? eOut(x / 0.1) * 0.78 : 0);
+        if (x >= 0.1) rangerLoose(KA, x - 0.1, 0.05); else if (n > 0) KA[EX + 2] = seg(x, 0, 0.04);
+        KA[CHEST + 1] += 0.05 * sin(s * 42) * (s < 0.5 ? 1 : 0);
+        mix(A, KA, up); ud.arrowOn = x > 0.02 && x < 0.1; return 0.78;
+      case 'hobbling_shot':     // sink onto the back knee and aim low at the legs
+        up = seg(s, 0, 0.08) * (1 - seg(s, 0.36, 0.64));
+        rangerAim(KA, legW, s < 0.17 ? eOut((s - 0.03) / 0.13) : 0);
+        KA[ARML + 2] -= 0.34; KA[SPINE + 2] = 0.2; KA[HEAD + 2] = -0.1; KA[HEAD] = 0.16; crouch(KA, 0.36, legW);
+        if (s >= 0.17) rangerLoose(KA, s - 0.17, 0.1);
+        mix(A, KA, up); ud.arrowOn = s > 0.03 && s < 0.17; return 0.66;
+      case 'piercing_shot':     // (after the long draw of the cast) heavy release: string hand flies back, bow kicks, torso unwinds
+        up = 1 - seg(s, 0.34, 0.72);
+        rangerAim(KA, legW, 0); rangerLoose(KA, s, 0.32);
+        x = eOut(s / 0.1) * (1 - seg(s, 0.14, 0.4));
+        KA[ROOT] -= 0.1 * x; KA[CHEST + 1] -= 0.16 * x; KA[ARML] -= 0.14 * x; KA[OFF] = 0.3 * x; shift(KA, -3 * x, 0, legW);
+        mix(A, KA, up); return 0.74;
+      case 'amber_trap':        // underhand toss
+        aR(KA, 0.75, -0.2, -0.35, 0); torso(KA, 0.3, -0.35, -0.25); crouch(KA, 0.26, legW);
+        aR(KB, -1.75, -0.1, -0.15, 0.3); torso(KB, -0.05, 0.4, -0.1); shift(KB, 4, 0, legW);
+        strike(A, s, 0.1, 0.2, 0.32, 0.56, 0.15); return 0.6;
+      case 'vault':             // push-off (the airborne tuck + backflip take over in update())
+        aR(KA, -0.4, -0.5, -0.9, 0); torso(KA, 0.25, 0, -0.2); crouch(KA, 0.4, legW);
+        gest(A, s, 0.07, 0.1, 0.28); return 0.3;
+      case 'wild_aspect':       // gather in, then roar: chest out, arms thrown wide and low
+        aR(KA, -0.9, 0.4, -1.7, 0); aL(KA, -0.9, -0.4, -1.7, 0); torso(KA, 0.36, 0, 0.3); crouch(KA, 0.26, legW);
+        aR(KB, 0.25, -1.05, -0.55, 0); aL(KB, 0.25, 1.05, -0.55, 0); torso(KB, -0.3, 0, -0.45); crouch(KB, 0.2, legW); KB[LEGL + 2] += 0.12 * legW; KB[LEGR + 2] -= 0.12 * legW;
+        strike(A, s, 0.12, 0.24, 0.56, 0.86, 0.1); return 0.9;
+    }
+    // auto / unknown: snap draw and loose
+    up = seg(s, 0, 0.07) * (1 - seg(s, 0.34, 0.6));
+    rangerAim(KA, legW, s < 0.16 ? eOut((s - 0.03) / 0.12) : 0);
+    if (s >= 0.16) rangerLoose(KA, s - 0.16, 0.08);
+    mix(A, KA, up); ud.arrowOn = s > 0.03 && s < 0.16; return 0.62;
+  }
+
+  function emberWind(K, legW) {   // staff drawn back in both hands — the end of the Ember Lance cast and the start of its thrust
+    aR(K, -0.6, -0.3, -1.9, 0.5); aL(K, -0.9, -0.4, -1.5, -0.3); torso(K, -0.08, -0.5, 0); shift(K, -4, 0, legW); K[EX + 1] = 1; K[EX2] = 1;
+  }
+  function prismShape(K, t, k) {  // both hands turning an invisible prism at chest height
+    var o = 0.12 * sin(t * 6.5), o2 = 0.12 * cos(t * 6.5);
+    aR(K, -1.2 + o2, 0.34 - 0.1 * k + o, -1.0, 0.75); aL(K, -1.2 - o2, -0.34 + 0.1 * k + o, -1.0, -0.5 + o);
+    torso(K, 0.1, 0, 0.12); K[EX + 1] = 0.35 + 0.65 * k; K[EX2] = 0.9;
+  }
+  function mvArcanist(A, kind, ab, s, legW, ud) {
+    KA.set(A); KB.set(A);
+    switch (ab) {
+      case 'ember_lance':       // two-handed staff thrust out of the gathered wind-up
+        emberWind(KA, legW);
+        casterThrust('arcanist', KB, 0); aL(KB, -1.4, -0.5, -0.45, -0.4); KB[SPINE] = 0.24; crouch(KB, 0.16, legW); shift(KB, 7, 0, legW); KB[LEGL] -= 0.2 * legW; KB[LEGR] += 0.2 * legW;
+        strike(A, s, 0.03, 0.11, 0.32, 0.62, 0.12); return 0.66;
+      case 'frost_shackle':     // staff lifted, then slammed butt-first into the ground
+        aR(KA, -1.25, -0.2, -1.3, 1.0); aL(KA, -1.6, 0.5, -0.6, -0.3); torso(KA, -0.2, -0.15, -0.15); KA[ROOTP + 1] += 2;
+        aR(KB, -0.42, -0.15, -1.08, 0); aL(KB, -0.3, 0.9, -0.4, -0.5); torso(KB, 0.42, 0.1, -0.3); crouch(KB, 0.42, legW); KB[EX + 1] = 1; KB[EX2] = 1;
+        strike(A, s, 0.11, 0.2, 0.42, 0.7, 0.1); return 0.74;
+      case 'stasis_prism':      // the shaped prism is pushed out toward the target
+        prismShape(KA, 0, 1);
+        aR(KB, -1.45, -0.35, -0.2, 0.6); aL(KB, -1.5, 0.35, -0.15, -0.5); torso(KB, 0.14, 0, -0.1); shift(KB, 4, 0, legW); KB[EX + 1] = 1; KB[EX2] = 1;
+        strike(A, s, 0.03, 0.12, 0.32, 0.6, 0.1); return 0.64;
+      case 'spell_rift':        // off-hand wound across the body, then a flat slicing cut
+        aL(KA, -1.55, -1.0, -1.2, -0.3); torso(KA, 0.05, -0.45, 0);
+        aL(KB, -1.45, 0.95, -0.05, -0.2); torso(KB, 0.08, 0.4, 0); KB[EX + 1] = 1; KB[EX2] = 0.8; shift(KB, 2, 0, legW);
+        strike(A, s, 0.07, 0.14, 0.26, 0.5, 0.18); return 0.54;
+      case 'phase_step':        // lean through the rift, staff and off arm swept back
+        KA[ROOT] += 0.42; torso(KA, 0.2, -0.35, -0.4); aR(KA, 0.3, -0.4, -0.8, 0.9); aL(KA, 0.7, 0.5, -0.3, 0); crouch(KA, 0.25, legW); KA[EX2] = 1; KA[EX + 1] = 1;
+        gest(A, s, 0.09, 0.2, 0.5); return 0.52;
+    }
+    if (kind === 'casti') {     // Rime Shard / unknown: sharp off-hand flick + staff snap
+      aL(KA, -0.7, 0.35, -2.0, -0.2); torso(KA, 0.02, 0.3, 0);
+      KB[ARML] = -1.5; KB[ARML + 2] = -0.05; KB[FOREL] = -0.15; KB[HANDL] = -0.7;
+      KB[ARMR] = -0.7; KB[ARMR + 2] = -0.35; KB[FORER] = -1.25; KB[HANDR] = 0.35; KB[CHEST + 1] = -0.32; KB[SPINE + 1] = -0.1; KB[HEAD + 1] = 0.35; KB[SPINE] = 0.1;
+      shift(KB, 2, 0, legW); KB[EX + 1] = 1; KB[EX2] = 0.8;
+      strike(A, s, 0.06, 0.13, 0.26, 0.5, 0.16); return 0.54;
+    }
+    aR(KA, -0.7, -0.3, -1.7, 0.6); torso(KA, 0, -0.3, 0);
+    casterThrust('arcanist', KB, legW);
+    strike(A, s, 0.07, 0.15, 0.3, 0.58, 0.1); return 0.62;
+  }
+
+  function mendPose(K, t, k) {    // tome hand lifted open to the sky, censer lowered, face raised
+    aL(K, -2.45 + 0.03 * sin(t * 3), 0.28, -0.4, 0.5); aR(K, -0.5, -0.3, -0.9, 0.1); torso(K, -0.1, 0.12, -0.28 + 0.1 * k);
+    K[ROOTP + 1] += 1.2 * k + sin(t * 4) * 0.3; K[EX + 1] = 0.3 + 0.7 * k; K[EX2] = 0.9;
+  }
+  function mvLightwarden(A, kind, ab, s, legW, ud) {
+    KA.set(A); KB.set(A);
+    switch (ab) {
+      case 'mending_light':     // the raised hand is lowered toward the ally, giving the light away
+        mendPose(KA, 0, 1);
+        aL(KB, -1.5, 0.1, -0.3, 0.3); aR(KB, -0.5, -0.3, -0.9, 0.1); torso(KB, 0.12, -0.2, -0.05); KB[EX + 1] = 1; KB[EX2] = 0.8;
+        strike(A, s, 0.03, 0.17, 0.38, 0.68, 0.06); return 0.72;
+      case 'renewing_bloom':    // wide sowing sweep of the censer arm
+        aR(KA, -1.35, 0.85, -0.9, 0.6); torso(KA, 0.06, 0.35, 0);
+        aR(KB, -1.25, -1.25, -0.1, 0.6); torso(KB, -0.08, -0.4, -0.15); KB[EX + 1] = 1; KB[EX2] = 0.9;
+        strike(A, s, 0.1, 0.26, 0.4, 0.68, 0.1); return 0.72;
+      case 'aegis_of_dawn':     // hands gathered at the chest, then pressed forward into a ward
+        aR(KA, -0.9, 0.3, -1.9, 0.4); aL(KA, -0.9, -0.3, -1.9, 0.3); torso(KA, 0.05, 0, 0.1);
+        aR(KB, -1.5, -0.25, -0.3, 0.3); aL(KB, -1.5, 0.25, -0.3, 0.3); torso(KB, 0.1, 0, -0.05); crouch(KB, 0.12, legW); shift(KB, 3, 0, legW); KB[EX + 1] = 1; KB[EX2] = 0.8;
+        strike(A, s, 0.1, 0.2, 0.46, 0.76, 0.08); return 0.8;
+      case 'radiant_lash':      // censer whipped from behind the shoulder — whip-crack follow-through
+        aR(KA, -2.5, -0.55, -1.4, 0.4); torso(KA, -0.15, -0.55, 0.05); shift(KA, -3, 0, legW);
+        aR(KB, -1.25, 0.35, -0.05, 1.1); torso(KB, 0.3, 0.6, -0.25); crouch(KB, 0.15, legW); shift(KB, 6, 0, legW); KB[EX + 1] = 1; KB[EX2] = 0.8;
+        strike(A, s, 0.1, 0.18, 0.32, 0.6, 0.22); return 0.64;
+      case 'purify':            // hand raised, then drawn down through the afflicted like pouring water
+        aR(KA, -2.7, -0.3, -0.25, 1.2); torso(KA, -0.12, 0, -0.2); KA[ROOTP + 1] += 1.5; KA[EX + 1] = 1;
+        aR(KB, -0.55, -0.25, -0.45, 0.7); torso(KB, 0.25, 0, 0.1); crouch(KB, 0.1, legW); KB[EX2] = 0.7;
+        strike(A, s, 0.12, 0.3, 0.42, 0.7, 0.06); return 0.74;
+      case 'blinding_radiance': // curl in, then arms flung wide, chest to the sky
+        aR(KA, -1.2, 0.7, -1.6, 0.6); aL(KA, -1.2, -0.7, -1.6, 0); torso(KA, 0.3, 0, 0.2); crouch(KA, 0.15, legW);
+        aR(KB, -1.3, -1.4, -0.1, 0.6); aL(KB, -1.3, 1.4, -0.1, 0); torso(KB, -0.28, 0, -0.4); KB[ROOTP + 1] += 1.5; KB[EX + 1] = 1; KB[EX2] = 1;
+        strike(A, s, 0.11, 0.2, 0.5, 0.8, 0.12); return 0.84;
+    }
+    if (kind === 'casti') {     // blessing: mace swept up, tome offered
+      KA[ARMR] = -1.95; KA[ARMR + 2] = -0.25; KA[FORER] = -0.4; KA[HANDR] = 0.75; KA[WPN] = 0; KA[WPN + 2] = 0;
+      KA[ARML] = -0.8; KA[FOREL] = -1.05; KA[HANDL] = 0.3; KA[SPINE] = -0.06; KA[HEAD] = -0.12; KA[CHEST + 1] = 0.15; KA[EX + 1] = 1; KA[EX2] = 0.8;
+      gest(A, s, 0.12, 0.2, 0.5); return 0.52;
+    }
+    aR(KA, -0.7, -0.3, -1.7, 0.5); torso(KA, 0, -0.3, 0);
+    casterThrust('lightwarden', KB, legW);
+    strike(A, s, 0.07, 0.15, 0.3, 0.58, 0.1); return 0.62;
+  }
+
+  function leechPose(K, t, k) {   // claw stretched at the victim, drawing something back hand over hand
+    var pull = 0.5 - 0.5 * cos(t * 5.2);
+    aL(K, lerp(-1.5, -1.05, pull), -0.1, lerp(-0.25, -1.3, pull), -0.8 + 0.3 * sin(t * 11)); aR(K, -1.0, -0.4, -1.15, 0.6);
+    torso(K, lerp(0.3, 0.1, pull), -0.3, -0.3); K[CHEST] = 0.1; K[EX + 1] = 0.4 + 0.6 * k; K[EX2] = 1;
+  }
+  function loomPose(K, t, k, legW) {   // rising to full height, both arms spread high over the victim
+    var g = smooth(k * 1.4);
+    aL(K, -2.3, 0.75, -0.75 + 0.06 * sin(t * 8), -0.9 + 0.2 * sin(t * 12)); aR(K, -2.45, -0.6, -0.4, 0.95);
+    torso(K, lerp(0.2, -0.05, g), 0, lerp(-0.2, 0.1, g)); K[CHEST] = 0.06; K[ROOTP + 1] += 2.6 * g; K[LEGL] *= 1 - 0.6 * g; K[LEGR] *= 1 - 0.6 * g; K[SHINL] *= 1 - 0.6 * g; K[SHINR] *= 1 - 0.6 * g; K[FOOTL] *= 1 - 0.6 * g; K[FOOTR] *= 1 - 0.6 * g;
+    K[EX + 1] = 0.4 + 0.6 * k; K[EX2] = 1;
+  }
+  function hexPose(K, legW) {
+    K[ARML] = -1.55; K[ARML + 2] = -0.2; K[FOREL] = -0.35; K[HANDL] = -0.9; K[HANDL + 1] = 0.3; K[HANDL + 2] = 0;
+    K[ARMR] = -1.0; K[ARMR + 2] = -0.4; K[FORER] = -1.2; K[HANDR] = 0.5; K[WPN] = 0;
+    K[CHEST + 1] = -0.4; K[SPINE + 1] = -0.12; K[HEAD + 1] = 0.42; K[SPINE] = 0.26; K[HEAD] = -0.2;
+    crouch(K, 0.14, legW); shift(K, 2.5, 0, legW); K[EX + 1] = 1; K[EX2] = 0.8;
+  }
+  function mvBlightcaller(A, kind, ab, s, legW, ud) {
+    KA.set(A); KB.set(A);
+    switch (ab) {
+      case 'withering_curse':   // claw cocked by the ear, then raked forward in a pointing hex
+        aL(KA, -0.9, 0.5, -2.1, -0.6); torso(KA, 0.2, 0.3, -0.2);
+        hexPose(KB, legW);
+        strike(A, s, 0.08, 0.16, 0.32, 0.58, 0.15); return 0.62;
+      case 'cinder_brand':      // staff cocked back, the caged flame driven forward like a branding iron
+        aR(KA, -0.5, -0.35, -1.9, 0.6); torso(KA, 0.2, -0.5, -0.2); shift(KA, -3, 0, legW);
+        casterThrust('arcanist', KB, 0); KB[SPINE] = 0.3; KB[CHEST] = 0.08; KB[HEAD] = -0.26; KB[HANDR] = 0.8; KB[ARML] = 0.6; KB[ARML + 2] = 0.55; KB[FOREL] = -0.9; KB[HANDL] = -0.6;
+        crouch(KB, 0.14, legW); shift(KB, 7, 0, legW); KB[LEGL] -= 0.2 * legW; KB[LEGR] += 0.2 * legW;
+        strike(A, s, 0.09, 0.17, 0.34, 0.6, 0.12); return 0.64;
+      case 'lifeleech':         // the bolt leaves the reaching claw, then the hand is hauled back to the chest, body rocking onto the rear foot
+        leechPose(KA, 0, 1);
+        aL(KB, -0.75, 0.15, -2.2, -0.8); aR(KB, -1.3, -0.45, -1.0, 0.7); torso(KB, -0.02, 0.3, -0.38); KB[CHEST] = 0; shift(KB, -4, 0, legW); KB[EX + 1] = 1; KB[EX2] = 1;
+        strike(A, s, 0.05, 0.22, 0.42, 0.72, 0.1); return 0.76;
+      case 'unravel':           // both claws hooked together, then ripped apart
+        aL(KA, -1.4, -0.5, -1.1, -0.6); aR(KA, -1.4, 0.5, -1.1, 0.6); torso(KA, 0.34, 0, -0.25); crouch(KA, 0.14, legW);
+        aL(KB, -1.15, 1.2, -0.3, -0.9); aR(KB, -1.15, -1.2, -0.3, 0.4); torso(KB, -0.02, 0, -0.38); KB[CHEST] = 0; KB[EX + 1] = 1; KB[EX2] = 1;
+        strike(A, s, 0.1, 0.18, 0.36, 0.62, 0.2); return 0.66;
+      case 'terrify':           // from the looming raise, both arms crash down at the victim
+        loomPose(KA, 0, 1, legW);
+        aL(KB, -1.5, -0.1, -0.3, -0.9); aR(KB, -1.9, -0.5, -0.6, 0.9); torso(KB, 0.5, 0, -0.45); crouch(KB, 0.2, legW); shift(KB, 6, 0, legW); KB[EX + 1] = 1; KB[EX2] = 1;
+        strike(A, s, 0.03, 0.13, 0.36, 0.66, 0.12); return 0.7;
+      case 'umbral_ward':       // arms wrapped across the body, robes gathered like a closing cloak
+        aL(KA, -0.95, -0.95, -1.6, 0); aR(KA, -0.9, 0.75, -1.5, 0.8); torso(KA, 0.42, -0.25, 0); crouch(KA, 0.15, legW); KA[EX2] = 1; KA[EX + 1] = 0.7;
+        gest(A, s, 0.14, 0.45, 0.78); return 0.8;
+    }
+    if (kind === 'casti') { hexPose(KA, legW); gest(A, s, 0.11, 0.18, 0.5); return 0.52; }
+    aR(KA, -0.5, -0.35, -1.8, 0.6); torso(KA, 0.2, -0.4, -0.2);
+    casterThrust('arcanist', KB, legW);
+    KB[SPINE] = 0.3; KB[CHEST] = 0.08; KB[HEAD] = -0.26; KB[HANDR] = 0.8; KB[ARML] = 0.6; KB[ARML + 2] = 0.55; KB[FOREL] = -0.9; KB[HANDL] = -0.6; crouch(KB, 0.12, legW);
+    strike(A, s, 0.07, 0.15, 0.3, 0.58, 0.1); return 0.62;
+  }
+  var MOVES = { vanguard: mvVanguard, shade: mvShade, ranger: mvRanger, arcanist: mvArcanist, lightwarden: mvLightwarden, blightcaller: mvBlightcaller };
+
+  function actCastHold(cls, A, ab, k, ct, legW, t, ud) {   // k = cast progress 0..1, ct = seconds into the cast; the last ~15 % winds up for the release move
+    var up = smooth(ct / 0.3), tr = sin(t * 27) * 0.012, wd = smooth((k - 0.84) / 0.16);
+    KA.set(A);
     switch (cls) {
       case 'arcanist':
-        KA.set(A);
+        if (ab === 'stasis_prism') { prismShape(KA, t, k); KA[ROOT] *= 0.4; KA[ROOTP + 1] += 1 + sin(t * 5) * 0.4; break; }
         KA[ARMR] = -2.3; KA[ARMR + 2] = -0.32; KA[FORER] = -0.45; KA[HANDR] = 1.12; KA[WPN] = 0; KA[WPN + 2] = 0.05;
         KA[ARML] = -1.35 + tr; KA[ARML + 2] = 0.22 + tr; KA[FOREL] = -0.5; KA[HANDL] = -0.6; KA[HANDL + 2] = 0;
         KA[SPINE] = -0.12; KA[HEAD] = -0.12; KA[ROOT] *= 0.4; KA[ROOTP + 1] += 1.5 + sin(t * 5) * 0.4; KA[CHEST + 1] = -0.1;
         KA[EX + 1] = 0.35 + 0.65 * k; KA[EX2] = 1;
-        if (k > 0.86) { KB.set(KA); casterThrust(cls, KB, legW); mix(KA, KB, smooth((k - 0.86) / 0.14) * 0.85); }
-        mix(A, KA, up); break;
-      case 'blightcaller':   // staff thrust high with the soul-flame flaring; off-hand claws forward at the victim
-        KA.set(A);
+        if (wd > 0) { KB.set(KA); emberWind(KB, legW); mix(KA, KB, wd); }
+        break;
+      case 'blightcaller':
+        if (ab === 'lifeleech') { leechPose(KA, t, k); KA[ROOT] *= 0.4; crouch(KA, 0.12, legW); break; }
+        if (ab === 'terrify') { loomPose(KA, t, k, legW); KA[ROOT] *= 0.4; break; }
+        // staff thrust high with the soul-flame flaring; off-hand claws forward at the victim
         KA[ARMR] = -2.55; KA[ARMR + 2] = -0.42; KA[FORER] = -0.35 + tr; KA[HANDR] = 0.9; KA[WPN] = 0; KA[WPN + 2] = 0.12;
         KA[ARML] = -1.25 + 0.06 * sin(t * 7); KA[ARML + 2] = -0.12 + tr; KA[FOREL] = -0.45 + 0.1 * sin(t * 9.5); KA[HANDL] = -0.75 + 0.25 * sin(t * 13); KA[HANDL + 1] = 0.3; KA[HANDL + 2] = 0;
         KA[SPINE] = 0.2; KA[CHEST] = 0.1; KA[CHEST + 1] = -0.22; KA[HEAD] = -0.22; KA[HEAD + 1] = 0.18; KA[ROOT] *= 0.4; crouch(KA, 0.16, legW);
         KA[EX + 1] = 0.4 + 0.6 * k + 0.08 * sin(t * 19); KA[EX2] = 1;
-        if (k > 0.88) { KB.set(KA); casterThrust('arcanist', KB, legW); KB[SPINE] = 0.3; mix(KA, KB, smooth((k - 0.88) / 0.12) * 0.8); }
-        mix(A, KA, up); break;
+        break;
       case 'lightwarden':
-        KA.set(A);
+        if (ab === 'mending_light') { mendPose(KA, t, k); KA[ROOT] *= 0.4; break; }
         KA[ARML] = -0.95; KA[ARML + 2] = -0.12; KA[FOREL] = -1.0; KA[HANDL] = 0.35; KA[HANDL + 1] = -0.15;
         KA[ARMR] = -2.55; KA[ARMR + 2] = -0.5; KA[FORER] = -0.25 + tr; KA[HANDR] = 1.2; KA[WPN] = 0; KA[WPN + 2] = 0;
         KA[HEAD] = lerp(0.24, -0.22, seg(k, 0.55, 0.9)); KA[HEAD + 1] = 0.1; KA[SPINE] = -0.06; KA[ROOT] *= 0.4; KA[ROOTP + 1] += 1.2 * k + sin(t * 4) * 0.3;
         KA[EX + 1] = 0.3 + 0.7 * k; KA[EX2] = 0.9;
-        mix(A, KA, up); break;
-      case 'ranger':
-        KA.set(A); rangerAim(KA, legW, eOut(ct / 0.45));
-        KA[ARML + 2] += tr; KA[EX] += tr * 1.5; KA[EX + 1] = k; crouch(KA, 0.08, legW);
-        mix(A, KA, up); ud.arrowOn = true; break;
-      case 'shade':   // channelled focus: blades crossed
-        KA.set(A); KA[ARMR] = -1.3; KA[ARMR + 2] = 0.5; KA[FORER] = -1.3; KA[ARML] = -1.3; KA[ARML + 2] = -0.5; KA[FOREL] = -1.3; KA[HEAD] += 0.2;
-        mix(A, KA, up); break;
-      default:        // vanguard: sword raised, gathering strength
-        KA.set(A); KA[ARMR] = -2.2 + tr; KA[ARMR + 2] = -0.3; KA[FORER] = -0.7; KA[HANDR] = 0.3; KA[WPN] = 0; KA[SPINE] = -0.1; KA[EX + 2] = 1;
-        mix(A, KA, up);
+        break;
+      case 'ranger':            // long, heavy draw that keeps building through the whole cast; weight settles onto the back foot
+        rangerAim(KA, legW, 0.3 * eOut(ct / 0.3) + 0.7 * smooth(k * 1.08));
+        KA[ARML + 2] += tr * (0.4 + k); KA[EX] += tr * 1.5 * k; KA[EX + 1] = k; crouch(KA, 0.06 + 0.06 * k, legW); KA[ROOT] -= 0.06 * k;
+        ud.arrowOn = true; break;
+      case 'shade':             // channelled focus: blades crossed
+        KA[ARMR] = -1.3; KA[ARMR + 2] = 0.5; KA[FORER] = -1.3; KA[ARML] = -1.3; KA[ARML + 2] = -0.5; KA[FOREL] = -1.3; KA[HEAD] += 0.2;
+        break;
+      default:                  // vanguard: sword raised, gathering strength
+        KA[ARMR] = -2.2 + tr; KA[ARMR + 2] = -0.3; KA[FORER] = -0.7; KA[HANDR] = 0.3; KA[WPN] = 0; KA[SPINE] = -0.1; KA[EX + 2] = 1;
     }
+    mix(A, KA, up);
   }
-  function actCastInstant(cls, A, p, legW, ud) {   // p = 0..1 over ≈0.35 s
-    var w = p < 0.35 ? eOut(p / 0.35) : 1 - smooth((p - 0.45) / 0.55);
-    switch (cls) {
-      case 'vanguard':    // war cry: blade thrust skyward
-        KA.set(A); KA[ARMR] = -2.75; KA[ARMR + 2] = -0.3; KA[FORER] = -0.25; KA[HANDR] = 0.55; KA[WPN] = 0; KA[WPN + 2] = 0;
-        KA[SPINE] = -0.18; KA[HEAD] = -0.3; KA[ROOT] -= 0.06; KA[ARML] = -0.3; KA[ARML + 2] = 0.7; KA[FOREL] = -1.2; KA[EX + 2] = 0; crouch(KA, 0.12, legW);
-        mix(A, KA, w); break;
-      case 'shade':       // quick cross-blade flourish
-        KA.set(A); KA[ARMR] = -1.35; KA[ARMR + 2] = 0.55; KA[FORER] = -1.35; KA[HANDR] = 0.3; KA[ARML] = -1.35; KA[ARML + 1] = 0; KA[ARML + 2] = -0.55; KA[FOREL] = -1.35;
-        KA[SPINE] += 0.12; KA[HEAD] += 0.25; crouch(KA, 0.2, legW);
-        mix(A, KA, w); break;
-      case 'ranger':
-        rangerShot(A, p, legW, ud); break;
-      case 'lightwarden': // blessing: mace swept up, tome offered
-        KA.set(A); KA[ARMR] = -1.95; KA[ARMR + 2] = -0.25; KA[FORER] = -0.4; KA[HANDR] = 0.75; KA[WPN] = 0; KA[WPN + 2] = 0;
-        KA[ARML] = -0.8; KA[FOREL] = -1.05; KA[HANDL] = 0.3; KA[SPINE] = -0.06; KA[HEAD] = -0.12; KA[CHEST + 1] = 0.15; KA[EX + 1] = 1; KA[EX2] = 0.8;
-        mix(A, KA, w); break;
-      case 'blightcaller': // hex: off-hand rakes forward like a claw, staff snapped upright
-        KA.set(A); KA[ARML] = -1.55; KA[ARML + 2] = -0.2; KA[FOREL] = -0.35; KA[HANDL] = -0.9; KA[HANDL + 1] = 0.3; KA[HANDL + 2] = 0;
-        KA[ARMR] = -1.0; KA[ARMR + 2] = -0.4; KA[FORER] = -1.2; KA[HANDR] = 0.5; KA[WPN] = 0;
-        KA[CHEST + 1] = -0.4; KA[SPINE + 1] = -0.12; KA[HEAD + 1] = 0.42; KA[SPINE] = 0.26; KA[HEAD] = -0.2;
-        KA[ROOTP + 2] += 2.5 * legW; crouch(KA, 0.14, legW); KA[EX + 1] = 1; KA[EX2] = 0.8;
-        mix(A, KA, w); break;
-      default:            // arcanist: sharp off-hand flick + staff snap
-        KA.set(A); KA[ARML] = -1.5; KA[ARML + 2] = -0.05; KA[FOREL] = -0.15; KA[HANDL] = -0.7;
-        KA[ARMR] = -0.7; KA[ARMR + 2] = -0.35; KA[FORER] = -1.25; KA[HANDR] = 0.35; KA[CHEST + 1] = -0.32; KA[SPINE + 1] = -0.1; KA[HEAD + 1] = 0.35; KA[SPINE] = 0.1;
-        KA[ROOTP + 2] += 2 * legW; KA[EX + 1] = 1; KA[EX2] = 0.8;
-        mix(A, KA, w);
-    }
-  }
-  function actHit(cls, A, at, legW) {
-    var p = sat(at / 0.38), e = p < 0.3 ? smooth(p / 0.3) : 1 - smooth((p - 0.3) / 0.7);
-    A[ROOT] -= 0.15 * e; A[SPINE] -= 0.2 * e; A[HEAD] += 0.28 * e; A[ROOTP + 2] -= 4.5 * e * legW; A[CHEST + 1] += 0.28 * e; A[HEAD + 2] += 0.12 * e;
-    A[ARML + 2] += 0.35 * e; A[ARMR + 2] -= 0.3 * e; A[ARML] += 0.2 * e; crouch(A, 0.16 * e, legW);
-  }
-  function actStun(cls, A, t, ud) {
-    var sd = ud.seed;
-    KA.fill(0); crouch(KA, 0.3);
-    KA[SPINE] = 0.36; KA[CHEST] = 0.2; KA[HEAD] = 0.5; KA[HEAD + 2] = 0.3 * sin(t * 2.6 + sd); KA[HEAD + 1] = 0.22 * sin(t * 1.7 + sd);
-    KA[ROOT + 2] = 0.075 * sin(t * 2.1 + sd); KA[ROOT] = 0.055 * cos(t * 2.1 + sd); KA[ROOTP] = 2.2 * sin(t * 2.1 + sd);
-    KA[LEGL + 2] = 0.12; KA[LEGR + 2] = -0.12; KA[LEGL + 1] = 0.15; KA[LEGR + 1] = -0.15;
-    KA[ARML] = 0.06; KA[ARML + 2] = 0.14 + 0.04 * sin(t * 2.1 + sd); KA[FOREL] = -0.28; KA[ARMR] = 0.1; KA[ARMR + 2] = -0.16 + 0.04 * sin(t * 2.1 + sd); KA[FORER] = -0.32;
+
+  /* ───────────────────────────── states & overlays ───────────────────────────── */
+  function actStun(cls, A, t, ud, frozen) {
+    var sd = ud.seed, q = frozen ? 0.15 : 1, w = t * 2.1 + sd, buckle = 0.5 + 0.5 * sin(t * 1.3 + sd * 2);
+    KA.fill(0); crouch(KA, 0.26 + 0.1 * buckle * q);
+    KA[SPINE] = 0.36; KA[CHEST] = 0.2 + 0.05 * q * sin(w * 2); KA[HEAD] = 0.5; KA[HEAD + 2] = 0.34 * q * sin(w + 0.9); KA[HEAD + 1] = 0.24 * q * sin(t * 1.7 + sd);
+    KA[ROOT + 2] = 0.085 * q * sin(w); KA[ROOT] = 0.065 * q * cos(w); shift(KA, -2.2 * q * cos(w), 2.6 * q * sin(w), 1);
+    KA[SPINE + 2] = -0.07 * q * sin(w - 0.5); KA[SPINE + 1] = 0.08 * q * sin(w * 0.5);
+    KA[LEGL + 2] += 0.12; KA[LEGR + 2] -= 0.12; KA[LEGL + 1] = 0.15; KA[LEGR + 1] = -0.15; KA[SHINL] += 0.1 * q * max(0, sin(w)); KA[SHINR] += 0.1 * q * max(0, -sin(w));
+    KA[ARML] = 0.06 + 0.07 * q * sin(w - 1.2); KA[ARML + 2] = 0.14 + 0.07 * q * sin(w - 0.8); KA[FOREL] = -0.28; KA[ARMR] = 0.1 + 0.07 * q * sin(w - 1.5); KA[ARMR + 2] = -0.16 + 0.07 * q * sin(w - 0.8); KA[FORER] = -0.32;
     KA[HANDR] = 1.0; KA[WPN + 2] = 0.2;
     if (cls === 'ranger') { KA[FOREL] = -0.2; KA[HANDL + 1] = 0.4; }
     if (cls === 'lightwarden') { KA[FOREL] = -0.7; }
@@ -1324,18 +2275,104 @@
     if (cls === 'blightcaller') { KA[SPINE] = 0.48; KA[HANDL] = -0.5; KA[FOREL] = -0.5; }
     A.set(KA);
   }
+  var DEATH = { vanguard: 1, blightcaller: 1 };   // 1 = knees buckle and the body pitches forward; the others crumple onto their backs
   function actDead(cls, A, at, ud) {
-    var a = eOut(at / 0.28), fall = eIn((at - 0.12) / 0.46), q = at - 0.58, settle = q > 0 ? sin(min(1, q / 0.22) * PI) * Math.exp(-q * 5) : 0, side = ud.seed > 3.1 ? 1 : -1;
+    at *= cls === 'vanguard' ? 0.85 : cls === 'shade' ? 1.15 : 1;   // plate falls slower, the Shade drops like a cut string
+    var a = eOut(at / 0.3), fall = eIn((at - 0.14) / 0.46), q = at - 0.6, settle = q > 0 ? sin(min(1, q / 0.22) * PI) * Math.exp(-q * 5) : 0, side = ud.seed > 3.1 ? 1 : -1, up = 1 - fall;
     KA.fill(0);
-    crouch(KA, 0.75 * a * (1 - fall) + 0.1 * fall);
-    KA[ROOT] = -HP * fall + 0.2 * a * (1 - fall) + 0.06 * settle; KA[ROOT + 2] = side * 0.05 * fall;
-    KA[ROOTP + 1] += cs.back * fall + 1.5 * settle; KA[ROOTP + 2] = -5 * fall;
-    KA[SPINE] = 0.25 * a * (1 - fall) - 0.04 * fall; KA[HEAD] = 0.4 * a * (1 - fall) - 0.2 * fall; KA[HEAD + 1] = side * 0.6 * fall; KA[HEAD + 2] = side * 0.15 * fall;
-    KA[ARML] = -0.2 * fall; KA[ARML + 2] = 0.25 + (side > 0 ? 0.6 : 1.05) * fall; KA[FOREL] = -0.5;
-    KA[ARMR] = -0.1 * fall; KA[ARMR + 2] = -0.25 - (side > 0 ? 1.05 : 0.6) * fall; KA[FORER] = -0.4;
-    KA[LEGL] -= 0.38 * fall; KA[SHINL] += 0.75 * fall; KA[FOOTL] -= 0.3 * fall; KA[LEGL + 2] = 0.2 * fall;
-    KA[LEGR + 2] = -0.26 * fall; KA[LEGR + 1] = -0.45 * fall; KA[FOOTR] -= 0.55 * fall;
+    if (DEATH[cls] === 1) {
+      crouch(KA, 0.95 * a * up + 0.12 * fall);
+      KA[ROOT] = HP * fall + 0.12 * a * up - 0.05 * settle; KA[ROOT + 2] = side * 0.06 * fall;
+      KA[ROOTP + 1] += cs.back * 0.9 * fall + 1.2 * settle; KA[ROOTP + 2] = -10 * fall;
+      KA[SPINE] = 0.45 * a * up + 0.03 * fall; KA[CHEST] = 0.2 * a * up; KA[HEAD] = 0.5 * a * up - 0.3 * fall; KA[HEAD + 1] = side * 0.9 * fall;
+      KA[ARML] = 0.3 * a * up - 2.5 * fall; KA[ARML + 2] = 0.2 + 0.45 * fall; KA[FOREL] = -0.4 - 0.5 * fall;
+      KA[ARMR] = 0.3 * a * up - 0.5 * fall; KA[ARMR + 2] = -0.2 - 0.75 * fall; KA[FORER] = -0.5 - 0.6 * fall;
+      KA[LEGL + 2] = 0.16 * fall; KA[LEGR + 2] = -0.22 * fall; KA[LEGR + 1] = -0.3 * fall; KA[SHINR] += 0.5 * fall; KA[FOOTL] += 0.9 * fall; KA[FOOTR] += 0.9 * fall;
+      if (cls === 'blightcaller') { KA[SPINE] += 0.3 * fall; KA[ROOTP + 1] += 2 * fall; KA[ARML] = 0.3 * a * up - 1.2 * fall; KA[FOREL] = -0.4 - 1.5 * fall; KA[SHINL] += 0.6 * fall; }   // curls into a heap
+    } else {
+      crouch(KA, 0.75 * a * up + 0.1 * fall);
+      KA[ROOT] = -HP * fall + 0.2 * a * up + 0.06 * settle; KA[ROOT + 2] = side * 0.05 * fall;
+      KA[ROOTP + 1] += cs.back * fall + 1.5 * settle; KA[ROOTP + 2] = -5 * fall;
+      KA[SPINE] = 0.25 * a * up - 0.04 * fall; KA[HEAD] = 0.4 * a * up - 0.2 * fall; KA[HEAD + 1] = side * 0.6 * fall; KA[HEAD + 2] = side * 0.15 * fall;
+      KA[ARML] = -0.2 * fall; KA[ARML + 2] = 0.25 + (side > 0 ? 0.6 : 1.05) * fall; KA[FOREL] = -0.5;
+      KA[ARMR] = -0.1 * fall; KA[ARMR + 2] = -0.25 - (side > 0 ? 1.05 : 0.6) * fall; KA[FORER] = -0.4;
+      KA[LEGL] -= 0.38 * fall; KA[SHINL] += 0.75 * fall; KA[FOOTL] -= 0.3 * fall; KA[LEGL + 2] = 0.2 * fall;
+      KA[LEGR + 2] = -0.26 * fall; KA[LEGR + 1] = -0.45 * fall; KA[FOOTR] -= 0.55 * fall;
+      if (cls === 'shade') { KA[SPINE + 1] = side * 0.45 * fall; KA[CHEST + 1] = side * 0.3 * fall; KA[ARML] = -2.2 * fall; KA[LEGR] -= 0.3 * fall; KA[SHINR] += 0.5 * fall; }          // twisting, one arm flung overhead
+      else if (cls === 'lightwarden') { KA[ARML + 2] = 0.25 + 0.2 * fall; KA[FOREL] = -0.5 - 1.2 * fall; KA[ARMR + 2] = -0.25 - 0.3 * fall; KA[FORER] = -0.4 - 1.0 * fall; KA[SHINL] -= 0.4 * fall; }   // sinks back, hands folding over the chest
+      else if (cls === 'ranger') { KA[SHINL] += 0.4 * fall; KA[LEGL] -= 0.25 * fall; KA[ARMR] = -2.0 * fall; KA[HEAD + 1] = side * 0.9 * fall; }
+      else if (cls === 'arcanist') { KA[ARML + 2] = 0.25 + 1.2 * fall; KA[ARMR + 2] = -0.25 - 1.2 * fall; KA[FOREL] = -0.2; KA[FORER] = -0.2; }   // spread-eagled
+    }
     A.set(KA);
+  }
+  // airborne: knees tucked on the way up, legs reaching for the ground on the way down, arms out for balance
+  function poseAir(A, w, rise, armW, tuck) {
+    var fl = 1 - rise, lw = w, k;
+    k = lerp(-0.3, -1.05, rise) - 0.5 * tuck; A[LEGL] += (k - A[LEGL]) * lw; k = lerp(0.12, -0.55, rise) - 0.9 * tuck; A[LEGR] += (k - A[LEGR]) * lw;
+    k = lerp(0.3, 1.55, rise) + 0.5 * tuck; A[SHINL] += (k - A[SHINL]) * lw; k = lerp(0.45, 1.15, rise) + 0.9 * tuck; A[SHINR] += (k - A[SHINR]) * lw;
+    A[FOOTL] += (0.5 - A[FOOTL]) * lw; A[FOOTR] += (0.45 - A[FOOTR]) * lw;
+    A[LEGL + 2] += (0.08 - A[LEGL + 2]) * lw; A[LEGR + 2] += (-0.08 - A[LEGR + 2]) * lw;
+    A[ROOTP + 1] *= 1 - lw; A[ROOT] += (0.1 * rise - 0.06 * fl - A[ROOT]) * lw;
+    A[SPINE] += (0.12 * rise - 0.08 * fl + 0.4 * tuck) * lw; A[HEAD] += (-0.1 * rise + 0.12 * fl) * lw;
+    lw = w * armW;
+    A[ARML] += (lerp(-0.9, -0.3, rise) - A[ARML]) * lw * 0.6; A[ARMR] += (lerp(-0.9, -0.3, rise) - A[ARMR]) * lw * 0.6;
+    A[ARML + 2] += (lerp(1.0, 0.5, rise) - A[ARML + 2]) * lw * 0.7; A[ARMR + 2] += (lerp(-1.0, -0.5, rise) - A[ARMR + 2]) * lw * 0.7;
+    A[EX + 2] *= 1 - lw;
+  }
+  // dodge roll: tight tuck (the tumble itself is a whole-body rotation applied in update())
+  function poseRoll(A, w) {
+    KA.fill(0); crouch(KA, 1.05); KA[SPINE] = 0.6; KA[CHEST] = 0.45; KA[HEAD] = 0.5; KA[ROOTP + 1] += 6;
+    KA[ARML] = -0.9; KA[ARML + 2] = -0.25; KA[FOREL] = -1.7; KA[ARMR] = -0.9; KA[ARMR + 2] = 0.25; KA[FORER] = -1.7; KA[HANDR] = 0.5;
+    mix(A, KA, w);
+  }
+  // terrified flight: arms thrown up and flailing, head whipping round to look behind
+  function poseFear(A, w, t, sd) {
+    var a = t * 15 + sd;
+    A[ARML] += (-2.35 + 0.45 * sin(a) - A[ARML]) * w; A[ARML + 2] += (0.55 + 0.3 * sin(a * 0.77) - A[ARML + 2]) * w; A[FOREL] += (-0.9 + 0.5 * sin(a * 1.21) - A[FOREL]) * w;
+    A[ARMR] += (-2.35 + 0.45 * sin(a + 2.1) - A[ARMR]) * w; A[ARMR + 2] += (-0.55 + 0.3 * sin(a * 0.83 + 1) - A[ARMR + 2]) * w; A[FORER] += (-0.9 + 0.5 * sin(a * 1.13 + 2) - A[FORER]) * w;
+    A[HEAD + 1] += (0.75 * sin(t * 3.3 + sd) - A[HEAD + 1]) * w; A[HEAD] -= 0.15 * w; A[SPINE] -= 0.14 * w; A[CHEST + 2] += 0.08 * sin(a * 0.5) * w;
+    A[EX + 2] *= 1 - w;
+  }
+  // rooted: feet pinned, body heaving against the hold in bursts
+  function poseRoot(A, w, t, sd, legW) {
+    var b = t * 4.2 + sd, heave = max(0, sin(b)), hv = heave * heave;
+    crouch(A, (0.14 + 0.16 * hv) * w, legW); shift(A, 3.5 * hv * w, 2 * sin(b * 0.5) * w, legW);
+    A[SPINE] += (0.18 + 0.2 * hv) * w; A[CHEST + 1] += 0.3 * sin(b * 0.5) * w; A[SPINE + 2] += 0.08 * sin(b * 0.5 + 1) * w; A[HEAD] += (0.25 - 0.3 * hv) * w;
+    A[ARML] += 0.3 * hv * w; A[ARMR] += 0.3 * hv * w; A[ARML + 2] += 0.2 * hv * w; A[ARMR + 2] -= 0.2 * hv * w;
+  }
+  function poseVictory(cls, A, w, t, sd) {
+    var p = 0.5 + 0.5 * sin(t * 5.5 + sd), L = cls === 'ranger';
+    if (L) { A[ARML] += (-2.7 + 0.2 * p - A[ARML]) * w; A[ARML + 1] *= 1 - w; A[ARML + 2] += (0.3 - A[ARML + 2]) * w; A[FOREL] += (-0.3 - A[FOREL]) * w; A[HANDL + 1] *= 1 - w; }
+    else { A[ARMR] += (-2.7 + 0.2 * p - A[ARMR]) * w; A[ARMR + 2] += (-0.3 - A[ARMR + 2]) * w; A[FORER] += (-0.3 - 0.15 * p - A[FORER]) * w; A[HANDR] += (0.6 - A[HANDR]) * w; A[WPN] *= 1 - w; A[WPN + 2] *= 1 - w; A[EX + 2] *= 1 - w;
+      A[ARML] += (-0.5 - A[ARML]) * w * 0.7; A[FOREL] += (-1.7 - A[FOREL]) * w * 0.7; }
+    A[SPINE] -= 0.14 * w; A[HEAD] -= 0.22 * w; A[ROOTP + 1] += 1.4 * p * w; A[EX + 1] = max(A[EX + 1], 0.6 * w * p);
+  }
+
+  // Foot planting (sagittal two-bone solve per leg): standing feet stay on the ground exactly where they were planted while the body lunges,
+  // sinks or sways over them; when the pose wants a foot more than a few units away from its plant, that foot takes a quick lifted step.
+  function plantFeet(ud, A, w, dt) {
+    var pin = ud.pin, H = cd.hipH - 1, th = A[ROOT], hpz = A[ROOTP + 2] + H * sin(th), hpy = A[ROOTP + 1] + H * cos(th), ul = cd.ul, ll = cd.ll, base = th + A[HIPS];
+    var s, o, LG, SH, FT, p1, p2, za, d, dz, dy, al, ga, lift, k, fw, on = w >= 0.98 && ud.pinOn;
+    for (s = 0; s < 2; s++) {
+      o = s * 3; LG = s ? LEGR : LEGL; SH = s ? SHINR : SHINL; FT = s ? FOOTR : FOOTL;
+      p1 = base + A[LG]; p2 = p1 + A[SH]; za = hpz - ul * sin(p1) - ll * sin(p2); fw = p2 + A[FT];
+      if (!on) { pin[o] = za; pin[o + 1] = 1; if (w <= 0) continue; }
+      else if (pin[o + 1] < 1) { pin[o + 1] = min(1, pin[o + 1] + dt / 0.13); pin[o] = lerp(pin[o + 2], za, smooth(pin[o + 1])); }
+      else if (abs(za - pin[o]) > 6.5 && pin[(1 - s) * 3 + 1] >= 1) { pin[o + 1] = 0; pin[o + 2] = pin[o]; }
+      lift = pin[o + 1] < 1 ? sin(PI * pin[o + 1]) : 0;
+      dz = pin[o] - hpz; dy = hpy - cd.fh - lift * 3.2; d = clamp(sqrt(dz * dz + dy * dy), abs(ul - ll) + 1, ul + ll - 0.06);
+      al = Math.acos(clamp((ul * ul + d * d - ll * ll) / (2 * ul * d), -1, 1)); ga = Math.acos(clamp((ul * ul + ll * ll - d * d) / (2 * ul * ll), -1, 1));
+      k = Math.atan2(-dz, dy) - al;          // thigh pitch in model space (knee forward)
+      A[LG] += (k - base - A[LG]) * w; A[SH] += (PI - ga - A[SH]) * w;
+      A[FT] += (clamp(fw, -0.15, 0.45) * 0.5 + 0.2 * lift - (k + PI - ga) - A[FT]) * w;
+    }
+    ud.pinOn = w >= 0.98;
+  }
+  function setAct(ud, act, ab) {
+    var mid = (ud.act === 'attack' || ud.act === 'casti') && ud.actT < ud.mvDur * 0.7;   // interrupting a move in full swing: longer cross-fade
+    ud.bd = !ud.init ? 0 : (act === 'attack' || act === 'casti') ? (mid ? 0.13 : 0.085) : act === 'dead' ? 0.1 : 0.16;
+    ud.from.set(ud.last); ud.bt = 0; ud.actT = 0; ud.act = act; ud.ab = ab; ud.mvDur = 0.6;
+    if (act === 'attack' || act === 'casti') ud.sinceAb = 0;
   }
 
   /* ───────────────────────────── cloth secondary motion ───────────────────────────── */
@@ -1462,6 +2499,8 @@
       def: def, cls: cls, team: team ? 1 : 0, n: n, jn: jn, jb: jb, mats: mats, meshes: meshes, sprites: sprites, uFlash: uFlash,
       chainNodes: chainNodes, chainHip: chainHip, cloth: new Float32Array(def.chains.length * 6),
       from: new Float32Array(NCH), last: new Float32Array(NCH), bt: 1, bd: 0.12, act: 'none', actT: 0, lastAnimT: 0,
+      raw: 'none', ab: null, mvDur: 0.6, hitOn: false, svx: 0, svy: 0, pjz: 0, vzE: 0, air: 0, wasAir: false, land: 0, rise: 0.5, fax: 1, faz: 0, flipH: 1, flipOn: false, flipF: 0, flipA: 0,
+      twA: 0, twP: 0, pin: new Float32Array(6), pinOn: false, rollW: 0, sinceAb: 9, fear: 0, rootK: 0, vic: 0, ready: 1, php: 0, fx: 0, fvx: 0, fz: 0, fvz: 0, hdx: 0, hdz: 1, stag: 0, stagA: 1,
       yaw: 0, init: false, runW: 0, amp: 1, phase: 0, mf: 1, ms: 0, tw: 0, seed: (seedN++ * 2.399) % TAU, spin: 0, glow: 0, deadK: 0,
       fxCol: new THREE.Color(def.fxBase || 0xffffff).convertSRGBToLinear(), alpha: 1, transp: false, arrowOn: false, tint: new THREE.Color(def.fxBase || 0xffffff).convertSRGBToLinear(), dropped: false
     };
@@ -1480,25 +2519,31 @@
     var animT = typeof u.animT === 'number' ? u.animT : ud.actT, casting = !!u.cast;
     var hasAim = typeof u.aim === 'number';
 
-    // ── action state
-    var act = 'none';
-    if (dead) act = 'dead';
-    else if (anim === 'stun') act = 'stun';
-    else if (anim === 'hit') act = animT < 0.4 ? 'hit' : 'none';
-    else if (anim === 'attack') act = animT <= (u.attackDur || 0.4) ? 'attack' : 'none';
-    else if (casting) act = 'cast';
-    else if (anim === 'cast') act = animT < 0.36 ? 'casti' : 'none';
-    if (act !== ud.act || ((act === 'attack' || act === 'casti' || act === 'hit') && animT < ud.lastAnimT - 0.03)) {
-      ud.from.set(ud.last); ud.bt = 0; ud.actT = 0;
-      ud.bd = !ud.init ? 0 : (act === 'attack' || act === 'casti') ? 0.07 : act === 'hit' ? 0.06 : act === 'dead' ? 0.1 : 0.14;
-      ud.act = act;
-    }
+    // ── action state: engine state → rig action. Attack / instant-cast moves play out their own follow-through and settle
+    //    after the (short) engine lock ends, unless something else interrupts them.
+    var ab = casting ? u.cast.ab : (u.animAb || null), raw = 'none', isHit = false;
+    if (dead) raw = 'dead';
+    else if (anim === 'stun') raw = 'stun';
+    else if (anim === 'hit') isHit = animT < 0.4;
+    else if (anim === 'attack') raw = animT <= (u.attackDur || 0.4) ? 'attack' : 'none';
+    else if (casting) raw = 'cast';
+    else if (anim === 'cast') raw = animT < 0.36 ? 'casti' : 'none';
+    var hitTrig = isHit && (!ud.hitOn || animT < ud.lastAnimT - 0.03); ud.hitOn = isHit;
+    var isMove = raw === 'attack' || raw === 'casti', dashing = !!(u.dash || u.dashing);
+    var trig = raw !== ud.raw || (isMove && (animT < ud.lastAnimT - 0.03 || ab !== ud.ab));
+    if (trig) {
+      ud.raw = raw;
+      if (raw !== 'none' || !((ud.act === 'attack' || ud.act === 'casti') && ud.actT < ud.mvDur)) setAct(ud, raw, ab);
+    } else if (raw === 'none' && ud.act !== 'none' && ud.actT >= ud.mvDur) setAct(ud, 'none', ab);
+    var act = ud.act;
     ud.lastAnimT = animT; ud.actT += dt;
-    var acting = act === 'attack' || act === 'cast' || act === 'casti';
+    if (dashing && act === 'attack' && ud.ab === 'bull_rush' && ud.actT > 0.25) ud.actT = 0.25;     // hold the shoulder-charge for as long as the rush lasts
+    var acting = raw === 'attack' || raw === 'cast' || raw === 'casti';
 
     // ── facing (sim angle; model.rotation.y = π/2 − yaw)
     var yawT = ud.yaw;
-    if (!dead && act !== 'stun') {
+    if (ud.flipOn) yawT = ud.yaw;
+    else if (!dead && act !== 'stun') {
       if (acting && hasAim) yawT = u.aim;
       else if (typeof u.faceYaw === 'number') yawT = u.faceYaw;
       else if (speed > 30) yawT = Math.atan2(vy, vx);
@@ -1530,29 +2575,103 @@
       if (ud.phase > TAU * 64) ud.phase -= TAU * 64;
     }
     ud.arrowOn = false;
+    // velocity changes → lean into acceleration / braking / turns (ud.sv* is a lagged copy of the velocity)
+    k = ud.init ? 1 - Math.exp(-dt * 6.5) : 1; ud.svx += (vx - ud.svx) * k; ud.svy += (vy - ud.svy) * k;
+    var dvx = clamp((vx - ud.svx) / 230, -1.3, 1.3), dvy = clamp((vy - ud.svy) / 230, -1.3, 1.3), leanF = dvx * cy + dvy * sy, leanS = dvx * sy - dvy * cy;
+    // airborne / landing / dodge roll / vault flip
+    var jz = u.jz || 0, vz = u.vz || (dt > 0 ? (jz - ud.pjz) / dt : ud.vzE); ud.pjz = jz; ud.vzE = vz;
+    var inAir = jz > 2 && !dead;
+    ud.air = clamp(ud.air + (inAir ? dt : -dt) / 0.09, 0, 1);
+    if (ud.wasAir && jz <= 0.5 && !dead) ud.land = 1;
+    ud.wasAir = jz > 0.5; ud.land = max(0, ud.land - dt / 0.3);
+    ud.rise += (sat(0.5 + vz / 360) - ud.rise) * min(1, dt * 14);
+    var rolling = u.rollT > 0 && u.rollDur > 0 && !dead, flipA = 0, rp;
+    if (rolling) {
+      rp = 1 - u.rollT / u.rollDur; w = (u.rollYaw || 0) - ud.yaw;
+      ud.fax = cos(w); ud.faz = sin(w); flipA = TAU * (rp * (1.3 - 0.3 * rp)); ud.flipH = 0.5; ud.flipOn = false; ud.flipF = 0;
+    } else if (cls === 'ranger' && ud.ab === 'vault' && jz > 0.5 && !dead && ud.sinceAb < 1.6) {
+      w = Math.asin(sat(jz / 46)) / PI; w = vz >= 0 && ud.flipF < 0.5 ? w : 1 - w; if (w > ud.flipF) ud.flipF = w;
+      ud.fax = 1; ud.faz = 0; flipA = -TAU * smooth(ud.flipF * 1.04); ud.flipH = 1; ud.flipOn = true;
+    } else { ud.flipOn = false; ud.flipF = 0; }
+    ud.rollW = clamp(ud.rollW + (rolling ? dt : -dt) / 0.08, 0, 1);
+    ud.sinceAb += dt;
+    // crowd-control / mood weights
+    var ccs = u.ccs, S = G.state;
+    ud.fear = clamp(ud.fear + ((ccs && ccs.fear && !dead) ? dt : -dt) / 0.2, 0, 1);
+    ud.rootK = clamp(ud.rootK + ((ccs && ccs.root && !dead && act !== 'stun') ? dt : -dt) / 0.25, 0, 1);
+    ud.vic = clamp(ud.vic + ((S && S.sim === 'over' && S.winner === u.team && !dead && !preview) ? dt : -dt) / 0.4, 0, 1);
+    w = (preview || acting || act !== 'none' || (u.target && u.target.alive !== false) || (opts && opts.ready)) ? 1 : 0;
+    ud.ready = ud.init ? clamp(ud.ready + (w ? dt * 5 : -dt * 1.4), 0, 1) : w;
+    // damage → flinch impulse (a damped spring layered over everything) + stagger for big hits
+    var hp = u.hp, big = 0, hb, ha;
+    if (typeof hp === 'number') { if (ud.php > hp && u.maxHp > 0) { big = (ud.php - hp) / u.maxHp; if (big < 0.025) big = 0; } ud.php = hp; }
+    else if (hitTrig) big = 0.05;
+    if (hitTrig && big === 0 && ud.stag <= 0) big = 0.04;
+    if (big > 0 && !dead && ud.init) {
+      k = clamp(big * 42, 1.6, 5); hb = u.lastHitBy; w = 0; ha = 1;
+      if (hb && hb !== u && typeof hb.x === 'number') { ha = Math.atan2(hb.y - (u.y || 0), hb.x - (u.x || 0)) - ud.yaw; w = sin(-ha); ha = cos(ha); }
+      ud.fvx -= k * ha; ud.fvz += k * w; ud.hdx = w; ud.hdz = ha;
+      if (ud.stag <= 0.5) { ud.stag = 1; ud.stagA = clamp(big / 0.09, 0.4, 1.35); }
+    }
+    for (i = dt > 0.02 ? 2 : 1, k = dt / i; i > 0; i--) {
+      ud.fvx += (-ud.fx * 130 - ud.fvx * 13) * k; ud.fx += ud.fvx * k;
+      ud.fvz += (-ud.fz * 130 - ud.fvz * 13) * k; ud.fz += ud.fvz * k;
+    }
+    ud.stag = max(0, ud.stag - dt / (0.34 + 0.2 * ud.stagA));
 
     // ── pose
     poseIdle(cls, P, t, ud);
     if (runW > 0) { poseRun(cls, R, ud.phase, ud.mf, ud.ms, amp, ud.tw); mix(P, R, runW); }
+    if (ud.fear > 0) poseFear(P, smooth(ud.fear), t, ud.seed);
+    if (ud.vic > 0 && act === 'none') poseVictory(cls, P, smooth(ud.vic) * legW, t, ud.seed);
+    MVYAW = 0;
     switch (act) {
-      case 'attack': actAttack(cls, P, sat(animT / (u.attackDur || 0.4)), legW, ud); break;
-      case 'cast': actCastHold(cls, P, u.cast.dur > 0 ? sat(u.cast.t / u.cast.dur) : 1, u.cast.t || 0, legW, t, ud); break;
-      case 'casti': actCastInstant(cls, P, sat(animT / 0.35), legW, ud); break;
-      case 'hit': actHit(cls, P, animT, legW); break;
-      case 'stun': actStun(cls, P, t, ud); break;
+      case 'attack': case 'casti': ud.mvDur = (MOVES[cls] || mvVanguard)(P, act, ud.ab, ud.actT, legW, ud); break;
+      case 'cast': actCastHold(cls, P, u.cast ? u.cast.ab : ud.ab, u.cast && u.cast.dur > 0 ? sat(u.cast.t / u.cast.dur) : 1, u.cast ? u.cast.t || 0 : 1, legW, t, ud); break;
+      case 'stun': actStun(cls, P, t, ud, !!(ccs && ccs.incap && !ccs.stun)); break;
       case 'dead': actDead(cls, P, animT, ud); break;
     }
+    if (ud.rootK > 0 && act !== 'dead' && act !== 'stun') poseRoot(P, smooth(ud.rootK) * (act === 'none' ? 1 : 0.35), t, ud.seed, legW);
+    if (ud.air > 0 && act !== 'dead') poseAir(P, smooth(ud.air), ud.rise, act === 'none' ? 1 : 0.25, ud.flipOn ? sin(sat(ud.flipF) * PI) : 0);
+    if (ud.rollW > 0) poseRoll(P, smooth(ud.rollW));
     if (ud.bt < ud.bd) {
       ud.bt += dt; w = smooth(ud.bt / ud.bd);
       if (w < 1) { var fr = ud.from; for (i = 0; i < NCH; i++) P[i] = fr[i] + (P[i] - fr[i]) * w; }
     }
     ud.last.set(P);
+    // additive layers (kept out of the cross-fade snapshot so they never double up)
+    var live = act === 'dead' ? 0 : 1, fxp = ud.fx, fzp = ud.fz;
+    if (live) {
+      w = act === 'stun' ? 0.3 : 1;
+      P[ROOT] += 0.15 * leanF * w; P[ROOT + 2] -= 0.13 * leanS * w; P[SPINE] += 0.05 * leanF * w; P[HEAD] -= 0.08 * leanF * w;
+      if (ud.land > 0) { k = sin(PI * Math.pow(1 - ud.land, 0.55)); crouch(P, 0.42 * k, 1); P[SPINE] += 0.2 * k; P[HEAD] -= 0.12 * k; P[ARML + 2] += 0.2 * k; P[ARMR + 2] -= 0.2 * k; }
+      if (ud.stag > 0) {      // stagger: knocked off balance away from the blow, arms thrown out, then recovered
+        k = 1 - ud.stag; k = (k < 0.25 ? eOut(k / 0.25) : 1 - smooth((k - 0.25) / 0.75)) * ud.stagA;
+        crouch(P, 0.16 * k, legW); shift(P, -5 * k * ud.hdz, -4 * k * ud.hdx, legW);
+        P[ARML + 2] += 0.32 * k; P[ARMR + 2] -= 0.28 * k; P[ARML] += 0.2 * k * ud.hdz; P[ARMR] += 0.12 * k * ud.hdz; P[CHEST + 1] += 0.22 * k * (ud.hdx || 0.6); P[EX + 2] *= 1 - 0.5 * sat(k);
+      }
+    }
+    P[ROOT] += 0.22 * fxp; P[SPINE] += 0.5 * fxp; P[CHEST] += 0.3 * fxp; P[HEAD] += -0.45 * fxp - 0.035 * ud.fvx;      // the head whips late
+    P[ROOT + 2] += 0.2 * fzp; P[SPINE + 2] += 0.45 * fzp; P[HEAD + 2] += -0.3 * fzp - 0.03 * ud.fvz;
+
+    plantFeet(ud, P, legW * (1 - smooth(ud.air)) * (1 - ud.rollW) * live * (ud.flipA !== 0 ? 0 : 1), dt);
 
     // ── apply to the rig
     n.root.position.set(P[ROOTP], P[ROOTP + 1], P[ROOTP + 2]);
     for (i = 0; i < JOINTS.length; i++) {
       node = ud.jn[i]; if (!node) continue; jb = ud.jb[i]; k = JOINTS[i][1];
       node.rotation.set(jb[0] + P[k], jb[1] + P[k + 1], jb[2] + P[k + 2]);
+    }
+    // whole-body spins that pass through 360° live outside the pose channels: the sweep pirouette (yaw) and the roll / backflip (tumble about the body's centre)
+    if (act === 'attack' && MVYAW !== 0) ud.twA = MVYAW;
+    else if (ud.twA !== 0) { ud.twA -= Math.round(ud.twA / TAU) * TAU; ud.twA *= Math.exp(-dt * 16); if (abs(ud.twA) < 0.002) ud.twA = 0; }
+    if (ud.twA !== 0) n.root.rotation.y += ud.twA;
+    if (flipA !== 0) ud.flipA = flipA;
+    else if (ud.flipA !== 0) { ud.flipA -= Math.round(ud.flipA / TAU) * TAU; ud.flipA *= Math.exp(-dt * 16); if (abs(ud.flipA) < 0.002) ud.flipA = 0; }
+    if (ud.flipA !== 0) {
+      k = cd.hipH * 0.95;      // pivot = the pelvis (root-local), so a tucked body tumbles in place
+      _ax.set(ud.fax, 0, ud.faz); _q1.setFromAxisAngle(_ax, ud.flipA); n.root.quaternion.premultiply(_q1);
+      _t.set(0, k, 0).applyQuaternion(_q1); n.root.position.x -= _t.x; n.root.position.y += k - _t.y; n.root.position.z -= _t.z;
     }
     if (n.padL) {
       n.padL.rotation.set(clamp(P[ARML] * 0.3, -0.75, 0.3), 0, clamp(P[ARML + 2] * 0.4, -0.2, 0.5));
@@ -1598,7 +2717,8 @@
     }
 
     // cloth
-    updateCloth(ud, P, dt, t, clamp(f / 230, -1.2, 1.4) * (moving ? 1 : 0.3), clamp(s / 230, -1.2, 1.2) * (moving ? 1 : 0.3), yawRate, runW, dead, ud.phase);
+    k = dt > 0 ? clamp((ud.twA - ud.twP) / dt, -14, 14) : 0; if (abs(ud.twA - ud.twP) > 3) k = 0; ud.twP = ud.twA;
+    updateCloth(ud, P, dt, t, clamp(f / 230, -1.2, 1.4) * (moving ? 1 : 0.3), clamp(s / 230, -1.2, 1.2) * (moving ? 1 : 0.3), yawRate - k, runW, dead, ud.phase);
 
     // IK + dropped weapons need world matrices
     var needIK = def.ik && ikW > 0.01 && !dead, drop = dead ? seg(animT, 0.08, 0.5) : 0;

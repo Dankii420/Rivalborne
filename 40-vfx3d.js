@@ -87,99 +87,227 @@
     }
   }
 
-  var SPR = { glow: 0, flare: 1, smoke: 2, shard: 3, ring: 4, petal: 5, streak: 6, rune: 7, link: 8, star: 9, flame: 10, drop: 11, plus: 12, rune2: 13, flake: 14, chip: 15 };
+  var SPR = { glow: 0, flare: 1, smoke: 2, shard: 3, ring: 4, petal: 5, streak: 6, rune: 7, link: 8, star: 9, flame: 10, drop: 11, plus: 12, rune2: 13, flake: 14, chip: 15,
+    spark: 16, ember: 17, smoke2: 18, splinter: 19, leaf: 20, rune3: 21, rock: 22, wisp: 23 };
   function buildSpriteAtlas() {
-    var S = 128, c = mkCanvas(S * 4, S * 4), ctx = c.getContext('2d'), i, a;
+    // 4 x 8 cells of 256 px; every sprite is authored in a ±64 unit box (K scales it up), so strokes are 2x sharper than the
+    // unit sizes suggest. Cells are clipped 2 px inside their border so mip levels never bleed into a neighbour.
+    var S = 256, K = S / 128, c = mkCanvas(S * 4, S * 8), ctx = c.getContext('2d'), i, a, g;
     function cell(n, fn) {
-      ctx.save(); ctx.beginPath(); ctx.rect((n % 4) * S, Math.floor(n / 4) * S, S, S); ctx.clip();
-      ctx.translate((n % 4) * S + S / 2, Math.floor(n / 4) * S + S / 2); fn(); ctx.restore();
+      ctx.save(); ctx.beginPath(); ctx.rect((n % 4) * S + 2, Math.floor(n / 4) * S + 2, S - 4, S - 4); ctx.clip();
+      ctx.translate((n % 4) * S + S / 2, Math.floor(n / 4) * S + S / 2); ctx.scale(K, K); fn(); ctx.restore();
     }
-    cell(0, function () { radial(ctx, 62, [0, 1, 0.12, 0.82, 0.3, 0.38, 0.55, 0.12, 0.8, 0.03, 1, 0]); });
-    cell(1, function () {
-      radial(ctx, 58, [0, 0.55, 0.25, 0.16, 0.6, 0.03, 1, 0]);
-      for (i = 0; i < 4; i++) {
-        ctx.save(); ctx.rotate(i * PI / 2 + (0)); var L = 60, w = 5.5;
-        var g = ctx.createLinearGradient(0, 0, L, 0); g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(0.35, 'rgba(255,255,255,0.5)'); g.addColorStop(1, 'rgba(255,255,255,0)');
-        ctx.fillStyle = g; ctx.beginPath(); ctx.moveTo(0, -w); ctx.lineTo(L, 0); ctx.lineTo(0, w); ctx.fill(); ctx.restore();
-        ctx.save(); ctx.rotate(i * PI / 2 + PI / 4); L = 30; w = 3.5;
-        g = ctx.createLinearGradient(0, 0, L, 0); g.addColorStop(0, 'rgba(255,255,255,0.8)'); g.addColorStop(1, 'rgba(255,255,255,0)');
-        ctx.fillStyle = g; ctx.beginPath(); ctx.moveTo(0, -w); ctx.lineTo(L, 0); ctx.lineTo(0, w); ctx.fill(); ctx.restore();
-      }
-      radial(ctx, 15, [0, 1, 0.5, 0.8, 1, 0]);
-    });
-    cell(2, function () {
-      for (i = 0; i < 16; i++) {
-        var an = i * 2.399, rr = i === 0 ? 0 : 12 + hash(i) * 22, pr = 20 + hash(i + 9) * 16;
+    function mask(r0, r1) {                         // radial alpha mask over the whole cell (soft outer edge)
+      ctx.globalCompositeOperation = 'destination-in';
+      var m = ctx.createRadialGradient(0, 0, r0, 0, 0, r1); m.addColorStop(0, 'rgba(0,0,0,1)'); m.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = m; ctx.fillRect(-64, -64, 128, 128); ctx.globalCompositeOperation = 'source-over';
+    }
+    function spike(ang, L, w, a0) {
+      ctx.save(); ctx.rotate(ang);
+      var q = ctx.createLinearGradient(0, 0, L, 0); q.addColorStop(0, 'rgba(255,255,255,' + a0 + ')'); q.addColorStop(0.3, 'rgba(255,255,255,' + a0 * 0.5 + ')'); q.addColorStop(1, 'rgba(255,255,255,0)');
+      ctx.fillStyle = q; ctx.beginPath(); ctx.moveTo(0, -w); ctx.quadraticCurveTo(L * 0.25, -w * 0.3, L, 0); ctx.quadraticCurveTo(L * 0.25, w * 0.3, 0, w); ctx.fill(); ctx.restore();
+    }
+    function smokeCell(seed, n, wisps) {
+      for (i = 0; i < n; i++) {
+        var an = hash(i * 1.7 + seed) * TAU, rr = i < 3 ? 0 : 8 + hash(i + seed) * 30, pr = 8 + hash(i + 9 + seed) * 17;
         ctx.save(); ctx.translate(cos(an) * rr, sin(an) * rr);
-        var sh = 175 + Math.round(hash(i + 3) * 80 - (sin(an) * rr) * 1.1); sh = max(110, min(255, sh));
-        var g = ctx.createRadialGradient(0, 0, 0, 0, 0, pr);
-        g.addColorStop(0, 'rgba(' + sh + ',' + sh + ',' + sh + ',0.42)'); g.addColorStop(0.6, 'rgba(' + sh + ',' + sh + ',' + sh + ',0.16)'); g.addColorStop(1, 'rgba(' + sh + ',' + sh + ',' + sh + ',0)');
+        var sh = 178 + Math.round(hash(i + 3 + seed) * 77 - (sin(an) * rr) * 1.5); sh = max(95, min(255, sh));
+        g = ctx.createRadialGradient(-pr * 0.2, -pr * 0.25, 0, 0, 0, pr);
+        g.addColorStop(0, 'rgba(' + sh + ',' + sh + ',' + sh + ',0.36)'); g.addColorStop(0.55, 'rgba(' + sh + ',' + sh + ',' + sh + ',0.17)'); g.addColorStop(1, 'rgba(' + sh + ',' + sh + ',' + sh + ',0)');
         ctx.fillStyle = g; ctx.beginPath(); ctx.arc(0, 0, pr, 0, TAU); ctx.fill(); ctx.restore();
       }
+      ctx.globalCompositeOperation = 'destination-out';      // carve pockets so the puff has internal structure
+      for (i = 0; i < wisps; i++) {
+        var a1 = hash(i * 3.3 + seed + 20) * TAU, r1 = 12 + hash(i + seed + 31) * 32, p1 = 5 + hash(i + seed + 40) * 9;
+        ctx.save(); ctx.translate(cos(a1) * r1, sin(a1) * r1); ctx.rotate(a1); ctx.scale(1.8, 0.7);
+        g = ctx.createRadialGradient(0, 0, 0, 0, 0, p1 * 1.3); g.addColorStop(0, 'rgba(0,0,0,0.3)'); g.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.fillStyle = g; ctx.beginPath(); ctx.arc(0, 0, p1 * 1.3, 0, TAU); ctx.fill(); ctx.restore();
+      }
+      ctx.globalCompositeOperation = 'source-over'; ctx.lineCap = 'round';
+      for (i = 0; i < 9; i++) {                               // curling highlights
+        var a2 = hash(i * 5.1 + seed + 50) * TAU, r2 = 9 + hash(i + seed + 60) * 22;
+        ctx.strokeStyle = 'rgba(235,235,235,' + (0.025 + hash(i + seed + 70) * 0.035) + ')'; ctx.lineWidth = 5 + hash(i + seed + 80) * 7;
+        ctx.beginPath(); ctx.arc(cos(a2) * r2 * 0.6, sin(a2) * r2 * 0.6, r2 * 0.75, a2, a2 + 1.1 + hash(i + seed + 90) * 1.5); ctx.stroke();
+      }
+      mask(40, 62);
+    }
+    function poly(pts, fill) { ctx.fillStyle = fill; ctx.beginPath(); for (var q = 0; q < pts.length; q += 2) ctx.lineTo(pts[q], pts[q + 1]); ctx.closePath(); ctx.fill(); }
+    function gline(x0, y0, x1, y1, lw, al) { ctx.strokeStyle = 'rgba(255,255,255,' + al + ')'; ctx.lineWidth = lw; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke(); }
+
+    // 0 glow: tight hot core, long soft skirt
+    cell(0, function () { radial(ctx, 62, [0, 1, 0.07, 0.92, 0.16, 0.56, 0.3, 0.25, 0.5, 0.09, 0.75, 0.022, 1, 0]); });
+    // 1 flare: 4 long + 4 short needle rays, pinpoint core
+    cell(1, function () {
+      radial(ctx, 58, [0, 0.5, 0.2, 0.16, 0.55, 0.035, 1, 0]);
+      for (i = 0; i < 4; i++) { spike(i * PI / 2, 61, 3.6, 1); spike(i * PI / 2 + PI / 4, 30, 2.4, 0.75); }
+      for (i = 0; i < 8; i++) spike(i * PI / 4 + PI / 8, 16, 1.5, 0.5);
+      radial(ctx, 13, [0, 1, 0.45, 0.85, 1, 0]);
     });
+    cell(2, function () { smokeCell(0, 44, 11); });
+    // 3 shard: faceted crystal sliver
     cell(3, function () {
-      var g = ctx.createLinearGradient(-30, -40, 30, 40); g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(0.5, 'rgba(215,215,215,0.9)'); g.addColorStop(1, 'rgba(150,150,150,0.8)');
-      ctx.fillStyle = g; ctx.beginPath(); ctx.moveTo(-6, -50); ctx.lineTo(26, -8); ctx.lineTo(10, 48); ctx.lineTo(-24, 14); ctx.closePath(); ctx.fill();
-      ctx.strokeStyle = 'rgba(255,255,255,0.95)'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(-6, -50); ctx.lineTo(10, 48); ctx.moveTo(-6, -50); ctx.lineTo(-24, 14); ctx.stroke();
+      poly([-6, -52, 26, -8, 10, 50, -24, 14], 'rgba(205,205,205,0.9)');
+      poly([-6, -52, 26, -8, 2, -2], 'rgba(255,255,255,1)');
+      poly([-6, -52, 2, -2, -24, 14], 'rgba(170,170,170,0.92)');
+      poly([2, -2, 26, -8, 10, 50], 'rgba(225,225,225,0.95)');
+      poly([2, -2, 10, 50, -24, 14], 'rgba(135,135,135,0.88)');
+      gline(-6, -52, 2, -2, 1.6, 0.95); gline(2, -2, 10, 50, 1.4, 0.8); gline(2, -2, 26, -8, 1.2, 0.7); gline(2, -2, -24, 14, 1.2, 0.6);
+      ctx.strokeStyle = 'rgba(255,255,255,0.95)'; ctx.lineWidth = 1.6; ctx.lineJoin = 'miter'; ctx.beginPath(); ctx.moveTo(-6, -52); ctx.lineTo(26, -8); ctx.lineTo(10, 50); ctx.lineTo(-24, 14); ctx.closePath(); ctx.stroke();
+      poly([-2, -40, 6, -22, 0, -14], 'rgba(255,255,255,0.9)');
     });
-    cell(4, function () { glowStroke(ctx, 5, 1, function (x) { x.arc(0, 0, 42, 0, TAU); }); radial(ctx, 40, [0, 0.0, 0.7, 0.05, 1, 0.2]); });
+    cell(4, function () {
+      glowStroke(ctx, 3.4, 1, function (x) { x.arc(0, 0, 44, 0, TAU); }); radial(ctx, 42, [0, 0.0, 0.7, 0.04, 1, 0.2]);
+      ctx.strokeStyle = 'rgba(255,255,255,0.9)'; ctx.lineWidth = 2.2; ctx.lineCap = 'round'; ctx.beginPath(); ctx.arc(0, 0, 36, -2.5, -1.7); ctx.stroke();
+    });
+    // 5 petal with midrib + veins
     cell(5, function () {
-      var g = ctx.createLinearGradient(-40, 0, 44, 0); g.addColorStop(0, 'rgba(190,190,190,1)'); g.addColorStop(1, 'rgba(255,255,255,1)');
-      ctx.fillStyle = g; ctx.beginPath(); ctx.moveTo(-46, 0); ctx.quadraticCurveTo(-4, -34, 48, 0); ctx.quadraticCurveTo(-4, 34, -46, 0); ctx.fill();
-      ctx.strokeStyle = 'rgba(120,120,120,0.8)'; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.moveTo(-42, 0); ctx.lineTo(42, 0); ctx.stroke();
+      g = ctx.createLinearGradient(-40, -10, 44, 10); g.addColorStop(0, 'rgba(165,165,165,1)'); g.addColorStop(0.6, 'rgba(235,235,235,1)'); g.addColorStop(1, 'rgba(255,255,255,1)');
+      ctx.fillStyle = g; ctx.beginPath(); ctx.moveTo(-48, 0); ctx.bezierCurveTo(-26, -30, 22, -32, 50, 0); ctx.bezierCurveTo(22, 30, -26, 28, -48, 0); ctx.fill();
+      g = ctx.createLinearGradient(0, 0, 0, 26); g.addColorStop(0, 'rgba(0,0,0,0.0)'); g.addColorStop(1, 'rgba(0,0,0,0.28)');
+      ctx.fillStyle = g; ctx.beginPath(); ctx.moveTo(-48, 0); ctx.lineTo(50, 0); ctx.bezierCurveTo(22, 30, -26, 28, -48, 0); ctx.fill();
+      ctx.strokeStyle = 'rgba(110,110,110,0.85)'; ctx.lineWidth = 1.5; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(-44, 0); ctx.lineTo(46, 0);
+      for (i = 0; i < 5; i++) { var vx = -28 + i * 14; ctx.moveTo(vx, 0); ctx.lineTo(vx + 11, -13 + abs(i - 2) * 3); ctx.moveTo(vx, 0); ctx.lineTo(vx + 11, 12 - abs(i - 2) * 3); }
+      ctx.stroke();
+      ctx.strokeStyle = 'rgba(255,255,255,0.8)'; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.moveTo(-40, -5); ctx.bezierCurveTo(-22, -26, 18, -28, 44, -3); ctx.stroke();
     });
-    cell(6, function () { ctx.save(); ctx.scale(1, 0.09); radial(ctx, 62, [0, 1, 0.3, 0.7, 1, 0]); ctx.restore(); ctx.save(); ctx.scale(1, 0.28); radial(ctx, 50, [0, 0.3, 1, 0]); ctx.restore(); });
-    cell(7, function () { glowStroke(ctx, 6, 1, function (x) { runeGlyph(x, 0, 38); x.moveTo(-26, -38); x.lineTo(-26, 38); }); });
+    cell(6, function () {
+      ctx.save(); ctx.scale(1, 0.06); radial(ctx, 62, [0, 1, 0.3, 0.8, 1, 0]); ctx.restore();
+      ctx.save(); ctx.scale(1, 0.2); radial(ctx, 52, [0, 0.34, 1, 0]); ctx.restore();
+      ctx.save(); ctx.translate(18, 0); ctx.scale(1, 0.5); radial(ctx, 9, [0, 1, 1, 0]); ctx.restore();
+    });
+    cell(7, function () { glowStroke(ctx, 4.2, 1, function (x) { runeGlyph(x, 0, 38); x.moveTo(-26, -38); x.lineTo(-26, 38); x.moveTo(-34, -38); x.lineTo(-18, -38); x.moveTo(-34, 38); x.lineTo(-18, 38); }); radial(ctx, 5, [0, 1, 1, 0]); });
     cell(8, function () {
-      glowStroke(ctx, 11, 1, function (x) { x.ellipse(0, 0, 26, 40, 0, 0, TAU); });
-      ctx.strokeStyle = 'rgba(140,140,140,0.9)'; ctx.lineWidth = 3; ctx.beginPath(); ctx.ellipse(0, 0, 23, 37, 0, 0.4, 2.4); ctx.stroke();
+      glowStroke(ctx, 9, 1, function (x) { x.ellipse(0, 0, 26, 40, 0, 0, TAU); });
+      ctx.strokeStyle = 'rgba(120,120,120,0.9)'; ctx.lineWidth = 2.6; ctx.beginPath(); ctx.ellipse(0, 0, 23, 37, 0, 0.4, 2.4); ctx.stroke();
+      ctx.strokeStyle = 'rgba(255,255,255,1)'; ctx.lineWidth = 2; ctx.lineCap = 'round'; ctx.beginPath(); ctx.ellipse(0, 0, 28.5, 42.5, 0, 3.5, 5.1); ctx.stroke();
     });
     cell(9, function () {
       radial(ctx, 56, [0, 0.5, 0.5, 0.12, 1, 0]);
-      ctx.fillStyle = '#fff'; ctx.beginPath();
-      for (i = 0; i < 10; i++) { a = -PI / 2 + i * PI / 5; var r = i % 2 ? 19 : 46; ctx.lineTo(cos(a) * r, sin(a) * r); }
-      ctx.closePath(); ctx.fill();
+      for (var half = 0; half < 2; half++) {
+        ctx.fillStyle = half ? 'rgba(205,205,205,1)' : '#fff';
+        for (i = 0; i < 5; i++) { a = -PI / 2 + i * TAU / 5; var a3 = a + (half ? 1 : -1) * PI / 5; ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(cos(a) * 47, sin(a) * 47); ctx.lineTo(cos(a3) * 19, sin(a3) * 19); ctx.closePath(); ctx.fill(); }
+      }
+      radial(ctx, 10, [0, 1, 1, 0]);
     });
+    // 10 flame: outer tongue + side lick + hot inner tongue
     cell(10, function () {
-      var g = ctx.createLinearGradient(0, 50, 0, -54); g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(0.45, 'rgba(255,255,255,0.75)'); g.addColorStop(1, 'rgba(255,255,255,0)');
-      ctx.fillStyle = g; ctx.beginPath(); ctx.moveTo(0, -56); ctx.bezierCurveTo(8, -20, 34, 4, 26, 30); ctx.bezierCurveTo(20, 52, -20, 52, -26, 30); ctx.bezierCurveTo(-34, 4, -14, -10, 0, -56); ctx.fill();
-      ctx.translate(0, 22); radial(ctx, 30, [0, 0.9, 1, 0]);
+      g = ctx.createLinearGradient(0, 50, 0, -58); g.addColorStop(0, 'rgba(255,255,255,0.85)'); g.addColorStop(0.45, 'rgba(255,255,255,0.6)'); g.addColorStop(1, 'rgba(255,255,255,0)');
+      ctx.fillStyle = g; ctx.beginPath(); ctx.moveTo(2, -58); ctx.bezierCurveTo(6, -24, 34, 0, 26, 30); ctx.bezierCurveTo(20, 52, -20, 52, -26, 30); ctx.bezierCurveTo(-34, 6, -10, -12, 2, -58); ctx.fill();
+      ctx.beginPath(); ctx.moveTo(-20, -30); ctx.bezierCurveTo(-14, -8, -30, 6, -24, 28); ctx.bezierCurveTo(-8, 20, -10, -6, -20, -30); ctx.fill();
+      g = ctx.createLinearGradient(0, 46, 0, -26); g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(0.6, 'rgba(255,255,255,0.8)'); g.addColorStop(1, 'rgba(255,255,255,0)');
+      ctx.fillStyle = g; ctx.beginPath(); ctx.moveTo(4, -26); ctx.bezierCurveTo(6, -6, 18, 10, 14, 30); ctx.bezierCurveTo(10, 44, -10, 44, -14, 30); ctx.bezierCurveTo(-18, 12, -2, 0, 4, -26); ctx.fill();
+      ctx.translate(0, 26); radial(ctx, 26, [0, 0.9, 1, 0]);
     });
+    // 11 droplet: shaded body, rim light, specular
     cell(11, function () {
-      ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.moveTo(0, -48); ctx.bezierCurveTo(6, -14, 28, 4, 24, 24); ctx.bezierCurveTo(20, 46, -20, 46, -24, 24); ctx.bezierCurveTo(-28, 4, -6, -14, 0, -48); ctx.fill();
-      ctx.fillStyle = 'rgba(150,150,150,1)'; ctx.beginPath(); ctx.arc(6, 26, 12, 0, TAU); ctx.fill();
+      ctx.beginPath(); ctx.moveTo(0, -50); ctx.bezierCurveTo(6, -14, 28, 4, 24, 24); ctx.bezierCurveTo(20, 46, -20, 46, -24, 24); ctx.bezierCurveTo(-28, 4, -6, -14, 0, -50);
+      g = ctx.createRadialGradient(-6, 14, 2, 0, 20, 32); g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(0.7, 'rgba(215,215,215,1)'); g.addColorStop(1, 'rgba(140,140,140,1)');
+      ctx.fillStyle = g; ctx.fill();
+      ctx.strokeStyle = 'rgba(255,255,255,0.85)'; ctx.lineWidth = 1.6; ctx.lineCap = 'round'; ctx.beginPath(); ctx.arc(0, 22, 20, 0.3, 1.5); ctx.stroke();
+      ctx.save(); ctx.translate(-9, 12); ctx.rotate(-0.5); ctx.scale(1, 1.7); radial(ctx, 5, [0, 1, 0.6, 0.9, 1, 0]); ctx.restore();
     });
-    cell(12, function () { radial(ctx, 54, [0, 0.4, 1, 0]); glowStroke(ctx, 12, 1, function (x) { x.moveTo(0, -36); x.lineTo(0, 36); x.moveTo(-36, 0); x.lineTo(36, 0); }); });
+    cell(12, function () { radial(ctx, 54, [0, 0.4, 1, 0]); glowStroke(ctx, 9, 1, function (x) { x.moveTo(0, -36); x.lineTo(0, 36); x.moveTo(-36, 0); x.lineTo(36, 0); }); gline(0, -34, 0, 34, 2.4, 1); gline(-34, 0, 34, 0, 2.4, 1); });
     cell(13, function () {
-      glowStroke(ctx, 6, 1, function (x) { x.arc(0, 0, 44, 0.25, PI - 0.3); x.moveTo(40, -16); x.arc(0, 0, 44, -0.4, -PI + 0.55, true); });
-      glowStroke(ctx, 6, 1, function (x) { runeGlyph(x, 3, 26); });
-      ctx.globalCompositeOperation = 'destination-out'; ctx.strokeStyle = '#000'; ctx.lineWidth = 7; ctx.beginPath(); ctx.moveTo(-50, 30); ctx.lineTo(-12, 4); ctx.lineTo(6, 12); ctx.lineTo(52, -34); ctx.stroke();
+      glowStroke(ctx, 4.2, 1, function (x) { x.arc(0, 0, 44, 0.25, PI - 0.3); x.moveTo(40, -16); x.arc(0, 0, 44, -0.4, -PI + 0.55, true); });
+      glowStroke(ctx, 4.2, 1, function (x) { runeGlyph(x, 3, 26); });
+      ctx.globalCompositeOperation = 'destination-out'; ctx.strokeStyle = '#000'; ctx.lineWidth = 5; ctx.lineJoin = 'miter'; ctx.beginPath(); ctx.moveTo(-50, 30); ctx.lineTo(-12, 4); ctx.lineTo(6, 12); ctx.lineTo(52, -34); ctx.stroke();
       ctx.globalCompositeOperation = 'source-over';
     });
+    // 14 snowflake: 6 arms, two tiers of barbs, hex heart
     cell(14, function () {
-      glowStroke(ctx, 4.5, 1, function (x) {
+      glowStroke(ctx, 2.8, 1, function (x) {
         for (i = 0; i < 6; i++) {
           a = i * PI / 3; var cx = cos(a), sy = sin(a);
-          x.moveTo(0, 0); x.lineTo(cx * 50, sy * 50);
-          x.moveTo(cx * 30, sy * 30); x.lineTo(cx * 30 + cos(a + 1) * 14, sy * 30 + sin(a + 1) * 14);
-          x.moveTo(cx * 30, sy * 30); x.lineTo(cx * 30 + cos(a - 1) * 14, sy * 30 + sin(a - 1) * 14);
+          x.moveTo(0, 0); x.lineTo(cx * 52, sy * 52);
+          for (var tier = 0; tier < 3; tier++) { var rb = 18 + tier * 12, lb = 15 - tier * 4;
+            x.moveTo(cx * rb, sy * rb); x.lineTo(cx * rb + cos(a + 1.05) * lb, sy * rb + sin(a + 1.05) * lb);
+            x.moveTo(cx * rb, sy * rb); x.lineTo(cx * rb + cos(a - 1.05) * lb, sy * rb + sin(a - 1.05) * lb); }
+          x.moveTo(cx * 10, sy * 10); x.lineTo(cos(a + PI / 3) * 10, sin(a + PI / 3) * 10);
         }
       });
+      radial(ctx, 5, [0, 1, 1, 0]);
     });
     cell(15, function () {
-      var g = ctx.createLinearGradient(0, -30, 0, 30); g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(1, 'rgba(170,170,170,1)');
+      g = ctx.createLinearGradient(0, -22, 0, 22); g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(0.5, 'rgba(225,225,225,1)'); g.addColorStop(0.52, 'rgba(180,180,180,1)'); g.addColorStop(1, 'rgba(150,150,150,1)');
       ctx.fillStyle = g; ctx.fillRect(-34, -20, 68, 40);
+      ctx.fillStyle = 'rgba(255,255,255,0.7)'; ctx.fillRect(-34, -20, 68, 2.5);
+    });
+    // 16 spark: pinpoint core with a long streak + short cross streak
+    cell(16, function () {
+      radial(ctx, 30, [0, 0.42, 0.4, 0.12, 1, 0]);
+      spike(0, 60, 3.2, 1); spike(PI, 60, 3.2, 1); spike(PI / 2, 26, 2.2, 0.85); spike(-PI / 2, 26, 2.2, 0.85);
+      radial(ctx, 11, [0, 1, 0.5, 0.9, 1, 0]);
+    });
+    // 17 ember: irregular glowing cinder
+    cell(17, function () {
+      radial(ctx, 58, [0, 0.4, 0.35, 0.16, 1, 0]);
+      ctx.beginPath(); for (i = 0; i < 9; i++) { a = i * TAU / 9; var re = 17 + hash(i * 4.1) * 13; ctx.lineTo(cos(a) * re, sin(a) * re * 0.85); } ctx.closePath();
+      g = ctx.createRadialGradient(-3, -3, 0, 0, 0, 30); g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(0.55, 'rgba(255,255,255,0.92)'); g.addColorStop(1, 'rgba(255,255,255,0.45)');
+      ctx.fillStyle = g; ctx.fill();
+      ctx.globalCompositeOperation = 'destination-out'; ctx.strokeStyle = 'rgba(0,0,0,0.45)'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(-14, 6); ctx.lineTo(-2, 0); ctx.lineTo(4, 9); ctx.moveTo(2, -16); ctx.lineTo(8, -4); ctx.stroke(); ctx.globalCompositeOperation = 'source-over';
+    });
+    cell(18, function () { ctx.rotate(2.1); ctx.scale(1.08, 0.86); smokeCell(137, 38, 15); });
+    // 19 splinter: long thin faceted needle
+    cell(19, function () {
+      poly([-4, -58, 9, -6, 3, 56, -9, 4], 'rgba(200,200,200,0.92)');
+      poly([-4, -58, 9, -6, 0, 0], 'rgba(255,255,255,1)'); poly([0, 0, 9, -6, 3, 56], 'rgba(230,230,230,0.95)'); poly([0, 0, 3, 56, -9, 4], 'rgba(140,140,140,0.9)');
+      gline(-4, -58, 0, 0, 1.3, 0.95); gline(0, 0, 3, 56, 1.1, 0.75);
+    });
+    // 20 leaf: serrated blade, stem, veins
+    cell(20, function () {
+      ctx.beginPath(); ctx.moveTo(-50, 2);
+      for (i = 0; i <= 8; i++) { var lx = -44 + i * 11.5, lw_ = sin((i + 0.6) / 9.2 * PI) * 25; ctx.lineTo(lx, -lw_); ctx.lineTo(lx + 6, -lw_ + 5); }
+      ctx.lineTo(54, 0);
+      for (i = 8; i >= 0; i--) { var lx2 = -44 + i * 11.5, lw2 = sin((i + 0.6) / 9.2 * PI) * 23; ctx.lineTo(lx2 + 6, lw2 - 5); ctx.lineTo(lx2, lw2); }
+      ctx.closePath();
+      g = ctx.createLinearGradient(0, -26, 0, 26); g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(0.5, 'rgba(225,225,225,1)'); g.addColorStop(0.51, 'rgba(180,180,180,1)'); g.addColorStop(1, 'rgba(150,150,150,1)');
+      ctx.fillStyle = g; ctx.fill();
+      ctx.strokeStyle = 'rgba(95,95,95,0.9)'; ctx.lineWidth = 1.5; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(-58, 3); ctx.lineTo(50, 0);
+      for (i = 0; i < 6; i++) { var sx = -34 + i * 13; ctx.moveTo(sx, 0.5); ctx.lineTo(sx + 12, -15 + abs(i - 2.5) * 3); ctx.moveTo(sx, 0.5); ctx.lineTo(sx + 12, 14 - abs(i - 2.5) * 3); }
+      ctx.stroke();
+    });
+    // 21 rune3: ringed sigil
+    cell(21, function () {
+      glowStroke(ctx, 3.2, 1, function (x) { x.arc(0, 0, 46, 0, TAU); });
+      glowStroke(ctx, 3.6, 1, function (x) { runeGlyph(x, 4, 28); x.moveTo(-22, 22); x.lineTo(22, 22); });
+      for (i = 0; i < 4; i++) { a = i * PI / 2 + PI / 4; ctx.save(); ctx.translate(cos(a) * 46, sin(a) * 46); radial(ctx, 5.5, [0, 1, 0.6, 0.9, 1, 0]); ctx.restore(); }
+    });
+    // 22 rock chunk: faceted, lit from the top-left
+    cell(22, function () {
+      poly([-30, -22, 6, -38, 36, -10, 28, 26, -8, 38, -36, 12], 'rgba(170,170,170,1)');
+      poly([-30, -22, 6, -38, 2, -6], 'rgba(255,255,255,1)'); poly([6, -38, 36, -10, 2, -6], 'rgba(225,225,225,1)');
+      poly([2, -6, 36, -10, 28, 26], 'rgba(165,165,165,1)'); poly([2, -6, 28, 26, -8, 38], 'rgba(120,120,120,1)'); poly([2, -6, -8, 38, -36, 12], 'rgba(145,145,145,1)');
+      poly([-30, -22, 2, -6, -36, 12], 'rgba(200,200,200,1)');
+      gline(-30, -22, 6, -38, 1.3, 0.9); gline(6, -38, 36, -10, 1.1, 0.6); gline(2, -6, -30, -22, 1, 0.5);
+    });
+    // 23 wisp: curling tendril
+    cell(23, function () {
+      ctx.lineCap = 'round';
+      for (var pass = 0; pass < 3; pass++) {
+        ctx.strokeStyle = 'rgba(255,255,255,' + [0.1, 0.28, 0.95][pass] + ')';
+        for (i = 0; i < 40; i++) {
+          var k0 = i / 40, k1 = (i + 1) / 40, t0 = k0 * 5.2, t1 = k1 * 5.2, q0 = 6 + k0 * 46, q1 = 6 + k1 * 46;
+          ctx.lineWidth = ([20, 10, 3.4][pass]) * sin(k0 * PI) + 0.6;
+          ctx.beginPath(); ctx.moveTo(cos(t0) * q0, sin(t0) * q0); ctx.lineTo(cos(t1) * q1, sin(t1) * q1); ctx.stroke();
+        }
+      }
+      mask(44, 63);
     });
     return tex(c, true);
   }
 
   var DEC = { soft: 0, select: 1, base: 2, arcane: 3, scorch: 4, frost: 5, trap: 6, thin: 7, crack: 8, holy: 9, nature: 10, disc: 11, chain: 12, hover: 13, splat: 14, cast: 15 };
   function buildDecalAtlas() {
-    var S = 256, c = mkCanvas(S * 4, S * 4), ctx = c.getContext('2d'), i, a, j;
+    // 512 px cells authored in a ±128 unit box (2x supersampled relative to the unit sizes): crisp rings/runes up close
+    var S = 512, c = mkCanvas(S * 4, S * 4), ctx = c.getContext('2d'), i, a, j;
     function cell(n, fn) {
-      ctx.save(); ctx.beginPath(); ctx.rect((n % 4) * S + 2, Math.floor(n / 4) * S + 2, S - 4, S - 4); ctx.clip();
-      ctx.translate((n % 4) * S + S / 2, Math.floor(n / 4) * S + S / 2); fn(); ctx.restore();
+      ctx.save(); ctx.beginPath(); ctx.rect((n % 4) * S + 4, Math.floor(n / 4) * S + 4, S - 8, S - 8); ctx.clip();
+      ctx.translate((n % 4) * S + S / 2, Math.floor(n / 4) * S + S / 2); ctx.scale(S / 256, S / 256); fn(); ctx.restore();
     }
+    function fine(lw, al, path) { ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.strokeStyle = 'rgba(255,255,255,' + al + ')'; ctx.lineWidth = lw; ctx.beginPath(); path(ctx); ctx.stroke(); }
+    function runeBand(n, r, sz, lw, al, k0) { for (var q = 0; q < n; q++) { ctx.save(); ctx.rotate(q * TAU / n); ctx.translate(0, -r); fine(lw, al, function (x) { runeGlyph(x, q * 5 + k0 + (q >> 1), sz); }); ctx.restore(); } }
+    function ticks(n, r0, r1, lw, al, every, r2) { fine(lw, al, function (x) { for (var q = 0; q < n; q++) { var an = q * TAU / n, rr = (every && q % every === 0) ? r2 : r0; x.moveTo(cos(an) * rr, sin(an) * rr); x.lineTo(cos(an) * r1, sin(an) * r1); } }); }
+    function diamond(r, sz) { for (var q = 0; q < 4; q++) { ctx.save(); ctx.rotate(q * PI / 2); ctx.translate(0, -r); ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.moveTo(0, -sz); ctx.lineTo(sz * 0.6, 0); ctx.lineTo(0, sz); ctx.lineTo(-sz * 0.6, 0); ctx.closePath(); ctx.fill(); ctx.restore(); } }
     function ringGrad(r0, rp, r1, a) {
       var g = ctx.createRadialGradient(0, 0, r0, 0, 0, r1), p = (rp - r0) / (r1 - r0);
       g.addColorStop(0, 'rgba(255,255,255,0)'); g.addColorStop(p * 0.6, 'rgba(255,255,255,' + a * 0.18 + ')'); g.addColorStop(p, 'rgba(255,255,255,' + a + ')');
@@ -192,15 +320,25 @@
       radial(ctx, 96, [0, 0, 0.6, 0.05, 1, 0.22]);
       for (i = 0; i < 4; i++) {
         ctx.save(); ctx.rotate(i * PI / 2);
-        glowStroke(ctx, 9, 1, function (x) { x.arc(0, 0, 100, 0.26, PI / 2 - 0.26); });
-        glowStroke(ctx, 2.5, 0.9, function (x) { x.arc(0, 0, 115, 0.1, PI / 2 - 0.1); });
-        ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.moveTo(72, 0); ctx.lineTo(108, -15); ctx.lineTo(100, 0); ctx.lineTo(108, 15); ctx.closePath(); ctx.fill();
+        glowStroke(ctx, 6.5, 1, function (x) { x.arc(0, 0, 101, 0.27, PI / 2 - 0.27); });
+        glowStroke(ctx, 1.6, 0.95, function (x) { x.arc(0, 0, 115, 0.1, PI / 2 - 0.1); });
+        fine(1.2, 0.85, function (x) { x.arc(0, 0, 92, 0.3, PI / 2 - 0.3); });
+        ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.moveTo(70, 0); ctx.lineTo(109, -14); ctx.lineTo(99, 0); ctx.lineTo(109, 14); ctx.closePath(); ctx.fill();
+        ctx.fillStyle = 'rgba(255,255,255,0.55)'; ctx.beginPath(); ctx.moveTo(112, -9); ctx.lineTo(122, 0); ctx.lineTo(112, 9); ctx.lineTo(116, 0); ctx.closePath(); ctx.fill();
         ctx.restore();
       }
+      ticks(72, 118.5, 122, 1.1, 0.8, 6, 116);
+      runeBand(16, 83, 4.6, 1.25, 0.75, 1);
+      fine(1, 0.5, function (x) { x.arc(0, 0, 75, 0, TAU); });
     });
     cell(2, function () {
       radial(ctx, 104, [0, 0, 0.55, 0.04, 1, 0.3]);
-      glowStroke(ctx, 6, 1, function (x) { x.arc(0, 0, 104, 0, TAU); });
+      glowStroke(ctx, 4.6, 1, function (x) { x.arc(0, 0, 104, 0, TAU); });
+      fine(1.3, 0.8, function (x) { x.arc(0, 0, 95, 0, TAU); });
+      fine(1, 0.45, function (x) { x.arc(0, 0, 73, 0, TAU); });
+      runeBand(12, 84, 5.2, 1.3, 0.62, 2);
+      ticks(48, 107.5, 112, 1.1, 0.6, 4, 107.5);
+      diamond(104, 9);
     });
     cell(3, function () {                              // arcane rune circle
       radial(ctx, 110, [0, 0.16, 1, 0.02]);
@@ -212,12 +350,20 @@
       });
       glowStroke(ctx, 2.5, 1, function (x) { x.arc(0, 0, 44, 0, TAU); });
       for (i = 0; i < 6; i++) { a = i * PI / 3 - PI / 2; ctx.save(); ctx.translate(cos(a) * 88, sin(a) * 88); radial(ctx, 9, [0, 1, 0.6, 0.8, 1, 0]); ctx.restore(); }
+      ticks(96, 118.5, 122, 1, 0.7, 8, 117); fine(1, 0.7, function (x) { x.arc(0, 0, 110, 0, TAU); x.moveTo(50, 0); x.arc(0, 0, 50, 0, TAU); }); runeBand(6, 28, 5, 1.3, 0.8, 3); fine(1.1, 0.7, function (x) { for (i = 0; i <= 6; i++) { a = i * PI / 3; if (i === 0) x.moveTo(cos(a) * 44, sin(a) * 44); else x.lineTo(cos(a) * 44, sin(a) * 44); } });
     });
     cell(4, function () {                              // scorch (tinted dark at runtime)
       radial(ctx, 104, [0, 0.82, 0.4, 0.6, 0.75, 0.2, 1, 0]);
       for (i = 0; i < 26; i++) { a = hash(i * 3.1) * TAU; var rr = 30 + hash(i) * 62; ctx.save(); ctx.translate(cos(a) * rr, sin(a) * rr); radial(ctx, 10 + hash(i + 5) * 24, [0, 0.5, 1, 0]); ctx.restore(); }
       ctx.strokeStyle = 'rgba(255,255,255,0.4)'; ctx.lineCap = 'round';
       for (i = 0; i < 22; i++) { a = hash(i * 7.7) * TAU; ctx.lineWidth = 2 + hash(i + 1) * 5; ctx.beginPath(); ctx.moveTo(cos(a) * 40, sin(a) * 40); ctx.lineTo(cos(a) * (84 + hash(i + 2) * 34), sin(a) * (84 + hash(i + 2) * 34)); ctx.stroke(); }
+      for (i = 0; i < 16; i++) {                     // hairline fractures
+        a = hash(i * 4.7 + 3) * TAU; var sr = 14 + hash(i + 11) * 30, sx = cos(a) * sr, sy = sin(a) * sr;
+        ctx.strokeStyle = 'rgba(255,255,255,' + (0.5 + hash(i + 13) * 0.4) + ')'; ctx.lineWidth = 0.9 + hash(i + 17) * 0.9; ctx.beginPath(); ctx.moveTo(sx, sy);
+        for (j = 0; j < 5; j++) { sr += 9 + hash(i * 7 + j) * 12; a += (hash(i * 3 + j * 5) - 0.5) * 0.8; sx = cos(a) * sr; sy = sin(a) * sr; ctx.lineTo(sx, sy); }
+        ctx.stroke();
+      }
+      for (i = 0; i < 70; i++) { a = hash(i * 1.9 + 7) * TAU; var pr2 = 24 + hash(i + 21) * 92; ctx.save(); ctx.translate(cos(a) * pr2, sin(a) * pr2); radial(ctx, 1.2 + hash(i + 23) * 3.2, [0, 0.75, 1, 0]); ctx.restore(); }
     });
     cell(5, function () {                              // frost burst
       radial(ctx, 112, [0, 0.5, 0.5, 0.26, 1, 0]);
@@ -228,6 +374,14 @@
       }
       ctx.strokeStyle = 'rgba(255,255,255,0.7)'; ctx.lineWidth = 1.6;
       for (i = 0; i < 14; i++) { a = hash(i * 5.3) * TAU; var r1 = 30 + hash(i) * 50; ctx.beginPath(); ctx.moveTo(cos(a) * r1, sin(a) * r1); ctx.lineTo(cos(a + 0.25) * (r1 + 22), sin(a + 0.25) * (r1 + 22)); ctx.lineTo(cos(a + 0.1) * (r1 + 40), sin(a + 0.1) * (r1 + 40)); ctx.stroke(); }
+      for (i = 0; i < 6; i++) {                      // fern-frost arms with barbs
+        ctx.save(); ctx.rotate(i * PI / 3 + 0.26);
+        fine(1.5, 0.9, function (x) { x.moveTo(14, 0); x.lineTo(104, 0); for (j = 0; j < 8; j++) { var fx0 = 24 + j * 10, fl = 15 - j * 1.3; x.moveTo(fx0, 0); x.lineTo(fx0 + fl * 0.6, -fl); x.moveTo(fx0, 0); x.lineTo(fx0 + fl * 0.6, fl); } });
+        fine(0.9, 0.6, function (x) { for (j = 0; j < 4; j++) { var fx1 = 34 + j * 20; x.moveTo(fx1 + 5.4, -9); x.lineTo(fx1 + 12, -9); x.moveTo(fx1 + 5.4, 9); x.lineTo(fx1 + 12, 9); } });
+        ctx.restore();
+      }
+      fine(1.2, 0.8, function (x) { for (i = 0; i <= 6; i++) { a = i * PI / 3 + 0.26; if (i === 0) x.moveTo(cos(a) * 22, sin(a) * 22); else x.lineTo(cos(a) * 22, sin(a) * 22); } });
+      for (i = 0; i < 40; i++) { a = hash(i * 2.9 + 5) * TAU; var fr2 = 30 + hash(i + 41) * 84; ctx.save(); ctx.translate(cos(a) * fr2, sin(a) * fr2); radial(ctx, 1 + hash(i + 43) * 2.4, [0, 0.9, 1, 0]); ctx.restore(); }
     });
     cell(6, function () {                              // trap rune plate
       radial(ctx, 100, [0, 0.3, 0.7, 0.08, 1, 0]);
@@ -248,7 +402,12 @@
         for (j = 0; j < 6; j++) { L += 14 + hash(i * 9 + j) * 10; var aa = a + (hash(i * 5 + j * 3) - 0.5) * 0.7; x = cos(aa) * L; y = sin(aa) * L; ctx.lineTo(x, y); if (j === 2) { ctx.stroke(); ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(x, y); } }
         ctx.stroke();
         ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(cos(a) * 40, sin(a) * 40); ctx.lineTo(cos(a + 0.5) * 66, sin(a + 0.5) * 66); ctx.stroke();
+        ctx.lineWidth = 1; ctx.beginPath(); var ca = a - 0.35, cr = 26; ctx.moveTo(cos(ca) * cr, sin(ca) * cr);
+        for (j = 0; j < 5; j++) { cr += 10 + hash(i * 11 + j) * 9; ca += (hash(i * 13 + j * 7) - 0.5) * 0.6; ctx.lineTo(cos(ca) * cr, sin(ca) * cr); }
+        ctx.stroke();
       }
+      ctx.strokeStyle = 'rgba(255,255,255,0.7)'; ctx.lineWidth = 1;
+      for (i = 0; i < 3; i++) { ctx.beginPath(); var rr0 = 30 + i * 22; for (j = 0; j <= 18; j++) { a = j * TAU / 18; var rj = rr0 + (hash(i * 31 + j) - 0.5) * 12; if (j === 18) rj = rr0 + (hash(i * 31) - 0.5) * 12; if (hash(i * 17 + j * 3) < 0.4) ctx.moveTo(cos(a) * rj, sin(a) * rj); else ctx.lineTo(cos(a) * rj, sin(a) * rj); } ctx.stroke(); }
     });
     cell(9, function () {                              // holy sun sigil
       radial(ctx, 112, [0, 0.4, 0.4, 0.14, 1, 0]);
@@ -257,6 +416,7 @@
       glowStroke(ctx, 4, 1, function (x) { x.arc(0, 0, 40, 0, TAU); });
       ctx.fillStyle = '#fff';
       for (i = 0; i < 16; i++) { ctx.save(); ctx.rotate(i * TAU / 16); var L = i % 2 ? 72 : 94; ctx.beginPath(); ctx.moveTo(-6.5, -48); ctx.lineTo(0, -L); ctx.lineTo(6.5, -48); ctx.fill(); ctx.restore(); }
+      ticks(64, 103, 111, 1, 0.75, 4, 101); fine(1, 0.7, function (x) { x.arc(0, 0, 46, 0, TAU); x.moveTo(33, 0); x.arc(0, 0, 33, 0, TAU); }); ticks(8, 12, 30, 1.6, 0.85, 0, 0); diamond(107, 6);
     });
     cell(10, function () {                             // nature whorl
       radial(ctx, 110, [0, 0.26, 1, 0]);
@@ -276,7 +436,7 @@
         ctx.restore();
       }
     });
-    cell(13, function () { ctx.setLineDash([24, 18.5]); glowStroke(ctx, 4.5, 1, function (x) { x.arc(0, 0, 108, 0, TAU); }); ctx.setLineDash([]); });
+    cell(13, function () { ctx.setLineDash([24, 18.5]); glowStroke(ctx, 3.4, 1, function (x) { x.arc(0, 0, 108, 0, TAU); }); ctx.setLineDash([]); fine(1.1, 0.7, function (x) { x.arc(0, 0, 99, 0, TAU); }); ticks(32, 113, 117, 1.1, 0.6, 0, 0); });
     cell(14, function () {                             // splat
       ctx.fillStyle = '#fff';
       for (i = 0; i < 9; i++) { a = hash(i * 2.3) * TAU; var rr = hash(i + 4) * 30; ctx.beginPath(); ctx.arc(cos(a) * rr, sin(a) * rr, 20 + hash(i) * 22, 0, TAU); ctx.fill(); }
@@ -289,6 +449,7 @@
       glowStroke(ctx, 2, 0.9, function (x) { for (i = 0; i < 36; i++) { a = i * TAU / 36; var r0 = i % 3 ? 104 : 99; x.moveTo(cos(a) * r0, sin(a) * r0); x.lineTo(cos(a) * 114, sin(a) * 114); } });
       glowStroke(ctx, 2.2, 0.8, function (x) { for (i = 0; i <= 3; i++) { a = i * TAU / 3 - PI / 2; if (i === 0) x.moveTo(cos(a) * 98, sin(a) * 98); else x.lineTo(cos(a) * 98, sin(a) * 98); } });
       glowStroke(ctx, 2, 0.8, function (x) { x.arc(0, 0, 48, 0, TAU); });
+      runeBand(9, 73, 5, 1.2, 0.7, 4); fine(0.9, 0.6, function (x) { x.arc(0, 0, 60, 0, TAU); x.moveTo(86, 0); x.arc(0, 0, 86, 0, TAU); });
     });
     var t = tex(c, true);
     return t;
@@ -326,21 +487,25 @@
     '  gl_Position = projectionMatrix * mv;',
     '  float d = max(1.0, -mv.z);',
     '  float ps = aParam.x * uScale / d;',
-    '  vColor = aColor; vColor.a *= smoothstep(14.0, 60.0, d) * min(1.0, (uMaxPS * uMaxPS) / max(ps * ps, 1.0));',
-    '  gl_PointSize = min(ps, uMaxPS);',
+    '  float tiny = min(1.0, ps / 2.0);',                 // below 2 px: hold the size and fade instead (no sub-pixel twinkle)
+    '  vColor = aColor; vColor.a *= smoothstep(14.0, 60.0, d) * min(1.0, (uMaxPS * uMaxPS) / max(ps * ps, 1.0)) * tiny * tiny;',
+    '  gl_PointSize = clamp(ps, 2.0, uMaxPS);',
     '  vRot = vec2(cos(aParam.y), sin(aParam.y));',
     '  vCell = vec2(mod(aParam.z, 4.0), floor(aParam.z / 4.0));',
     '}'].join('\n');
+  // "soft additive": glow is added, but it also dims what is behind it in proportion to its own brightness, so stacked glows
+  // converge on their own hue instead of clipping to flat white on bright floors. (rgb premultiplied, al = coverage)
+  var SOFT = 'vec4 softAdd(vec3 c, float al){ c = max(c, vec3(0.0)); float m = max(c.r, max(c.g, c.b)); c /= max(1.0, m); return vec4(c, max(al, min(m, 1.0) * 0.55)); }';
   function pFrag(additive) {
     return [
-      'uniform sampler2D uAtlas;',
+      'uniform sampler2D uAtlas;', SOFT,
       'varying vec4 vColor; varying vec2 vRot; varying vec2 vCell;',
       'void main(){',
       '  vec2 p = gl_PointCoord - 0.5;',
       '  p = vec2(p.x * vRot.x - p.y * vRot.y, p.x * vRot.y + p.y * vRot.x) * 1.12;',
       '  if (abs(p.x) > 0.49 || abs(p.y) > 0.49) discard;',
-      '  vec4 tx = texture2D(uAtlas, (vCell + p + 0.5) * 0.25);',
-      additive ? '  gl_FragColor = vec4(vColor.rgb * tx.rgb * (tx.a * vColor.a), 1.0);'
+      '  vec4 tx = texture2D(uAtlas, (vCell + p + 0.5) * vec2(0.25, 0.125));',
+      additive ? '  gl_FragColor = softAdd(vColor.rgb * tx.rgb * (tx.a * vColor.a), 0.0);'
         : '  float a = tx.a * vColor.a; if (a < 0.004) discard; gl_FragColor = vec4(vColor.rgb * tx.rgb, a);',
       '}'].join('\n');
   }
@@ -362,7 +527,7 @@
       uniforms: uniforms, vertexShader: P_VERT, fragmentShader: pFrag(additive), transparent: true, depthWrite: false, depthTest: true,
       blending: additive ? THREE.CustomBlending : THREE.NormalBlending
     });
-    if (additive) { m.blendEquation = THREE.AddEquation; m.blendSrc = THREE.OneFactor; m.blendDst = THREE.OneFactor; }
+    if (additive) { m.blendEquation = THREE.AddEquation; m.blendSrc = THREE.OneFactor; m.blendDst = THREE.OneMinusSrcAlphaFactor; m.blendSrcAlpha = THREE.OneFactor; m.blendDstAlpha = THREE.OneMinusSrcAlphaFactor; }
     this.mesh = new THREE.Points(g, m);
     this.mesh.frustumCulled = false; this.mesh.renderOrder = additive ? 59 : 57;
   }
@@ -424,64 +589,70 @@
   /* particle presets (static objects → spawning allocates nothing) */
   function PP(o) {
     var d = { add: 1, spr: 0, dir: 0, sp0: 40, sp1: 120, rad: 0, l0: 0.4, l1: 0.8, z0: 8, z1: 14, zf: 0.3, g: 0, dr: 0, a: 1, fade: 0, rv: 0, rot: -1,
-      c0: null, c1: null, wh: 0, sw: 0, up: 0, spread: 0.4, yk: 1, rin: 0 };
+      c0: null, c1: null, wh: 0, sw: 0, up: 0, spread: 0.4, yk: 1, rin: 0, spr2: -1, swAlt: 0 };
     for (var k in o) d[k] = o[k];
     return d;
   }
   var P = {
-    spark: PP({ sp0: 120, sp1: 420, l0: 0.25, l1: 0.6, z0: 4, z1: 9, zf: 0.2, g: 520, dr: 1.4, wh: 0.6, fade: 2 }),
-    sparkUp: PP({ dir: 1, sp0: 140, sp1: 420, l0: 0.3, l1: 0.75, z0: 4, z1: 9, zf: 0.2, g: 600, dr: 1.0, wh: 0.6, fade: 2 }),
-    sparkRing: PP({ dir: 2, sp0: 200, sp1: 420, l0: 0.2, l1: 0.45, z0: 5, z1: 9, zf: 0.2, dr: 3, wh: 0.5, fade: 2 }),
-    sparkCone: PP({ dir: 3, sp0: 160, sp1: 480, l0: 0.2, l1: 0.5, z0: 4, z1: 9, zf: 0.2, g: 420, dr: 1.6, wh: 0.6, fade: 2, spread: 0.55 }),
+    spark: PP({ spr: 16, rv: 5, sp0: 120, sp1: 420, l0: 0.25, l1: 0.6, z0: 9, z1: 20, zf: 0.2, g: 520, dr: 1.4, wh: 0.6, fade: 2 }),
+    sparkUp: PP({ spr: 16, rv: 5, dir: 1, sp0: 140, sp1: 420, l0: 0.3, l1: 0.75, z0: 9, z1: 20, zf: 0.2, g: 600, dr: 1.0, wh: 0.6, fade: 2 }),
+    sparkRing: PP({ spr: 16, rv: 5, dir: 2, sp0: 200, sp1: 420, l0: 0.2, l1: 0.45, z0: 10, z1: 20, zf: 0.2, dr: 3, wh: 0.5, fade: 2 }),
+    sparkCone: PP({ spr: 16, rv: 5, dir: 3, sp0: 160, sp1: 480, l0: 0.2, l1: 0.5, z0: 9, z1: 20, zf: 0.2, g: 420, dr: 1.6, wh: 0.6, fade: 2, spread: 0.55 }),
     twinkle: PP({ spr: 1, sp0: 10, sp1: 60, rad: 14, l0: 0.4, l1: 0.9, z0: 10, z1: 22, zf: 0.6, fade: 1, rv: 2, wh: 0.5, dr: 1 }),
     twinkleUp: PP({ spr: 1, dir: 5, sp0: 30, sp1: 90, rad: 20, l0: 0.5, l1: 1.1, z0: 9, z1: 20, zf: 0.5, fade: 1, rv: 2, wh: 0.4 }),
     puff: PP({ sp0: 10, sp1: 50, rad: 6, l0: 0.25, l1: 0.5, z0: 40, z1: 70, zf: 1.8, a: 0.55, dr: 2, wh: 0.25 }),
     flashDot: PP({ spr: 1, sp0: 0, sp1: 0, l0: 0.16, l1: 0.22, z0: 90, z1: 110, zf: 1.5, a: 1, wh: 0.7, rv: 0.6 }),
     fire: PP({ dir: 1, sp0: 30, sp1: 150, rad: 12, l0: 0.3, l1: 0.7, z0: 26, z1: 52, zf: 0.35, g: -160, dr: 2.2, a: 0.9, c0: [1, 0.86, 0.45], c1: [1, 0.16, 0.02], fade: 2 }),
     fireBall: PP({ sp0: 60, sp1: 280, rad: 8, l0: 0.3, l1: 0.65, z0: 40, z1: 80, zf: 0.5, g: -90, dr: 3.4, a: 0.95, c0: [1, 0.9, 0.5], c1: [0.9, 0.12, 0.02], fade: 2 }),
-    ember: PP({ dir: 1, sp0: 40, sp1: 220, rad: 10, l0: 0.6, l1: 1.5, z0: 3, z1: 6.5, zf: 0.3, g: 90, dr: 1.1, c0: [1, 0.8, 0.35], c1: [1, 0.22, 0.04], fade: 2 }),
-    emberTrail: PP({ sp0: 8, sp1: 50, rad: 4, l0: 0.25, l1: 0.6, z0: 3, z1: 7, zf: 0.3, g: 60, dr: 1, c0: [1, 0.8, 0.35], c1: [1, 0.2, 0.03], fade: 2 }),
+    ember: PP({ spr: 17, spr2: 0, rv: 4, dir: 1, sp0: 40, sp1: 220, rad: 10, l0: 0.6, l1: 1.5, z0: 4, z1: 9, zf: 0.3, g: 90, dr: 1.1, c0: [1, 0.8, 0.35], c1: [1, 0.22, 0.04], fade: 2 }),
+    emberTrail: PP({ spr: 17, spr2: 0, rv: 4, sp0: 8, sp1: 50, rad: 4, l0: 0.25, l1: 0.6, z0: 4, z1: 9, zf: 0.3, g: 60, dr: 1, c0: [1, 0.8, 0.35], c1: [1, 0.2, 0.03], fade: 2 }),
     fireTrail: PP({ sp0: 4, sp1: 26, rad: 3, l0: 0.18, l1: 0.34, z0: 20, z1: 30, zf: 0.25, g: -50, a: 0.8, c0: [1, 0.8, 0.4], c1: [1, 0.15, 0.02], fade: 2 }),
-    smoke: PP({ add: 0, spr: 2, dir: 1, sp0: 16, sp1: 70, rad: 14, l0: 0.9, l1: 1.7, z0: 34, z1: 58, zf: 2.3, g: -34, dr: 1.4, a: 0.5, fade: 3, rv: 0.7, c0: [0.2, 0.18, 0.17], c1: [0.09, 0.08, 0.08] }),
-    smokeTrail: PP({ add: 0, spr: 2, sp0: 2, sp1: 18, rad: 3, l0: 0.4, l1: 0.8, z0: 14, z1: 22, zf: 2.4, g: -24, a: 0.3, fade: 3, rv: 0.8, c0: [0.2, 0.17, 0.15], c1: [0.1, 0.09, 0.09] }),
-    dust: PP({ add: 0, spr: 2, dir: 1, sp0: 20, sp1: 90, rad: 14, l0: 0.6, l1: 1.2, z0: 26, z1: 46, zf: 2.3, g: -8, dr: 2.2, a: 0.42, fade: 3, rv: 0.8, c0: [0.5, 0.41, 0.3], c1: [0.4, 0.33, 0.25], yk: 0.35 }),
-    dustRing: PP({ add: 0, spr: 2, dir: 2, sp0: 150, sp1: 300, rad: 10, l0: 0.5, l1: 0.95, z0: 26, z1: 44, zf: 2.4, dr: 3.6, a: 0.4, fade: 3, rv: 0.8, c0: [0.5, 0.41, 0.3], c1: [0.4, 0.33, 0.25], up: 12 }),
-    dustFall: PP({ add: 0, spr: 2, dir: 5, sp0: -40, sp1: -160, rad: 60, l0: 0.9, l1: 1.7, z0: 22, z1: 44, zf: 2, g: 60, dr: 1.4, a: 0.36, fade: 3, rv: 0.6, c0: [0.5, 0.42, 0.32], c1: [0.4, 0.34, 0.27] }),
-    debris: PP({ add: 0, spr: 3, dir: 1, sp0: 120, sp1: 330, rad: 6, l0: 0.5, l1: 1, z0: 4, z1: 9, zf: 0.8, g: 700, dr: 0.6, a: 1, fade: 2, rv: 12, c0: [0.3, 0.25, 0.19], c1: [0.24, 0.2, 0.15] }),
+    smoke: PP({ add: 0, spr: 2, spr2: 18, dir: 1, sp0: 16, sp1: 70, rad: 14, l0: 0.9, l1: 1.7, z0: 34, z1: 58, zf: 2.3, g: -34, dr: 1.4, a: 0.5, fade: 3, rv: 0.7, c0: [0.2, 0.18, 0.17], c1: [0.09, 0.08, 0.08] }),
+    smokeTrail: PP({ add: 0, spr: 2, spr2: 18, sp0: 2, sp1: 18, rad: 3, l0: 0.4, l1: 0.8, z0: 14, z1: 22, zf: 2.4, g: -24, a: 0.3, fade: 3, rv: 0.8, c0: [0.2, 0.17, 0.15], c1: [0.1, 0.09, 0.09] }),
+    dust: PP({ add: 0, spr: 2, spr2: 18, dir: 1, sp0: 20, sp1: 90, rad: 14, l0: 0.6, l1: 1.2, z0: 26, z1: 46, zf: 2.3, g: -8, dr: 2.2, a: 0.42, fade: 3, rv: 0.8, c0: [0.5, 0.41, 0.3], c1: [0.4, 0.33, 0.25], yk: 0.35 }),
+    dustRing: PP({ add: 0, spr: 2, spr2: 18, dir: 2, sp0: 150, sp1: 300, rad: 10, l0: 0.5, l1: 0.95, z0: 26, z1: 44, zf: 2.4, dr: 3.6, a: 0.4, fade: 3, rv: 0.8, c0: [0.5, 0.41, 0.3], c1: [0.4, 0.33, 0.25], up: 12 }),
+    dustFall: PP({ add: 0, spr: 2, spr2: 18, dir: 5, sp0: -40, sp1: -160, rad: 60, l0: 0.9, l1: 1.7, z0: 22, z1: 44, zf: 2, g: 60, dr: 1.4, a: 0.36, fade: 3, rv: 0.6, c0: [0.5, 0.42, 0.32], c1: [0.4, 0.34, 0.27] }),
+    debris: PP({ add: 0, spr: 22, spr2: 3, dir: 1, sp0: 120, sp1: 330, rad: 6, l0: 0.5, l1: 1, z0: 4, z1: 9, zf: 0.8, g: 700, dr: 0.6, a: 1, fade: 2, rv: 12, c0: [0.3, 0.25, 0.19], c1: [0.24, 0.2, 0.15] }),
     blood: PP({ add: 0, spr: 11, dir: 3, sp0: 90, sp1: 300, rad: 4, l0: 0.35, l1: 0.75, z0: 5, z1: 11, zf: 0.7, g: 760, dr: 0.8, a: 0.95, fade: 2, rot: 0, c0: [0.62, 0.03, 0.03], c1: [0.32, 0.01, 0.01], spread: 0.7 }),
     bloodDrip: PP({ add: 0, spr: 11, dir: 5, sp0: -10, sp1: -40, rad: 21, rin: 0.8, l0: 0.5, l1: 0.8, z0: 8, z1: 12, zf: 0.8, g: 420, a: 0.95, fade: 2, rot: 0, c0: [0.66, 0.03, 0.03], c1: [0.36, 0.01, 0.01] }),
-    shard: PP({ spr: 3, dir: 1, sp0: 120, sp1: 380, rad: 8, l0: 0.5, l1: 1.0, z0: 7, z1: 16, zf: 0.6, g: 680, dr: 0.7, a: 0.95, fade: 2, rv: 11, wh: 0.35 }),
-    shardOut: PP({ spr: 3, sp0: 110, sp1: 330, rad: 10, l0: 0.4, l1: 0.85, z0: 7, z1: 16, zf: 0.5, g: 520, dr: 1.0, a: 0.95, fade: 2, rv: 11, wh: 0.35 }),
-    rune: PP({ spr: 7, sp0: 50, sp1: 170, rad: 6, l0: 0.5, l1: 0.95, z0: 12, z1: 20, zf: 0.7, g: 260, dr: 1.4, fade: 2, rv: 6, wh: 0.4 }),
+    shard: PP({ spr: 3, spr2: 19, dir: 1, sp0: 120, sp1: 380, rad: 8, l0: 0.5, l1: 1.0, z0: 7, z1: 16, zf: 0.6, g: 680, dr: 0.7, a: 0.95, fade: 2, rv: 11, wh: 0.35 }),
+    shardOut: PP({ spr: 3, spr2: 19, sp0: 110, sp1: 330, rad: 10, l0: 0.4, l1: 0.85, z0: 7, z1: 16, zf: 0.5, g: 520, dr: 1.0, a: 0.95, fade: 2, rv: 11, wh: 0.35 }),
+    rune: PP({ spr: 7, spr2: 21, sp0: 50, sp1: 170, rad: 6, l0: 0.5, l1: 0.95, z0: 12, z1: 20, zf: 0.7, g: 260, dr: 1.4, fade: 2, rv: 6, wh: 0.4 }),
     rune2: PP({ spr: 13, sp0: 30, sp1: 110, rad: 6, l0: 0.6, l1: 1.0, z0: 14, z1: 22, zf: 0.7, g: 200, dr: 1.4, fade: 2, rv: 4, wh: 0.4 }),
-    mist: PP({ add: 0, spr: 2, sp0: 8, sp1: 40, rad: 26, l0: 0.7, l1: 1.4, z0: 30, z1: 50, zf: 2, g: -6, dr: 1.2, a: 0.5, fade: 3, rv: 0.5, c0: [0.72, 0.86, 0.95], c1: [0.55, 0.72, 0.86], yk: 0.4 }),
-    mistRing: PP({ add: 0, spr: 2, dir: 2, sp0: 240, sp1: 420, rad: 20, l0: 0.5, l1: 0.9, z0: 30, z1: 48, zf: 2.2, dr: 3.2, a: 0.5, fade: 3, rv: 0.6, c0: [0.74, 0.88, 0.97], c1: [0.55, 0.72, 0.86] }),
+    mist: PP({ add: 0, spr: 2, spr2: 18, sp0: 8, sp1: 40, rad: 26, l0: 0.7, l1: 1.4, z0: 30, z1: 50, zf: 2, g: -6, dr: 1.2, a: 0.5, fade: 3, rv: 0.5, c0: [0.72, 0.86, 0.95], c1: [0.55, 0.72, 0.86], yk: 0.4 }),
+    mistRing: PP({ add: 0, spr: 2, spr2: 18, dir: 2, sp0: 240, sp1: 420, rad: 20, l0: 0.5, l1: 0.9, z0: 30, z1: 48, zf: 2.2, dr: 3.2, a: 0.5, fade: 3, rv: 0.6, c0: [0.74, 0.88, 0.97], c1: [0.55, 0.72, 0.86] }),
     flake: PP({ spr: 14, sp0: 10, sp1: 50, rad: 22, l0: 0.7, l1: 1.4, z0: 7, z1: 13, zf: 0.8, g: 26, dr: 0.8, fade: 1, rv: 2, wh: 0.5 }),
     wisp: PP({ dir: 5, sp0: 50, sp1: 120, rad: 28, rin: 0.7, l0: 0.7, l1: 1.3, z0: 12, z1: 22, zf: 0.3, fade: 1, sw: 5, wh: 0.25, yk: 1 }),
-    petal: PP({ add: 0, spr: 5, dir: 5, sp0: 50, sp1: 100, rad: 30, l0: 1.0, l1: 1.6, z0: 9, z1: 14, zf: 0.8, fade: 3, sw: 4.5, rv: 5, a: 1, c0: [0.36, 0.72, 0.26], c1: [0.62, 0.86, 0.3] }),
+    petal: PP({ add: 0, spr: 5, spr2: 20, dir: 5, sp0: 50, sp1: 100, rad: 30, l0: 1.0, l1: 1.6, z0: 9, z1: 14, zf: 0.8, fade: 3, sw: 4.5, rv: 5, a: 1, c0: [0.36, 0.72, 0.26], c1: [0.62, 0.86, 0.3] }),
     petalGlow: PP({ spr: 5, dir: 5, sp0: 50, sp1: 100, rad: 30, l0: 1.0, l1: 1.6, z0: 10, z1: 15, zf: 0.8, fade: 3, sw: 4.5, rv: 5, a: 0.55 }),
-    leafFall: PP({ add: 0, spr: 5, sp0: 20, sp1: 80, rad: 20, l0: 1.0, l1: 1.7, z0: 8, z1: 12, zf: 0.9, g: 60, dr: 1.5, fade: 3, rv: 4, c0: [0.36, 0.7, 0.26], c1: [0.5, 0.6, 0.2] }),
+    leafFall: PP({ add: 0, spr: 20, spr2: 5, sp0: 20, sp1: 80, rad: 20, l0: 1.0, l1: 1.7, z0: 8, z1: 12, zf: 0.9, g: 60, dr: 1.5, fade: 3, rv: 4, c0: [0.36, 0.7, 0.26], c1: [0.5, 0.6, 0.2] }),
     link: PP({ spr: 8, dir: 1, sp0: 130, sp1: 330, rad: 12, l0: 0.7, l1: 1.2, z0: 12, z1: 18, zf: 0.8, g: 620, dr: 0.6, fade: 2, rv: 10, wh: 0.25 }),
     inward: PP({ dir: 4, sp0: 150, sp1: 260, rad: 60, l0: 0.24, l1: 0.38, z0: 5, z1: 11, zf: 0.4, fade: 3, wh: 0.4 }),
     inwardBig: PP({ dir: 4, sp0: 230, sp1: 330, rad: 110, l0: 0.3, l1: 0.45, z0: 8, z1: 16, zf: 0.4, fade: 3, wh: 0.3 }),
-    smokeIn: PP({ add: 0, spr: 2, dir: 4, sp0: 150, sp1: 240, rad: 86, l0: 0.34, l1: 0.5, z0: 44, z1: 64, zf: 0.5, a: 0.55, fade: 3, rv: 1.5, c0: [0.13, 0.1, 0.2], c1: [0.05, 0.04, 0.08], sw: 3 }),
-    shadowPuff: PP({ add: 0, spr: 2, sp0: 30, sp1: 120, rad: 14, l0: 0.6, l1: 1.2, z0: 40, z1: 62, zf: 2.0, g: -20, dr: 2.6, a: 0.62, fade: 3, rv: 1, c0: [0.13, 0.1, 0.2], c1: [0.05, 0.04, 0.08] }),
+    smokeIn: PP({ add: 0, spr: 2, spr2: 18, dir: 4, sp0: 150, sp1: 240, rad: 86, l0: 0.34, l1: 0.5, z0: 44, z1: 64, zf: 0.5, a: 0.55, fade: 3, rv: 1.5, c0: [0.13, 0.1, 0.2], c1: [0.05, 0.04, 0.08], sw: 3 }),
+    shadowPuff: PP({ add: 0, spr: 2, spr2: 18, sp0: 30, sp1: 120, rad: 14, l0: 0.6, l1: 1.2, z0: 40, z1: 62, zf: 2.0, g: -20, dr: 2.6, a: 0.62, fade: 3, rv: 1, c0: [0.13, 0.1, 0.2], c1: [0.05, 0.04, 0.08] }),
     venom: PP({ spr: 11, dir: 3, sp0: 80, sp1: 260, rad: 4, l0: 0.4, l1: 0.8, z0: 5, z1: 10, zf: 0.6, g: 620, dr: 0.8, fade: 2, rot: 0, wh: 0.15, spread: 0.7 }),
     bubble: PP({ spr: 4, dir: 5, sp0: 20, sp1: 50, rad: 24, rin: 0.75, l0: 0.7, l1: 1.2, z0: 9, z1: 15, zf: 1.5, fade: 1, rot: 0 }),
     flame: PP({ spr: 10, dir: 5, sp0: 20, sp1: 60, rad: 21, rin: 0.75, l0: 0.35, l1: 0.6, z0: 16, z1: 26, zf: 0.4, fade: 2, rot: 0, wh: 0.35 }),
     plus: PP({ spr: 12, dir: 5, sp0: 30, sp1: 70, rad: 22, l0: 0.7, l1: 1.2, z0: 8, z1: 14, zf: 0.6, fade: 1, rot: 0, wh: 0.2 }),
     mote: PP({ dir: 5, sp0: 40, sp1: 130, rad: 24, l0: 0.5, l1: 1.1, z0: 4, z1: 9, zf: 0.3, fade: 1, wh: 0.4 }),
     star: PP({ spr: 9, sp0: 60, sp1: 180, rad: 4, l0: 0.4, l1: 0.7, z0: 9, z1: 15, zf: 0.5, g: 240, dr: 1.5, fade: 2, rv: 7, wh: 0.2 }),
-    firework: PP({ sp0: 300, sp1: 560, l0: 1.0, l1: 1.8, z0: 14, z1: 26, zf: 0.3, g: 80, dr: 2.0, fade: 2, wh: 0.35 }),
+    firework: PP({ spr2: 16, rv: 4, sp0: 300, sp1: 560, l0: 1.0, l1: 1.8, z0: 15, z1: 28, zf: 0.3, g: 80, dr: 2.0, fade: 2, wh: 0.35 }),
     fireworkTw: PP({ spr: 1, sp0: 60, sp1: 520, l0: 0.9, l1: 1.7, z0: 26, z1: 48, zf: 0.4, g: 60, dr: 1.9, fade: 1, rv: 3, wh: 0.5 }),
     confetti: PP({ add: 0, spr: 15, sp0: 30, sp1: 200, rad: 30, l0: 2.2, l1: 3.6, z0: 9, z1: 15, zf: 1, g: 70, dr: 1.6, fade: 3, rv: 9, a: 1 }),
     soul: PP({ dir: 5, sp0: 60, sp1: 130, rad: 12, l0: 0.9, l1: 1.6, z0: 8, z1: 16, zf: 0.2, fade: 1, sw: 4, wh: 0.5 }),
-    shadowTrail: PP({ add: 0, spr: 2, sp0: 2, sp1: 20, rad: 4, l0: 0.4, l1: 0.8, z0: 20, z1: 30, zf: 2.2, g: -14, a: 0.6, fade: 3, rv: 0.9, c0: [0.16, 0.09, 0.34], c1: [0.04, 0.02, 0.09] }),
-    curseSmoke: PP({ add: 0, spr: 2, dir: 5, sp0: 6, sp1: 18, rad: 24, rin: 0.7, l0: 0.9, l1: 1.5, z0: 16, z1: 26, zf: 1.7, a: 0.55, fade: 3, rv: 0.8, sw: 1.6, c0: [0.2, 0.11, 0.42], c1: [0.05, 0.02, 0.12] }),
+    shadowTrail: PP({ add: 0, spr: 2, spr2: 18, sp0: 2, sp1: 20, rad: 4, l0: 0.4, l1: 0.8, z0: 20, z1: 30, zf: 2.2, g: -14, a: 0.6, fade: 3, rv: 0.9, c0: [0.16, 0.09, 0.34], c1: [0.04, 0.02, 0.09] }),
+    curseSmoke: PP({ add: 0, spr: 2, spr2: 18, dir: 5, sp0: 6, sp1: 18, rad: 24, rin: 0.7, l0: 0.9, l1: 1.5, z0: 16, z1: 26, zf: 1.7, a: 0.55, fade: 3, rv: 0.8, sw: 1.6, c0: [0.2, 0.11, 0.42], c1: [0.05, 0.02, 0.12] }),
     felFlame: PP({ spr: 10, dir: 5, sp0: 34, sp1: 86, rad: 19, rin: 0.7, l0: 0.4, l1: 0.75, z0: 13, z1: 22, zf: 0.3, fade: 2, rot: 0, c0: [0.8, 1, 0.45], c1: [0.1, 0.55, 0.05] }),
-    felEmber: PP({ dir: 1, sp0: 40, sp1: 200, rad: 8, l0: 0.5, l1: 1.2, z0: 3, z1: 6.5, zf: 0.3, g: 90, dr: 1.1, c0: [0.85, 1, 0.5], c1: [0.15, 0.6, 0.05], fade: 2 }),
+    felEmber: PP({ spr: 17, spr2: 0, rv: 4, dir: 1, sp0: 40, sp1: 200, rad: 8, l0: 0.5, l1: 1.2, z0: 4, z1: 9, zf: 0.3, g: 90, dr: 1.1, c0: [0.85, 1, 0.5], c1: [0.15, 0.6, 0.05], fade: 2 }),
     hasteDot: PP({ dir: 5, sp0: 0, sp1: 4, rad: 20, rin: 0.8, l0: 0.3, l1: 0.5, z0: 12, z1: 17, zf: 0.2, fade: 0, wh: 0.2 }),
-    splinter: PP({ add: 0, spr: 3, dir: 3, sp0: 80, sp1: 240, rad: 3, l0: 0.3, l1: 0.6, z0: 3, z1: 6, zf: 0.8, g: 560, dr: 1, fade: 2, rv: 14, c0: [0.62, 0.5, 0.33], c1: [0.4, 0.3, 0.2], spread: 0.9 })
+    cinder: PP({ spr: 17, spr2: 0, dir: 5, sp0: 16, sp1: 70, rad: 34, l0: 0.9, l1: 1.9, z0: 3.5, z1: 7, zf: 0.3, g: -26, dr: 0.6, fade: 3, rv: 3, sw: 1.2, swAlt: 1, c0: [1, 0.78, 0.36], c1: [1, 0.2, 0.03] }),
+    arcMote: PP({ spr: 21, spr2: 7, dir: 5, sp0: 14, sp1: 46, rad: 30, l0: 0.7, l1: 1.3, z0: 8, z1: 13, zf: 0.7, fade: 1, rv: 1.6, wh: 0.35 }),
+    holyMote: PP({ spr: 16, spr2: 0, dir: 5, sp0: 26, sp1: 80, rad: 28, l0: 0.7, l1: 1.4, z0: 7, z1: 14, zf: 0.3, fade: 1, rv: 2, wh: 0.5 }),
+    tendril: PP({ add: 0, spr: 23, dir: 4, sp0: 90, sp1: 150, rad: 58, l0: 0.45, l1: 0.7, z0: 26, z1: 40, zf: 0.4, a: 0.6, fade: 3, rv: 3, sw: 2.4, c0: [0.2, 0.12, 0.4], c1: [0.05, 0.02, 0.1], yk: 0.5 }),
+    frostDust: PP({ spr: 16, spr2: 14, sp0: 10, sp1: 60, rad: 26, l0: 0.7, l1: 1.5, z0: 5, z1: 10, zf: 0.5, g: 30, dr: 1.2, fade: 1, rv: 2.5, wh: 0.6, yk: 0.6 }),
+    grit: PP({ add: 0, spr: 22, dir: 1, sp0: 70, sp1: 210, rad: 8, l0: 0.45, l1: 0.9, z0: 2.5, z1: 5.5, zf: 0.8, g: 720, dr: 0.7, fade: 2, rv: 13, c0: [0.36, 0.3, 0.23], c1: [0.24, 0.2, 0.15] }),
+    splinter: PP({ add: 0, spr: 19, spr2: 3, dir: 3, sp0: 80, sp1: 240, rad: 3, l0: 0.3, l1: 0.6, z0: 3, z1: 6, zf: 0.8, g: 560, dr: 1, fade: 2, rv: 14, c0: [0.62, 0.5, 0.33], c1: [0.4, 0.3, 0.2], spread: 0.9 })
   };
   var _dx = 0, _dy = 0, _dz = 0;
   function rdir(mode) {
@@ -528,7 +699,7 @@
       if (c1) { d[o + 13] = c1[0]; d[o + 14] = c1[1]; d[o + 15] = c1[2]; } else { d[o + 13] = r; d[o + 14] = g; d[o + 15] = b; }
       d[o + 16] = p.a; d[o + 17] = p.g; d[o + 18] = p.dr;
       d[o + 19] = p.rot < 0 ? rnd() * TAU : p.rot; d[o + 20] = p.rv ? (rnd() * 2 - 1) * p.rv : 0;
-      d[o + 21] = p.spr; d[o + 22] = p.fade;
+      d[o + 21] = (p.spr2 >= 0 && rnd() < 0.5) ? p.spr2 : p.spr; d[o + 22] = p.fade;
       d[o + 23] = x; d[o + 24] = z; d[o + 25] = p.sw ? p.sw * (0.6 + rnd() * 0.8) * (p.swAlt && rnd() < 0.5 ? -1 : 1) : 0;
     }
   }
@@ -579,11 +750,11 @@
   /* shaders ---------------------------------------------------------------- */
   var GROUND_V = 'attribute vec4 iColor; attribute vec4 iParam; varying vec4 vColor; varying vec4 vParam; varying vec2 vUv;\n' +
     'void main(){ vColor=iColor; vParam=iParam; vUv=uv; gl_Position = projectionMatrix * viewMatrix * instanceMatrix * vec4(position,1.0); }';
-  var GROUND_F = 'uniform sampler2D uAtlas; varying vec4 vColor; varying vec4 vParam; varying vec2 vUv;\n' +
+  var GROUND_F = SOFT + '\nuniform sampler2D uAtlas; varying vec4 vColor; varying vec4 vParam; varying vec2 vUv;\n' +
     'void main(){ vec2 cell = vec2(mod(vParam.x,4.0), floor(vParam.x/4.0));\n' +
     '  vec4 tx = texture2D(uAtlas, (cell + clamp(vUv, 0.012, 0.988)) * 0.25);\n' +
     '  float a = tx.a * vColor.a; if (a < 0.003) discard;\n' +
-    '  gl_FragColor = vec4(vColor.rgb * tx.rgb * a, a * (1.0 - vParam.y)); }';
+    '  gl_FragColor = softAdd(vColor.rgb * tx.rgb * a, a * (1.0 - vParam.y)); }';
   var FX_V = [
     'attribute vec4 iColor; attribute vec4 iParam;',
     '#ifdef BARY', 'attribute vec3 aBary; varying vec3 vB;', '#endif',
@@ -598,7 +769,7 @@
     '  vV = -mv.xyz;',
     '  gl_Position = projectionMatrix * mv;',
     '}'].join('\n');
-  var FX_HEAD = 'uniform float uTime; uniform sampler2D uNoise;\nvarying vec4 vColor; varying vec4 vParam; varying vec2 vUv; varying vec3 vN; varying vec3 vV; varying vec3 vObj;\n';
+  var FX_HEAD = SOFT + '\nuniform float uTime; uniform sampler2D uNoise;\nvarying vec4 vColor; varying vec4 vParam; varying vec2 vUv; varying vec3 vN; varying vec3 vV; varying vec3 vObj;\n';
   // sphere: iParam = (fresnel power, type 0 bubble | 1 hex ward | 2 solid flash, cover, seed)
   var SPHERE_F = FX_HEAD + [
     'float hexd(vec2 p){ const vec2 s = vec2(1.0, 1.7320508); vec2 a = mod(p, s) - s*0.5; vec2 b = mod(p - s*0.5, s) - s*0.5;',
@@ -612,7 +783,8 @@
     '    float ang = atan(vObj.z, vObj.x);',
     '    float sh = 0.5 + 0.5 * sin(vObj.y * 7.0 - uTime * 2.6 + ang * 2.0 + vParam.w);',
     '    float nz = texture2D(uNoise, vec2(ang * 0.3183 + uTime * 0.04, vObj.y * 0.7 - uTime * 0.11 + vParam.w)).r;',
-    '    a = 0.035 + fr * 0.95 + nz * nz * 0.16 * (1.0 - fr) + sh * 0.03;',
+    '    float fil = smoothstep(0.9, 1.0, sin(vObj.y * 15.0 - uTime * 1.7 + nz * 5.0 + ang * 1.0)) * (1.0 - fr);',
+    '    a = 0.035 + fr * 0.95 + nz * nz * 0.16 * (1.0 - fr) + sh * 0.03 + fil * 0.13 + smoothstep(0.72, 0.9, fr) * 0.25;',
     '    c *= 0.75 + fr * 0.9 + nz * 0.3;',
     '    if (vParam.y > 0.5) {',
     '      float h = hexd(vec2(ang * 2.8648 + uTime * 0.25, vObj.y * 5.2));',
@@ -623,7 +795,7 @@
     '    c += vec3(1.0) * pow(fr, 3.0) * 0.5;',
     '  }',
     '  a = clamp(a, 0.0, 1.0) * vColor.a;',
-    '  gl_FragColor = vec4(c * a, a * vParam.z);',
+    '  gl_FragColor = softAdd(c * a, a * vParam.z);',
     '}'].join('\n');
   // crystal / blob: iParam = (edge brightness, seed, cover, inner glow)
   var CRYSTAL_F = FX_HEAD + [
@@ -639,10 +811,11 @@
     '  float sp = pow(max(dot(reflect(-v, n), L), 0.0), 18.0);',
     '  float band = 0.5 + 0.5 * sin(vObj.y * 9.0 + uTime * 1.7 + vParam.y * 6.0 + vObj.x * 2.0);',
     '  float back = gl_FrontFacing ? 1.0 : 0.45;',
-    '  float a = (0.36 + fr * 0.4 + d * 0.16 + band * 0.1 * vParam.w) * back + edge * vParam.x * 0.75 + sp * 0.8;',
-    '  vec3 c = vColor.rgb * (0.55 + d * 0.5 + fr * 0.6 + band * 0.3 * vParam.w) + vec3(1.0) * (edge * vParam.x * 0.4 + sp * 0.85 + fr * 0.15);',
+    '  float core = pow(ndv, 2.5) * (0.6 + 0.4 * sin(uTime * 2.3 + vParam.y * 9.0)) * vParam.w;',
+    '  float a = (0.36 + fr * 0.4 + d * 0.16 + band * 0.1 * vParam.w + core * 0.14) * back + edge * vParam.x * 0.75 + sp * 0.8;',
+    '  vec3 c = vColor.rgb * (0.55 + d * 0.5 + fr * 0.6 + band * 0.3 * vParam.w) + vec3(1.0) * (edge * vParam.x * 0.4 + sp * 0.85 + fr * 0.15) + (vColor.rgb + 0.25) * core * 0.4;',
     '  a = clamp(a, 0.0, 1.0) * vColor.a;',
-    '  gl_FragColor = vec4(c * a, a * vParam.z);',
+    '  gl_FragColor = softAdd(c * a, a * vParam.z);',
     '}'].join('\n');
   // beam: iParam = (scroll speed, seed, style 0 column | 1 band | 2 ghost, cover)
   var BEAM_F = FX_HEAD + [
@@ -655,7 +828,7 @@
     '  else if (vParam.z < 1.5) { a = pow(ndv, 0.6) * pow(sin(vUv.y * 3.14159), 1.5) * (0.6 + 0.8 * nz.g); c = mix(c, vec3(1.0), 0.4 * pow(sin(vUv.y * 3.14159), 6.0)); }',
     '  else { a = pow(ndv, 1.2) * smoothstep(0.0, 0.2, vUv.y) * smoothstep(1.0, 0.7, vUv.y) * (0.45 + 0.9 * nz.r); }',
     '  a = clamp(a, 0.0, 1.0) * vColor.a;',
-    '  gl_FragColor = vec4(c * a, a * vParam.w);',
+    '  gl_FragColor = softAdd(c * a, a * vParam.w);',
     '}'].join('\n');
   // slash: iParam = (progress 0..1, arc fraction (neg = reversed), seed, style 0 crescent | 1 spinning ring | 2 static ring)
   var SLASH_F = FX_HEAD + [
@@ -670,14 +843,15 @@
     '    float m = smoothstep(inner, inner + 0.3, vUv.y) * (1.0 - smoothstep(0.93, 1.0, vUv.y));',
     '    float head = k * 2.1; float bh = head - u;',
     '    float vis = step(0.0, bh) * exp(-bh * 1.6) + exp(-abs(bh) * 16.0) * 0.9;',
-    '    hot = pow(vUv.y, 5.0) * m;',
-    '    a = m * (0.22 + 0.5 * nz + hot * 1.6) * vis * (1.0 - smoothstep(0.5, 1.0, k));',
+    '    float edge = smoothstep(0.872, 0.895, vUv.y) * (1.0 - smoothstep(0.915, 0.94, vUv.y));',
+    '    hot = (pow(vUv.y, 5.0) + edge * 1.4) * m;',
+    '    a = m * (0.2 + 0.5 * nz * nz * 1.6 + hot * 1.6) * vis * (1.0 - smoothstep(0.5, 1.0, k));',
     '  } else if (vParam.w < 1.5) {',
     '    float u2 = fract(u * 2.0 - k * 2.6);',
     '    float w = pow(u2, 1.3) * smoothstep(1.0, 0.86, u2);',
     '    float inner = 1.0 - 0.6 * w;',
     '    float m = smoothstep(inner, inner + 0.12 + 0.2 * w, vUv.y) * (1.0 - smoothstep(0.93, 1.0, vUv.y));',
-    '    hot = pow(vUv.y, 5.0) * m * pow(u2, 2.0);',
+    '    hot = (pow(vUv.y, 5.0) + smoothstep(0.872, 0.895, vUv.y) * (1.0 - smoothstep(0.915, 0.94, vUv.y)) * 1.2) * m * pow(u2, 2.0);',
     '    a = m * (pow(u2, 1.4) * (0.5 + 0.1 * nz) + hot * 1.2) * (1.0 - smoothstep(0.5, 1.0, k)) * smoothstep(0.0, 0.08, k);',
     '  } else {',
     '    float m = smoothstep(0.0, 0.6, vUv.y) * (1.0 - smoothstep(0.86, 1.0, vUv.y));',
@@ -686,7 +860,7 @@
     '  }',
     '  vec3 c = mix(vColor.rgb, vec3(1.0), clamp(hot * 1.3, 0.0, 0.9));',
     '  a = clamp(a, 0.0, 1.5) * vColor.a;',
-    '  gl_FragColor = vec4(c * a, 0.0);',
+    '  gl_FragColor = softAdd(c * a, 0.0);',
     '}'].join('\n');
   // solid: lit opaque instanced props (arrows, steel plates, trap). iParam = (glow, metal, 0, 0)
   var SOLID_V = [
@@ -712,11 +886,11 @@
     '}'].join('\n');
   // ribbon (camera-facing dynamic strip). aUv = (along, across, cover)
   var RIB_V = 'attribute vec4 aColor; attribute vec3 aUv; varying vec4 vColor; varying vec3 vUv3;\nvoid main(){ vColor = aColor; vUv3 = aUv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }';
-  var RIB_F = 'uniform float uTime; uniform sampler2D uNoise; varying vec4 vColor; varying vec3 vUv3;\n' +
-    'void main(){ float e = 1.0 - abs(vUv3.y * 2.0 - 1.0); float nz = texture2D(uNoise, vec2(vUv3.x * 1.5 - uTime * 1.2, vUv3.y * 0.5)).g;\n' +
+  var RIB_F = SOFT + '\nuniform float uTime; uniform sampler2D uNoise; varying vec4 vColor; varying vec3 vUv3;\n' +
+    'void main(){ float e = clamp(1.0 - abs(vUv3.y * 2.0 - 1.0), 0.0, 1.0); float nz = texture2D(uNoise, vec2(vUv3.x * 1.5 - uTime * 1.2, vUv3.y * 0.5)).g;\n' +
     '  float core = pow(e, 3.0); float a = (pow(e, 1.3) * (0.45 + 0.7 * nz) + core * 0.9) * vColor.a;\n' +
     '  vec3 c = mix(vColor.rgb, vec3(1.0), core * 0.6 * (1.0 - vUv3.z));\n' +
-    '  gl_FragColor = vec4(c * a, min(a, 1.0) * vUv3.z); }';
+    '  gl_FragColor = softAdd(c * a, min(a, 1.0) * vUv3.z); }';
 
   function fxMat(vs, fs, uniforms, opts) {
     var m = new THREE.ShaderMaterial({ uniforms: uniforms, vertexShader: vs, fragmentShader: fs, transparent: true, depthWrite: false, depthTest: true,
@@ -1162,6 +1336,21 @@
     spawn(P.rune, 7, x, y, z, c, 1); spawn(P.rune2, 4, x, y, z, WHITE, 1); spawn(P.shardOut, 14, x, y, z, c, 0.9); spawn(P.spark, 10, x, y, z, WHITE, 0.8);
     var e = slash(x, y, z, 0, 0, 8, 1, c, 1.2, 0.35, 0, 2); e.f = 52;
     flash(x, y, z, c, 1.6, 0.25);
+  }
+  // school-specific lingering layer (cinders / frost dust / rune motes / light motes / tendrils / leaves / grit); a little
+  // different on every cast. Heights are relative to GB like every other emit-time helper.
+  function linger(school, x, y, z, sc, c) {
+    var n = ((3 + rnd() * 3) * sc) | 0, dl = 0.04 + rnd() * 0.08, sg = rnd() < 0.5 ? -1 : 1;
+    switch (school) {
+      case 'fire': burst(P.cinder, n + 3, x, max(8, y - 24), z, FIRE, sc, dl); burst(P.smoke, 2, x, y, z, WHITE, 0.7 * sc, dl + 0.12); break;
+      case 'frost': burst(P.frostDust, n + 3, x, y, z, ICEW, sc, dl); ring(x, z, DEC.frost, 16 * sc, 36 * sc, FROST, 0.5, 1.5 + rnd() * 0.8, dl, 1, 0, 1, true); break;
+      case 'arcane': burst(P.arcMote, n, x, max(8, y - 20), z, c || ARCANE, sc, dl); ring(x, z, DEC.cast, 22 * sc, 42 * sc, c || ARCANE, 0.5, 0.8 + rnd() * 0.4, dl, 1, sg * 1.3, 0, true); break;
+      case 'holy': burst(P.holyMote, n + 2, x, max(8, y - 26), z, HOLY, sc, dl); ring(x, z, DEC.holy, 16 * sc, 36 * sc, HOLY, 0.4, 0.8 + rnd() * 0.4, dl, 1, sg * 0.7, 0, true); break;
+      case 'shadow': burst(P.tendril, n, x, y, z, WHITE, sc, dl); burst(P.curseSmoke, 3, x, max(8, y - 24), z, WHITE, sc, dl + 0.1); break;
+      case 'fel': burst(P.felEmber, n + 2, x, y, z, FEL, 0.7 * sc, dl); burst(P.tendril, 2, x, y, z, WHITE, sc, dl); break;
+      case 'nature': burst(P.leafFall, n, x, y + 10, z, NATURE, sc, dl); burst(P.holyMote, 3, x, max(8, y - 26), z, LIME, sc, dl); break;
+      default: burst(P.grit, n + 2, x, max(6, y - 30), z, WHITE, sc, 0); burst(P.dust, 2, x, 8, z, DUSTC, 0.6 * sc, dl);
+    }
   }
   function genericImpact(d, c) {
     var t = d.target, x = d.x, z = d.y, y = (t ? uy(t) : 0) + 50;
@@ -1653,10 +1842,10 @@
       var y = (t ? uy(t) : 0) + 50, s = d.src, a = s ? Math.atan2(z - uz(s), x - ux(s)) : 0;
       if (s && t && s !== t && s.team !== t.team) { x -= cos(a) * 15; z -= sin(a) * 15; }   // hit the surface facing the attacker (a burst at the body's centre would be hidden inside it)
       var fn = IMPACT[d.ab];
-      if (fn) { fn(d, x, y, z, a); return; }
+      if (fn) { fn(d, x, y, z, a); if (d.ab !== 'auto' && fn.length) linger(abSchool(d.ab), x, y, z, 1, abCol(d.ab)); return; }
       if (d.ab === 'auto' || d.kind === 'arrow' || d.kind === 'heavyarrow' || d.kind === 'volley') { arrowHit(d, x, y, z, 1); return; }
       if (d.ab in IMPACT) return;
-      genericImpact(d, abCol(d.ab));
+      genericImpact(d, abCol(d.ab)); linger(abSchool(d.ab), x, y, z, 1, abCol(d.ab));
     },
     melee: function (d) {
       var u = d.u; if (!u) return;
@@ -1669,6 +1858,7 @@
       var x = d.x, z = d.y, u = d.u; if (x === undefined && u) { x = ux(u); z = uz(u); }
       if (x === undefined) return;
       var r = d.r || 120, fn = AOE[d.ab];
+      linger(abSchool(d.ab), x, 30, z, 1.5, abCol(d.ab));
       if (fn) { fn(d, x, z, r, u); return; }
       var c = abCol(d.ab);
       ring(x, z, DEC.soft, 16, r * 1.1, c, 1, 0.5); ring(x, z, DEC.thin, 10, r, WHITE, 0.7, 0.4); spawn(P.sparkRing, 24, x, 40, z, c, 1.2); flash(x, 50, z, c, 2, 0.3);
@@ -1983,7 +2173,7 @@
     var bl = alive ? 1 : 0; st.baseLv += (bl - st.baseLv) * min(1, dt * 8);
     if (st.baseLv > 0.02) {
       var sa = (u.stealth ? 0.3 : 1) * st.baseLv;
-      gnd(0, DEC.base, x, z, 25, 0, tc.r, tc.g, tc.b, (u.isPlayer ? 0.75 : 0.6) * sa, 1);
+      gnd(0, DEC.base, x, z, 25, t * (u.team ? -0.22 : 0.22), tc.r, tc.g, tc.b, (u.isPlayer ? 0.75 : 0.6) * sa, 1);
       if (u.hover && !u.selected) gnd(0, DEC.hover, x, z, 34, t * 0.9, tc.r * 0.6 + 0.4, tc.g * 0.6 + 0.4, tc.b * 0.6 + 0.4, 0.85 * sa, 1);
     }
     var sl = (u.selected && alive) ? 1 : 0; st.selLv += (sl - st.selLv) * min(1, dt * 12);
@@ -2201,8 +2391,8 @@
   /* ------------------------------------------------------------------ floating combat text (2D overlay) */
   var TXN = 72, texts = [], tcur = 0;
   var TKIND = {
-    dmg: { c: '#ffffff', px: 28, dur: 1.15 }, crit: { c: '#ffa22e', px: 40, dur: 1.5 }, heal: { c: '#5cf27a', px: 28, dur: 1.25 }, absorb: { c: '#b4dcff', px: 22, dur: 1.1 },
-    cc: { c: '#ffe14a', px: 24, dur: 1.4 }, immune: { c: '#b9b9b9', px: 22, dur: 1.2 }, res: { c: '#6fc3ff', px: 20, dur: 1.1 }, info: { c: '#f1e6c8', px: 22, dur: 1.3 }
+    dmg: { c: '#ffffff', c2: '#b9b2a6', px: 28, dur: 1.15 }, crit: { c: '#ffa22e', c2: '#d9560c', px: 40, dur: 1.5 }, heal: { c: '#5cf27a', c2: '#1f9a48', px: 28, dur: 1.25 }, absorb: { c: '#b4dcff', c2: '#6f9fd0', px: 22, dur: 1.1 },
+    cc: { c: '#ffe14a', c2: '#d99a14', px: 24, dur: 1.4 }, immune: { c: '#b9b9b9', c2: '#7c7c7c', px: 22, dur: 1.2 }, res: { c: '#6fc3ff', c2: '#2f7fc4', px: 20, dur: 1.1 }, info: { c: '#f1e6c8', c2: '#b3a47c', px: 22, dur: 1.3 }
   };
   var STAG_X = [0, -1, 1, -0.5, 0.6, -1.3, 1.3];
   function addText(d) {
@@ -2227,7 +2417,11 @@
     o.drift = (o.kind === 'crit' ? 0 : (rnd() - 0.5) * 16) + (o.dot ? 14 : 0);
   }
   var fontCache = {};
-  function font(px, serif) { var k = (px | 0) + (serif ? 1000 : 0), f = fontCache[k]; if (!f) f = fontCache[k] = serif ? ('bold ' + (px | 0) + "px Georgia, 'Times New Roman', serif") : ('800 ' + (px | 0) + "px system-ui, 'Segoe UI', Roboto, sans-serif"); return f; }
+  function font(px, serif) {      // half-pixel size steps (cached strings) so the pop animation scales smoothly
+    var h2 = Math.round(px * 2), k = h2 + (serif ? 100000 : 0), f = fontCache[k];
+    if (!f) f = fontCache[k] = serif ? ('bold ' + (h2 / 2) + "px Georgia, 'Palatino Linotype', 'Times New Roman', serif") : ('800 ' + (h2 / 2) + "px 'Segoe UI', system-ui, Roboto, 'Helvetica Neue', sans-serif");
+    return f;
+  }
 
   /* ================================================================== public API */
   V.init = function (sc, cam, rend) {
@@ -2244,7 +2438,7 @@
     try { var gl = renderer.getContext(), rg = gl.getParameter(gl.ALIASED_POINT_SIZE_RANGE); if (rg && rg[1]) maxPS = min(1024, rg[1]); } catch (e2) { /* ignore */ }
     var pU = { uAtlas: { value: sprTex }, uScale: { value: 1000 }, uMaxPS: { value: maxPS } };
     V._pU = pU;
-    PN = new PSys(900, 120, false, pU); PA = new PSys(2100, 520, true, pU);
+    PN = new PSys(1000, 120, false, pU); PA = new PSys(2860, 520, true, pU);
     root.add(PN.mesh); root.add(PA.mesh);
     var fU = { uTime: U_TIME, uNoise: { value: noise } }, gU = { uAtlas: { value: decTex } };
     var gGeo = new THREE.BufferGeometry();
@@ -2365,6 +2559,7 @@
     vh = vh < 0.7 ? 0.7 : vh > 2.2 ? 2.2 : vh;
     ctx.save();
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round'; ctx.miterLimit = 2;
+    var dpr = window.devicePixelRatio || 1, hasLS = 'letterSpacing' in ctx; if (!(dpr >= 1)) dpr = 1; if (dpr > 3) dpr = 3;
     for (var pass = 0; pass < 2; pass++) {              // dots first, so real hits sit on top
       for (i = 0; i < texts.length; i++) {
         o = texts[i]; if (!o.on || (o.dot ? 0 : 1) !== pass) continue;
@@ -2375,15 +2570,18 @@
         if (!p || p.vis === false) continue;
         var s = p.s === undefined ? 1 : p.s; s = s < 0.6 ? 0.6 : s > 1.6 ? 1.6 : s;
         var pop, pt = o.t / 0.16, crit = o.kind === 'crit';
-        if (pt < 1) { pop = crit ? (2.1 - 1.1 * outBack(pt)) : (1.55 - 0.55 * outCubic(pt)); } else pop = 1 + (crit ? 0.05 * sin((o.t - 0.16) * 14) * max(0, 1 - (o.t - 0.16) * 3) : 0);
+        if (pt < 1) { pop = crit ? (2.1 - 1.1 * outBack(pt)) : (0.55 + 0.45 * outBack(pt) + 0.16 * sin(pt * PI)); } else pop = 1 + (crit ? 0.05 * sin((o.t - 0.16) * 14) * max(0, 1 - (o.t - 0.16) * 3) : 0);
         var a = min(1, o.t * 14) * (1 - smooth(0.62, 1, k)); if (o.dot) a *= 0.72;
         if (a <= 0.01) continue;
         var so = (0.5 + 0.5 * s) * vh, px = o.px * (0.45 + 0.55 * s) * pop * vh, X = p.x + (o.ox + o.drift * k) * so, Y = p.y - (o.oy + rise * 0.45) * so;
+        var serif = o.kind !== 'cc' && o.kind !== 'immune' && o.kind !== 'info' && o.kind !== 'absorb', bev = max(1, Math.round(px * 0.05 * dpr)) / dpr;
+        X = Math.round(X * dpr) / dpr; Y = Math.round(Y * dpr) / dpr;          // whole device pixels: no shimmer while floating
         ctx.globalAlpha = a;
-        ctx.font = font(px, o.kind !== 'cc' && o.kind !== 'immune' && o.kind !== 'info' && o.kind !== 'absorb');
-        ctx.lineWidth = max(2.5, px * 0.2); ctx.strokeStyle = 'rgba(12,8,6,0.92)';
-        ctx.strokeText(o.str, X, Y);
-        if (crit) { ctx.lineWidth = max(1.2, px * 0.07); ctx.strokeStyle = '#7a1c00'; ctx.strokeText(o.str, X, Y); }
+        ctx.font = font(px, serif);
+        if (hasLS) ctx.letterSpacing = serif ? '0px' : (o.kind === 'cc' ? '1px' : '0.5px');
+        ctx.lineWidth = max(3, px * 0.2); ctx.strokeStyle = 'rgba(0,0,0,0.42)'; ctx.strokeText(o.str, X, Y + bev * 2);      // soft drop shadow
+        ctx.lineWidth = max(2.5, px * 0.16); ctx.strokeStyle = crit ? '#3d0c00' : 'rgba(14,10,8,0.96)'; ctx.strokeText(o.str, X, Y + bev * 0.5);   // outline
+        ctx.fillStyle = o.K.c2; ctx.fillText(o.str, X, Y + bev);            // lower bevel
         ctx.fillStyle = o.K.c; ctx.fillText(o.str, X, Y);
         if (crit && pt < 1.6) { ctx.globalAlpha = a * max(0, 1 - pt / 1.6) * 0.8; ctx.fillStyle = '#fff6d8'; ctx.fillText(o.str, X, Y); }
       }

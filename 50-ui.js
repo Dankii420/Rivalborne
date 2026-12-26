@@ -838,6 +838,7 @@
     for (i = 0; i < PAGES.length; i++) if (PAGES[i][0] === name) ok = true;
     if (!ok) name = 'play';
     var was = page; page = name;
+    if (was !== name && M) { try { G.Audio && G.Audio.play('tab', { vol: 0.5 }); } catch (e) {} }
     if (sel.page !== name) { sel.page = name; savePrefs(); }
     if (!M) return;
     if (name === 'ranks' && G.Ranks && G.Ranks.show) { try { G.Ranks.show(M.pages.ranks); } catch (e) { /* ignore */ } }

@@ -5,11 +5,11 @@
   var canvas, overlay, octx, uiRoot, renderer, scene, camera;
   var keys = {}, lastCfg = null, last = 0, ema = 16, slowT = 0, graceT = 5;
   var quality = 1, pixelScale = 1, maxPx = 2.1e6, gfx = 1, gfxBtn = null, gfxT = 0, cssW = 1, cssH = 1, dpr = 1;
-  var GFX = [{ name: 'Minimum', q: 0, px: 0.45e6, sc: 0.5 }, { name: 'Low', q: 0, px: 1.0e6, sc: 0.75 }, { name: 'Medium', q: 1, px: 2.1e6, sc: 1 }, { name: 'High', q: 2, px: 3.4e6, sc: 1 }];
+  var GFX = [{ name: 'Minimum', q: 0, px: 0.45e6, sc: 0.5 }, { name: 'Low', q: 0, px: 1.0e6, sc: 0.75 }, { name: 'Medium', q: 1, px: 2.1e6, sc: 1 }, { name: 'High', q: 2, px: 3.4e6, sc: 1 }, { name: 'Ultra', q: 2, px: 8.4e6, sc: 1 }];
   gfx = 2;
-  try { var sg = parseInt(localStorage.getItem('aca_gfx2'), 10); if (sg >= 0 && sg <= 3) gfx = sg; } catch (e) { }
+  try { var sg = parseInt(localStorage.getItem('aca_gfx2'), 10); if (sg >= 0 && sg <= 4) gfx = sg; } catch (e) { }
   quality = GFX[gfx].q; maxPx = GFX[gfx].px; pixelScale = GFX[gfx].sc;
-  var warned = {}, gfxNote = null, lowFpsT = 0, sens = 1;
+  var warned = {}, gfxNote = null, lowFpsT = 0, sens = 1, airborne = false, musicT = 0;
   try { var ss = parseFloat(localStorage.getItem('aca_sens')); if (ss >= 0.3 && ss <= 3) sens = ss; } catch (e) { }
   var models = new Map();           // Unit → Chars3D model (or fallback mesh)
   var PROFILE_KEY = 'ashen-crown-arena-profile-v1';
@@ -231,7 +231,7 @@
     keys[code] = true;
     if (e.repeat || !p) return;
     if (SLOT_CODES[code] != null) { G.Input.useSlot(SLOT_CODES[code]); return; }
-    if (code === 'Space') { if (C.jump(p) && G.Net && G.Net.active) G.Net.send({ t: 'jump' }); return; }
+    if (code === 'Space') { if (C.jump(p)) { if (G.Net && G.Net.active) G.Net.send({ t: 'jump' }); safe('audio', function () { G.Audio && G.Audio.play('jump', { vol: 0.5 }); }); airborne = true; } return; }
     if (code === 'Tab') {
       var es = C.enemies(p).sort(function (a, b) { return G.dist(p, a) - G.dist(p, b); });
       if (es.length) { var k = es.indexOf(p.target); p.target = es[(k + 1) % es.length]; }
@@ -490,7 +490,7 @@
     graceT = 3;
   }
   function setGfx(level, save) {
-    gfx = G.clamp(level, 0, 3);
+    gfx = G.clamp(level, 0, GFX.length - 1);
     quality = GFX[gfx].q; maxPx = GFX[gfx].px; pixelScale = GFX[gfx].sc;
     Object.keys(scenes).forEach(function (id) { var mod = arenaFor(id); if (mod) safe('arena.quality', function () { mod.setQuality(quality); }); });
     if (save) { try { localStorage.setItem('aca_gfx2', String(gfx)); } catch (e) { } }
@@ -513,7 +513,7 @@
     gfxBtn.style.cssText = 'position:fixed;left:8px;bottom:8px;z-index:65;pointer-events:auto;cursor:pointer;font:600 11px system-ui,sans-serif;color:#d8cdb4;background:rgba(18,15,22,.82);border:1px solid #6d5a2c;border-radius:4px;padding:5px 9px;opacity:.85';
     gfxBtn.title = 'Click to change graphics quality';
     gfxBtn.style.display = 'none';
-    gfxBtn.addEventListener('click', function () { setGfx((gfx + 1) % 4, true); slowT = 0; graceT = 6; gfxBtn.blur(); });
+    gfxBtn.addEventListener('click', function () { setGfx((gfx + 1) % GFX.length, true); slowT = 0; graceT = 6; gfxBtn.blur(); });
     document.body.appendChild(gfxBtn);
     // which graphics chip is the browser really using? Software rendering is the usual cause of single-digit fps.
     try {
@@ -549,6 +549,21 @@
     renderer.render(scene, camera);
     drawOverlay(S, t);
     if (S.phase !== 'menu' && G.UI) safe('ui.update', function () { G.UI.update(S, dt, t); });
+    // landing thud + music intensity that follows the fight (calm in the countdown, rising as health bars drop)
+    var pl = S.player;
+    if (airborne && pl && !(pl.jz > 0)) { airborne = false; safe('audio', function () { G.Audio && G.Audio.play('land', { vol: 0.5 }); }); }
+    musicT -= raw;
+    if (musicT <= 0 && G.Audio && G.Audio.setIntensity) {
+      musicT = 0.5;
+      var inten = 0.3;
+      if (S.phase === 'prep') inten = 0.2;
+      else if (S.phase === 'fight') {
+        var lowest = 1;
+        for (var ui = 0; ui < S.units.length; ui++) { var uu = S.units[ui]; if (uu.alive) lowest = Math.min(lowest, uu.hp / uu.maxHp); }
+        inten = G.clamp(0.45 + 0.6 * (1 - lowest), 0, 1);
+      } else if (S.phase === 'over') inten = 0.15;
+      safe('audio.intensity', function () { G.Audio.setIntensity(inten); });
+    }
     if (S.demo && S.sim === 'over' && S.phaseT > 5) startDemo();
     if (!S.demo && S.sim === 'over' && !S.resultShown && S.phaseT > 2.8) finishMatch(S);
 

@@ -204,6 +204,7 @@
     var ctx = { stealth: u.stealth };
     if (u.stealth && !ab.keepStealth) breakStealth(u);
     lockAnim(u, ab.anim === 'attack' || ab.cast > 0 ? 'attack' : 'cast', ab.anim === 'attack' ? 0.42 : 0.34);
+    u.animAb = ab.id;      // which ability the current attack/cast animation belongs to (for ability-specific animation)
     if (t && t !== u) face(u, t);
     u.lastAct = ab.id;
     if (ab.target === 'enemy' && hasFx(ab, 'dmg')) u.autoOn = true;     // attacking starts auto-attack
@@ -520,7 +521,7 @@
       dr: { stun: { n: 0, t: 0 }, incap: { n: 0, t: 0 }, root: { n: 0, t: 0 } },
       move: { x: 0, y: 0 }, deadT: 0, scale: 1,
       swingT: 0.6, animLock: 0, lockAnim: null, dash: null, z: 0, jz: 0, gz: 0, vz: 0, tp: 0, human: false, stam: 100, stamT: 0, rollT: 0, rollDur: 0.42, rollYaw: 0, fearT: 0, fearA: 0,
-      autoOn: false, brain: null, lastHitBy: null, lastHurt: -99, lastDealt: -99, oocT: 0, lastAct: null, queued: null
+      autoOn: false, animAb: null, brain: null, lastHitBy: null, lastHurt: -99, lastDealt: -99, oocT: 0, lastAct: null, queued: null
     };
   }
 
@@ -751,7 +752,7 @@
       if (dd <= au.range + 6 && (au.kind === 'melee' || C.los(u.x, u.y, tg.x, tg.y))) {
         u.swingT = au.swing;
         face(u, tg);
-        if (u.animLock <= 0) lockAnim(u, 'attack', 0.36);
+        if (u.animLock <= 0) { lockAnim(u, 'attack', 0.36); u.animAb = 'auto'; }
         if (au.kind === 'melee') {
           emit('melee', { u: u, target: tg, ab: 'auto' });
           sfxAb('auto_' + u.cls, 'launch', u);

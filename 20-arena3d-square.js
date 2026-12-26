@@ -8,7 +8,7 @@
   var G = window.G = window.G || {};
   var A = G.Arena3D = {};
   var RX = 820, RZ = 820, TAU = Math.PI * 2, PI = Math.PI, Q4 = Math.PI / 4;   // RX/RZ = floor half extents (re-read from G.ARENA in build)
-  var T3 = window.THREE;
+  var T3 = window.THREE, MAXA = 8;
 
   // ------------------------------------------------------------------ small helpers
   function rng(seed) {
@@ -26,7 +26,24 @@
     var t = new T3.CanvasTexture(cv);
     if (srgb) t.encoding = T3.sRGBEncoding;
     if (repeat) { t.wrapS = t.wrapT = T3.RepeatWrapping; }
-    t.anisotropy = 8; return t;
+    t.anisotropy = MAXA; t.minFilter = T3.LinearMipmapLinearFilter; t.magFilter = T3.LinearFilter; t.generateMipmaps = true; return t;
+  }
+  /* Sobel pass: height canvas (red channel) -> tangent-space normal map canvas. k = slope gain. */
+  function normalFromHeight(cv, k, wrap) {
+    var w = cv.width, h = cv.height, src = cv.getContext('2d').getImageData(0, 0, w, h).data, out = canvas(w, h), oc = out.getContext('2d');
+    var id = oc.createImageData(w, h), d = id.data, H = new Float32Array(w * h), i, x, y;
+    for (i = 0; i < w * h; i++) H[i] = src[i * 4];
+    for (y = 0; y < h; y++) {
+      var ym = y > 0 ? y - 1 : (wrap ? h - 1 : 0), yp = y < h - 1 ? y + 1 : (wrap ? 0 : h - 1), r0 = ym * w, r1 = y * w, r2 = yp * w;
+      for (x = 0; x < w; x++) {
+        var xm = x > 0 ? x - 1 : (wrap ? w - 1 : 0), xp = x < w - 1 ? x + 1 : (wrap ? 0 : w - 1);
+        var dx = (H[r0 + xp] + 2 * H[r1 + xp] + H[r2 + xp]) - (H[r0 + xm] + 2 * H[r1 + xm] + H[r2 + xm]);
+        var dy = (H[r2 + xm] + 2 * H[r2 + x] + H[r2 + xp]) - (H[r0 + xm] + 2 * H[r0 + x] + H[r0 + xp]);
+        var nx = -dx * k, ny = dy * k, il = 127.5 / Math.sqrt(nx * nx + ny * ny + 1), q = (r1 + x) * 4;
+        d[q] = 127.5 + nx * il; d[q + 1] = 127.5 + ny * il; d[q + 2] = 127.5 + il; d[q + 3] = 255;
+      }
+    }
+    oc.putImageData(id, 0, 0); return out;
   }
 
   var FX_STONE = [0, 0, 0, 1], FX_FLAT = [0, 0, 0, 0];
@@ -44,7 +61,7 @@
   Batch.prototype.add = function (geo, m, color, o) {
     o = o || {};
     var inOnly = o.inOnly || this.inOnly;
-    var g = geo.index ? geo.toNonIndexed() : geo;
+    var g = geo.index ? (geo.userData._ni || (geo.userData._ni = geo.toNonIndexed())) : geo;      // cached: toNonIndexed is the slow part of batching
     var P = g.attributes.position, N = g.attributes.normal, U = g.attributes.uv;
     var col = (color && color.isColor) ? color : lin(color == null ? 0xffffff : color);
     var fx = o.fx || FX_STONE, ao = o.ao, uvr = o.uv, sw = o.sway;
@@ -82,7 +99,6 @@
         } else this.f.push(fx[0], fx[1], fx[2], fx[3]);
       }
     }
-    if (geo.index) g.dispose();
     return this;
   };
   Batch.prototype.quad = function (a, b, c, d, n, col, uv, fx) {   // a,b,c,d: [x,y,z] CCW ; n: [x,y,z] or per-vertex array of 4
@@ -199,8 +215,9 @@
   }
 
   function makeStoneTex() {
-    var s = 512, cv = canvas(s, s), c = cv.getContext('2d'), R = rng(77);
-    c.fillStyle = '#b8b2a8'; c.fillRect(0, 0, s, s);
+    var s = 512, K = 2, cv = canvas(s * K, s * K), c = cv.getContext('2d'), hv = canvas(s * K, s * K), h = hv.getContext('2d'), R = rng(77);
+    c.scale(K, K); h.scale(K, K);
+    c.fillStyle = '#b8b2a8'; c.fillRect(0, 0, s, s); h.fillStyle = '#909090'; h.fillRect(0, 0, s, s);
     var rows = 8, rh = s / rows;
     for (var r = 0; r < rows; r++) {
       var ws = [], sum = 0; while (sum < s) { var w = 78 + R() * 78; ws.push(w); sum += w; }
@@ -216,23 +233,30 @@
           gr.addColorStop(0, 'rgba(255,250,240,0.20)'); gr.addColorStop(0.18, 'rgba(255,250,240,0)'); gr.addColorStop(0.75, 'rgba(0,0,0,0)'); gr.addColorStop(1, 'rgba(0,0,0,0.22)');
           c.fillStyle = gr; c.fillRect(bx, y, w2, rh);
           c.strokeStyle = 'rgba(52,45,40,0.9)'; c.lineWidth = 3.2; c.strokeRect(bx, y, w2, rh);
+          var hg = (150 + ((i * 5 + r * 3) % 4) * 14 + R() * 18) | 0; h.fillStyle = 'rgb(' + hg + ',' + hg + ',' + hg + ')'; h.fillRect(bx, y, w2, rh);
+          h.strokeStyle = 'rgba(70,70,70,0.45)'; h.lineWidth = 8; h.strokeRect(bx, y, w2, rh); h.strokeStyle = '#262626'; h.lineWidth = 3.4; h.strokeRect(bx, y, w2, rh);
           c.strokeStyle = 'rgba(255,250,235,0.22)'; c.lineWidth = 1.2; c.beginPath(); c.moveTo(bx + 3, y + rh - 3); c.lineTo(bx + 3, y + 3.5); c.lineTo(bx + w2 - 3, y + 3.5); c.stroke();
         }
         x += w2;
       }
     }
     for (i = 0; i < 9000; i++) { c.fillStyle = R() < 0.5 ? 'rgba(30,25,20,' + (0.04 + R() * 0.10) + ')' : 'rgba(255,250,240,' + (0.04 + R() * 0.08) + ')'; var d = 0.8 + R() * 2.4; c.fillRect(R() * s, R() * s, d, d); }
-    for (i = 0; i < 70; i++) { c.fillStyle = 'rgba(35,28,22,' + (0.18 + R() * 0.2) + ')'; c.beginPath(); c.ellipse(R() * s, R() * s, 1.5 + R() * 4, 1 + R() * 2.5, R() * 3, 0, TAU); c.fill(); }
+    for (i = 0; i < 70; i++) { c.fillStyle = 'rgba(35,28,22,' + (0.18 + R() * 0.2) + ')'; var ex = R() * s, ey = R() * s, ea = 1.5 + R() * 4, eb = 1 + R() * 2.5, er = R() * 3; c.beginPath(); c.ellipse(ex, ey, ea, eb, er, 0, TAU); c.fill(); h.fillStyle = 'rgba(40,40,40,0.75)'; h.beginPath(); h.ellipse(ex, ey, ea, eb, er, 0, TAU); h.fill(); }
+    for (i = 0; i < 260; i++) { h.fillStyle = R() < 0.6 ? 'rgba(50,50,50,0.5)' : 'rgba(225,225,225,0.4)'; h.beginPath(); h.arc(R() * s, R() * s, 0.6 + R() * 1.6, 0, TAU); h.fill(); }
     for (i = 0; i < 14; i++) {   // cracks
-      var cx = 40 + R() * (s - 80), cy = 40 + R() * (s - 80), an = R() * TAU; c.strokeStyle = 'rgba(40,32,26,0.55)'; c.lineWidth = 1.1; c.beginPath(); c.moveTo(cx, cy);
-      for (var j = 0; j < 7; j++) { an += (R() - 0.5) * 1.4; cx += Math.cos(an) * 7; cy += Math.sin(an) * 7; c.lineTo(cx, cy); } c.stroke();
+      var cx = 40 + R() * (s - 80), cy = 40 + R() * (s - 80), an = R() * TAU; c.strokeStyle = 'rgba(40,32,26,0.55)'; c.lineWidth = 1.1; c.beginPath(); c.moveTo(cx, cy); h.beginPath(); h.moveTo(cx, cy);
+      for (var j = 0; j < 7; j++) { an += (R() - 0.5) * 1.4; cx += Math.cos(an) * 7; cy += Math.sin(an) * 7; c.lineTo(cx, cy); h.lineTo(cx, cy); } c.stroke(); h.strokeStyle = '#1c1c1c'; h.lineWidth = 1.5; h.stroke();
     }
     for (i = 0; i < 26; i++) {   // rain streaks / weathering
       var sx = R() * s, sy = R() * s, sl = 50 + R() * 110, g2 = c.createLinearGradient(0, sy, 0, sy + sl);
       g2.addColorStop(0, 'rgba(30,24,20,0.16)'); g2.addColorStop(1, 'rgba(30,24,20,0)'); c.fillStyle = g2; c.fillRect(sx, sy, 3 + R() * 9, sl);
     }
-    c.globalAlpha = 0.30; c.globalCompositeOperation = 'overlay'; c.drawImage(noiseCanvas(256, 5, 4), 0, 0, s, s); c.globalAlpha = 1; c.globalCompositeOperation = 'source-over';
-    return mkTex(cv, true, true);
+    var nz = noiseCanvas(256, 5, 4);
+    c.globalAlpha = 0.30; c.globalCompositeOperation = 'overlay'; c.drawImage(nz, 0, 0, s, s);
+    c.setTransform(1, 0, 0, 1, 0, 0); c.globalAlpha = 0.22; c.fillStyle = c.createPattern(nz, 'repeat'); c.fillRect(0, 0, s * K, s * K); c.globalAlpha = 1; c.globalCompositeOperation = 'source-over';
+    h.globalCompositeOperation = 'overlay'; h.globalAlpha = 0.5; h.drawImage(nz, 0, 0, s, s);
+    h.setTransform(1, 0, 0, 1, 0, 0); h.globalAlpha = 0.42; h.fillStyle = h.createPattern(nz, 'repeat'); h.fillRect(0, 0, s * K, s * K);
+    return { map: mkTex(cv, true, true), nrm: mkTex(normalFromHeight(hv, 0.0042, true), false, true) };
   }
 
   function glyph(c, x, y, r, R, lw) {       // an original angular rune made of a few strokes
@@ -273,7 +297,7 @@
     c.bezierCurveTo(x - r * 0.75, y + r * 0.9, x - r * 0.9, y - r * 0.1, x - r * 0.25, y - r * 0.35); c.bezierCurveTo(x - r * 0.1, y - r * 0.1, x + r * 0.1, y - r * 0.5, x, y - r); c.closePath(); c.fillStyle = fill; c.fill();
   }
   function makeBannerTex() {
-    var cv = canvas(512, 256), c = cv.getContext('2d');
+    var cv = canvas(1024, 512), c = cv.getContext('2d'); c.scale(2, 2);
     var defs = [['#1d4f96', '#3f86d6', '#0f2c5c'], ['#8e1f1a', '#d04a36', '#551010'], ['#4a235f', '#7a3f96', '#2a1238']];
     for (var i = 0; i < 3; i++) {
       var x0 = i * 160, d = defs[i];
@@ -297,6 +321,13 @@
       c.globalCompositeOperation = 'destination-out'; c.beginPath(); c.moveTo(x0 + 24, 257); c.lineTo(x0 + 80, 206); c.lineTo(x0 + 136, 257); c.closePath(); c.fill();
       c.fillRect(x0, 0, 3, 256); c.fillRect(x0 + 157, 0, 3, 256);
       c.globalCompositeOperation = 'source-over';
+      // gold hem + tassel fringe along the swallowtail
+      c.strokeStyle = '#d9b45c'; c.lineWidth = 3; c.lineJoin = 'miter'; c.beginPath(); c.moveTo(x0 + 22, 256); c.lineTo(x0 + 80, 203.5); c.lineTo(x0 + 138, 256); c.stroke();
+      c.lineWidth = 1.6; c.lineCap = 'round';
+      for (k = 0; k < 19; k++) { var fxp = x0 + 26 + k * 6, fyp = 204 + Math.abs(fxp - (x0 + 80)) * (52.5 / 58); c.strokeStyle = k % 2 ? '#f0d488' : '#b88f3a'; c.beginPath(); c.moveTo(fxp, fyp); c.lineTo(fxp, Math.min(255, fyp + 9)); c.stroke(); }
+      // woven diaper pattern (subtle) + top rod sleeve
+      c.globalAlpha = 0.07; c.strokeStyle = '#fff'; c.lineWidth = 0.8; c.beginPath(); for (k = -8; k < 16; k++) { c.moveTo(x0 + 18 + k * 12, 34); c.lineTo(x0 + 18 + k * 12 + 110, 200); c.moveTo(x0 + 142 - k * 12, 34); c.lineTo(x0 + 142 - k * 12 - 110, 200); } c.save(); c.beginPath(); c.rect(x0 + 18, 34, 124, 30); c.rect(x0 + 18, 150, 124, 44); c.clip(); c.beginPath(); for (k = -8; k < 16; k++) { c.moveTo(x0 + 18 + k * 12, 34); c.lineTo(x0 + 18 + k * 12 + 110, 200); c.moveTo(x0 + 142 - k * 12, 34); c.lineTo(x0 + 142 - k * 12 - 110, 200); } c.stroke(); c.restore(); c.globalAlpha = 1;
+      c.fillStyle = 'rgba(0,0,0,0.35)'; c.fillRect(x0 + 3, 0, 154, 7); c.fillStyle = '#c9a44e'; c.fillRect(x0 + 3, 6, 154, 2);
     }
     c.fillStyle = '#fff'; c.fillRect(480, 0, 32, 256);
     var t = mkTex(cv, true, false); return t;
@@ -306,9 +337,13 @@
   var FLOOR_HX = 840, FLOOR_HZ = 420;
   function paintFloor(q, torchPts) {
     var W = q >= 2 ? 4096 : 2048, H = Math.round(W * FLOOR_HZ / FLOOR_HX), S = W / (FLOOR_HX * 2);
-    var cv = canvas(W, H), c = cv.getContext('2d'), bw = Math.min(W, 2048), bS = bw / (FLOOR_HX * 2);
+    var cv = canvas(W, H), c = cv.getContext('2d'), bw = q >= 2 ? 2048 : 1024, bS = bw / (FLOOR_HX * 2);
     var bh = Math.round(bw * FLOOR_HZ / FLOOR_HX), bv = canvas(bw, bh), b = bv.getContext('2d'), R = rng(2024), i, k;
     c.setTransform(S, 0, 0, S, W / 2, H / 2); b.setTransform(bS, 0, 0, bS, bw / 2, bh / 2);
+    var mw = 1024, mh = Math.round(mw * FLOOR_HZ / FLOOR_HX), mv = canvas(mw, mh), mr = mv.getContext('2d'), BR = 'rgb(0,104,150)';   // G = roughness, B = metalness
+    mr.setTransform(mw / (FLOOR_HX * 2), 0, 0, mw / (FLOOR_HX * 2), mw / 2, mh / 2); mr.fillStyle = 'rgb(0,240,0)'; mr.fillRect(-FLOOR_HX, -FLOOR_HZ, FLOOR_HX * 2, FLOOR_HZ * 2);
+    function isBrass(col) { return col === '#8d7448' || col === '#7b6540' || col === '#8a7046'; }
+    function relief(g, w) { g.strokeStyle = 'rgba(215,215,215,0.85)'; g.lineWidth = w + 1.5; g.stroke(); g.strokeStyle = '#f4f4f4'; g.lineWidth = Math.max(0.8, w - 1.2); g.stroke(); }
     c.fillStyle = '#7c6a51'; c.fillRect(-FLOOR_HX, -FLOOR_HZ, FLOOR_HX * 2, FLOOR_HZ * 2);
     b.fillStyle = '#868686'; b.fillRect(-FLOOR_HX, -FLOOR_HZ, FLOOR_HX * 2, FLOOR_HZ * 2);
     function blob(x, y, r, col, a) { var g = c.createRadialGradient(x, y, 0, x, y, r); g.addColorStop(0, 'rgba(' + col + ',' + a + ')'); g.addColorStop(1, 'rgba(' + col + ',0)'); c.fillStyle = g; c.fillRect(x - r, y - r, r * 2, r * 2); }
@@ -350,7 +385,9 @@
         gv = (160 + R() * 40) | 0; b.fillStyle = 'rgb(' + gv + ',' + gv + ',' + gv + ')'; b.fill(pp); b.strokeStyle = '#2c2c2c'; b.lineWidth = 2.2; b.stroke(pp);
       }
     }
-    function ringStroke(r, w, col) { c.strokeStyle = col; c.lineWidth = w; c.beginPath(); c.arc(0, 0, r, 0, TAU); c.stroke(); }
+    function ringStroke(r, w, col) { c.strokeStyle = col; c.lineWidth = w; c.beginPath(); c.arc(0, 0, r, 0, TAU); c.stroke();
+      if (isBrass(col)) { mr.strokeStyle = BR; mr.lineWidth = w; mr.beginPath(); mr.arc(0, 0, r, 0, TAU); mr.stroke(); b.beginPath(); b.arc(0, 0, r, 0, TAU); relief(b, w);
+        c.strokeStyle = 'rgba(255,236,180,0.35)'; c.lineWidth = Math.max(0.6, w * 0.22); c.beginPath(); c.arc(0, 0, r - w * 0.22, 0, TAU); c.stroke(); c.strokeStyle = 'rgba(30,20,8,0.4)'; c.beginPath(); c.arc(0, 0, r + w * 0.3, 0, TAU); c.stroke(); } }
     ringStroke(324, 7, '#2a2622'); ringStroke(324, 3.4, '#8d7448'); ringStroke(228, 4.5, '#2a2622'); ringStroke(228, 2, '#8d7448');
     // radial brass strips to the wall + medallions
     for (i = 0; i < 16; i++) {
@@ -359,6 +396,7 @@
       c.strokeStyle = lg; c.lineWidth = 5; c.beginPath(); c.moveTo(ca * 328, sa * 328); c.lineTo(ca * te, sa * te); c.stroke();
       lg = c.createLinearGradient(ca * 330, sa * 330, ca * te, sa * te); lg.addColorStop(0, 'rgba(141,116,72,0.85)'); lg.addColorStop(1, 'rgba(141,116,72,0.0)');
       c.strokeStyle = lg; c.lineWidth = 2; c.stroke();
+      var te2 = 330 + (te - 330) * 0.7; mr.strokeStyle = BR; mr.lineWidth = 2; mr.beginPath(); mr.moveTo(ca * 328, sa * 328); mr.lineTo(ca * te2, sa * te2); mr.stroke(); b.beginPath(); b.moveTo(ca * 328, sa * 328); b.lineTo(ca * te2, sa * te2); relief(b, 2);
     }
     var Rg = rng(99);
     // --- square border inlay: paved band + brass strips following the walls, corner medallions, inner brass square
@@ -372,7 +410,9 @@
       n = Math.round(2 * z1 / 46);
       for (j = 0; j <= n; j++) { var jz = -z1 + 2 * z1 * j / n; [c, b].forEach(function (g) { g.moveTo(-x1, jz); g.lineTo(-x0, jz); g.moveTo(x0, jz); g.lineTo(x1, jz); }); }
       c.stroke(); b.stroke();
-      [[e1, 6, '#2a2622'], [e1, 2.8, '#8d7448'], [e0, 6, '#2a2622'], [e0, 2.8, '#8d7448'], [0.63, 4.5, '#2a2622'], [0.63, 2, '#8d7448']].forEach(function (d) { c.strokeStyle = d[2]; c.lineWidth = d[1]; c.strokeRect(-RX * d[0], -RZ * d[0], RX * 2 * d[0], RZ * 2 * d[0]); });
+      [[e1, 6, '#2a2622'], [e1, 2.8, '#8d7448'], [e0, 6, '#2a2622'], [e0, 2.8, '#8d7448'], [0.63, 4.5, '#2a2622'], [0.63, 2, '#8d7448']].forEach(function (d) { c.strokeStyle = d[2]; c.lineWidth = d[1]; c.strokeRect(-RX * d[0], -RZ * d[0], RX * 2 * d[0], RZ * 2 * d[0]);
+        if (isBrass(d[2])) { mr.strokeStyle = BR; mr.lineWidth = d[1]; mr.strokeRect(-RX * d[0], -RZ * d[0], RX * 2 * d[0], RZ * 2 * d[0]); c.strokeStyle = 'rgba(255,236,180,0.35)'; c.lineWidth = 0.7; c.strokeRect(-RX * d[0] + 0.6, -RZ * d[0] + 0.6, RX * 2 * d[0] - 1.2, RZ * 2 * d[0] - 1.2); } });
+      [e1, e0, 0.63].forEach(function (e) { b.beginPath(); b.rect(-RX * e, -RZ * e, RX * 2 * e, RZ * 2 * e); relief(b, 2.6); });
       b.strokeStyle = '#3a3a3a'; b.lineWidth = 3; b.strokeRect(-x1, -z1, 2 * x1, 2 * z1); b.strokeRect(-x0, -z0, 2 * x0, 2 * z0);
       var em = (e0 + e1) / 2, Rc = rng(321);
       for (j = 0; j < 4; j++) {
@@ -395,6 +435,7 @@
     // --- central emblem: crown + sunburst + rune rings
     c.fillStyle = '#34323a'; c.beginPath(); c.arc(0, 0, 150, 0, TAU); c.fill();
     b.fillStyle = '#b4b4b4'; b.beginPath(); b.arc(0, 0, 150, 0, TAU); b.fill();
+    mr.fillStyle = 'rgb(0,150,36)'; mr.beginPath(); mr.arc(0, 0, 150, 0, TAU); mr.fill();
     ringStroke(141, 16, '#7b6540'); ringStroke(149.5, 2, '#1d1a18'); ringStroke(132.5, 1.6, '#1d1a18'); ringStroke(141, 1, 'rgba(240,220,160,0.35)');
     for (i = 0; i < 48; i++) { an = i / 48 * TAU; c.fillStyle = '#2a2622'; c.beginPath(); c.arc(Math.cos(an) * 141, Math.sin(an) * 141, 1.8, 0, TAU); c.fill(); }
     ringStroke(119, 22, '#26242b'); ringStroke(107.5, 1.2, '#8d7448'); ringStroke(130.5, 1.2, '#8d7448');
@@ -407,6 +448,8 @@
     }
     c.fillStyle = '#25232a'; c.beginPath(); c.arc(0, 0, 52, 0, TAU); c.fill(); ringStroke(52, 4, '#8a7046'); ringStroke(46, 1, 'rgba(240,220,160,0.4)');
     drawCrown(c, 0, 2, 58, '#b09458', '#4e3d1e');
+    drawCrown(b, 0, 2, 58, '#e6e6e6', '#707070'); drawCrown(mr, 0, 2, 58, BR, BR);
+    b.strokeStyle = '#e0e0e0'; b.lineWidth = 3; b.beginPath(); b.arc(0, 0, 52, 0, TAU); b.stroke(); b.strokeStyle = '#6a6a6a'; b.lineWidth = 1.5; b.beginPath(); b.arc(0, 0, 107.5, 0, TAU); b.stroke(); b.beginPath(); b.arc(0, 0, 130.5, 0, TAU); b.stroke();
     c.fillStyle = '#b09458'; drawStar4(c, 0, -31, 7, '#cdb47a');
     // --- team start circles
     [[-(RX - 170), '74,150,230', 0], [RX - 170, '226,92,72', 1]].forEach(function (d) {
@@ -459,6 +502,12 @@
     // --- sand drifts against the wall, wall AO, pillar AO
     var ringP = ringParams(-30, 260);
     for (i = 0; i < ringP.length; i++) { var o2 = -10 - R() * 70, pa = ringP[i]; var dp = P(pa, o2, 0); blob(dp[0], dp[2], 34 + R() * 60, R() < 0.7 ? '152,130,98' : '170,148,112', 0.30 + R() * 0.25); }
+    // sand ripples + mounds in the height field near the walls
+    for (i = 0; i < ringP.length * 3; i++) {
+      var rpa = ringP[i % ringP.length], rn = outN(rpa), rp = P(rpa, -6 - R() * R() * 120, 0), rl = 30 + R() * 60, tx2 = -rn[1], tz2 = rn[0], bend = (R() - 0.5) * 16;
+      b.strokeStyle = i % 2 ? 'rgba(225,225,225,0.30)' : 'rgba(60,60,60,0.26)'; b.lineWidth = 3 + R() * 5; b.lineCap = 'round';
+      b.beginPath(); b.moveTo(rp[0] - tx2 * rl, rp[2] - tz2 * rl); b.quadraticCurveTo(rp[0] - rn[0] * bend, rp[2] - rn[1] * bend, rp[0] + tx2 * rl, rp[2] + tz2 * rl); b.stroke();
+    }
     for (k = 0; k < 16; k++) { c.strokeStyle = 'rgba(16,11,8,0.045)'; c.lineWidth = 10 + k * 7; c.strokeRect(-RX - 4, -RZ - 4, 2 * RX + 8, 2 * RZ + 8); }
     (G.OBSTACLES || []).forEach(function (ob) {
       var g = c.createRadialGradient(ob.x, ob.y, 44, ob.x, ob.y, 118); g.addColorStop(0, 'rgba(12,8,6,0.62)'); g.addColorStop(1, 'rgba(12,8,6,0)'); c.fillStyle = g; c.beginPath(); c.arc(ob.x, ob.y, 120, 0, TAU); c.fill();
@@ -473,12 +522,12 @@
     var nz = noiseCanvas(256, 11, 5);
     c.save(); c.setTransform(1, 0, 0, 1, 0, 0); c.globalCompositeOperation = 'overlay'; c.globalAlpha = 0.34; c.fillStyle = c.createPattern(nz, 'repeat'); c.scale(W / 2048 * 1.7, W / 2048 * 1.7); c.fillRect(0, 0, W, H); c.restore();
     b.save(); b.setTransform(1, 0, 0, 1, 0, 0); b.globalCompositeOperation = 'overlay'; b.globalAlpha = 0.5; b.fillStyle = b.createPattern(nz, 'repeat'); b.fillRect(0, 0, bw, bh); b.restore();
-    return { map: mkTex(cv, true, false), bump: mkTex(bv, false, false), detail: mkTex(noiseCanvas(256, 31, 5), false, true) };
+    return { map: mkTex(cv, true, false), nrm: mkTex(normalFromHeight(bv, 0.0036, false), false, false), mr: mkTex(mv, false, false), detail: mkTex(noiseCanvas(256, 31, 5), false, true) };
   }
 
   // ------------------------------------------------------------------ shader patches
   var U = {
-    time: { value: 0 }, tStone: { value: null }, tRune: { value: null }, tDetail: { value: null },
+    time: { value: 0 }, tStone: { value: null }, tStoneN: { value: null }, nrm: { value: 1 }, tRune: { value: null }, tDetail: { value: null },
     cam: { value: null }, fade: { value: null }, noFade: { value: null }, excite: { value: 0.5 }, px: { value: 800 }, pulse: { value: 1 }
   };
   var FADE_GLSL = [
@@ -489,12 +538,12 @@
 
   function patchStone(mat, fadeUniform, key) {
     mat.onBeforeCompile = function (sh) {
-      sh.uniforms.tStone = U.tStone; sh.uniforms.tRune = U.tRune; sh.uniforms.uTime = U.time; sh.uniforms.uFade = fadeUniform; sh.uniforms.uCam = U.cam; sh.uniforms.uPulse = U.pulse;
+      sh.uniforms.tStone = U.tStone; sh.uniforms.tStoneN = U.tStoneN; sh.uniforms.uNrm = U.nrm; sh.uniforms.tRune = U.tRune; sh.uniforms.uTime = U.time; sh.uniforms.uFade = fadeUniform; sh.uniforms.uCam = U.cam; sh.uniforms.uPulse = U.pulse;
       sh.vertexShader = sh.vertexShader
         .replace('#include <common>', '#include <common>\nattribute vec4 aFx;\nvarying vec3 vWP; varying vec3 vWN; varying vec4 vFx; varying vec2 vUv2;')
         .replace('#include <begin_vertex>', '#include <begin_vertex>\nvWP=(modelMatrix*vec4(transformed,1.0)).xyz; vWN=normalize(mat3(modelMatrix)*objectNormal); vFx=aFx; vUv2=uv;');
       sh.fragmentShader = sh.fragmentShader
-        .replace('#include <common>', '#include <common>\nuniform sampler2D tStone; uniform sampler2D tRune; uniform float uTime; uniform float uPulse;\nvarying vec3 vWP; varying vec3 vWN; varying vec4 vFx; varying vec2 vUv2;\n' + FADE_GLSL)
+        .replace('#include <common>', '#include <common>\nuniform sampler2D tStone; uniform sampler2D tStoneN; uniform float uNrm; uniform sampler2D tRune; uniform float uTime; uniform float uPulse;\nvarying vec3 vWP; varying vec3 vWN; varying vec4 vFx; varying vec2 vUv2;\n' + FADE_GLSL)
         .replace('void main() {', 'void main() {\ncamFade(vWP);')
         .replace('#include <map_fragment>', [
           'vec3 bw=pow(abs(vWN),vec3(4.0)); bw/=(bw.x+bw.y+bw.z);',
@@ -502,6 +551,14 @@
           'vec3 tri=texture2D(tStone,vWP.zy*SC).rgb*bw.x+texture2D(tStone,vWP.xz*SC).rgb*bw.y+texture2D(tStone,vWP.xy*SC).rgb*bw.z;',
           'float texAmt=step(0.9,vFx.a);',
           'diffuseColor.rgb*=mix(vec3(1.0),tri*1.75,texAmt);'
+        ].join('\n'))
+        .replace('#include <normal_fragment_maps>', [
+          '#include <normal_fragment_maps>',
+          'if(texAmt>0.5 && uNrm>0.0){',
+          '  vec2 na=texture2D(tStoneN,vWP.zy*SC).xy*2.0-1.0, nb=texture2D(tStoneN,vWP.xz*SC).xy*2.0-1.0, nc=texture2D(tStoneN,vWP.xy*SC).xy*2.0-1.0;',
+          '  vec3 wpn=vec3(0.0,na.y,na.x)*bw.x+vec3(nb.x,0.0,nb.y)*bw.y+vec3(nc.x,nc.y,0.0)*bw.z;',
+          '  normal=normalize(normal+(viewMatrix*vec4(wpn,0.0)).xyz*uNrm);',
+          '}'
         ].join('\n'))
         .replace('#include <emissivemap_fragment>', 'float gp=0.72+0.28*sin(uTime*1.7+vWP.x*0.013+vWP.z*0.011);\ntotalEmissiveRadiance+=vFx.rgb*(1.0-texAmt)*texture2D(tRune,vUv2).r*gp*uPulse;');
     };
@@ -537,7 +594,7 @@
           'float ph=fract(sin(dot(iPos.xz,vec2(12.9898,78.233)))*43758.5453);',
           'float ph2=fract(ph*7.31);',
           'vec3 skin=mix(vec3(0.60,0.36,0.22),vec3(0.30,0.17,0.10),step(0.7,ph2)); skin=mix(skin,vec3(0.72,0.50,0.36),step(ph2,0.3));',
-          'vColor.xyz=mix(vColor.xyz,skin*0.62,aFx.x); vColor.xyz*=0.45+0.55*clamp(position.y/40.0,0.0,1.0);'
+          'vColor.xyz=mix(vColor.xyz,skin*0.62,aFx.x); vColor.xyz=mix(vColor.xyz,mix(vec3(0.035,0.025,0.02),vec3(0.30,0.20,0.10),fract(ph*3.7))*(0.6+0.8*step(0.85,fract(ph*11.3))),aFx.z); vColor.xyz*=0.45+0.55*clamp(position.y/40.0,0.0,1.0);'
         ].join('\n'))
         .replace('#include <begin_vertex>', [
           '#include <begin_vertex>',
@@ -573,6 +630,16 @@
         'precision highp float;',
         'uniform float uTime; uniform vec3 uSun; uniform vec3 uMoon1; uniform vec3 uMoon2; varying vec3 vDir;',
         NOISE_GLSL,
+        'vec3 stars(vec3 d,float sc,float thr,float amp){ vec3 sp=d*sc; vec3 ip=floor(sp); vec3 fp=fract(sp)-0.5; float r=hash3(ip);',
+        '  vec3 so=(vec3(hash3(ip+1.7),hash3(ip+2.9),hash3(ip+4.3))-0.5)*0.6; float dd=length(fp-so);',
+        '  float st=step(thr,r)*(smoothstep(0.17,0.0,dd)*0.55+smoothstep(0.07,0.0,dd)*1.5);',
+        '  st*=0.62+0.38*sin(uTime*(1.2+r*37.0)+r*91.0); st*=0.25+2.4*pow(fract(r*13.7),2.0);',
+        '  float k=fract(r*5.3); vec3 c=k<0.5?mix(vec3(0.60,0.74,1.0),vec3(1.0),k*2.0):mix(vec3(1.0),vec3(1.0,0.70,0.42),k*2.0-1.0);',
+        '  return c*st*amp; }',
+        'float crater(vec2 q,float seed){ vec2 g=floor(q), f=fract(q); float o=0.0;',
+        '  for(int j=-1;j<=1;j++) for(int i=-1;i<=1;i++){ vec2 c=vec2(float(i),float(j)); float h1=hash(g+c+seed); vec2 p=c+vec2(h1,fract(h1*17.3))*0.8+0.1-f;',
+        '    float r=0.14+0.26*fract(h1*7.7); float dd=length(p)/r; o+=step(0.42,h1)*(smoothstep(0.72,1.0,dd)*smoothstep(1.28,1.0,dd)*0.34*(0.6+0.8*clamp(-p.x/r,-0.5,1.0))-smoothstep(1.0,0.45,dd)*0.20); }',
+        '  return o; }',
         'vec4 moon(vec3 d, vec3 md, float rad, vec3 tint, vec3 ld, float seed){',
         '  vec3 rx=normalize(cross(vec3(0.0,1.0,0.0),md)); vec3 ry=cross(md,rx);',
         '  vec2 q=vec2(dot(d,rx),dot(d,ry))/rad; float r2=dot(q,q); float front=step(0.0,dot(d,md));',
@@ -580,7 +647,8 @@
         '  if(r2<1.0 && front>0.5){',
         '    vec3 n=vec3(q,sqrt(1.0-r2)); float lit=clamp(dot(n,normalize(ld))*0.9+0.42,0.0,1.0);',
         '    float m=fbm(q*2.6+seed); float cr=smoothstep(0.52,0.62,noise(q*5.5+seed*3.0))*0.25;',
-        '    vec3 c=tint*(0.72+0.38*m-cr)*lit; c*=mix(0.72,1.0,sqrt(1.0-r2));',
+        '    float cr2=crater(q*3.1,seed)+0.55*crater(q*6.7+3.0,seed+5.0)+0.3*crater(q*13.0+9.0,seed+2.0);',
+        '    vec3 c=tint*(0.70+0.34*m-cr+cr2*0.75+0.10*(fbm(q*11.0+seed)-0.5))*lit; c*=mix(0.66,1.0,sqrt(1.0-r2));',
         '    float edge=smoothstep(1.0,0.96,r2);',
         '    return vec4(c,edge);',
         '  }',
@@ -602,11 +670,9 @@
         '  float ray=pow(noise(vec2(sa*9.0,uTime*0.04))*0.6+noise(vec2(sa*23.0+4.0,uTime*0.07))*0.4,3.0);',
         '  col+=vec3(1.0,0.62,0.30)*ray*exp(-length(sq)*2.6)*1.5*step(0.0,dot(d,sn))*smoothstep(-0.01,0.05,h);',
         // stars
-        '  vec3 sp=d*170.0; vec3 ip=floor(sp); vec3 fp=fract(sp)-0.5; float r=hash3(ip);',
-        '  vec3 so=(vec3(hash3(ip+1.7),hash3(ip+2.9),hash3(ip+4.3))-0.5)*0.6;',
-        '  float st=step(0.90,r)*smoothstep(0.20,0.02,length(fp-so));',
-        '  st*=0.55+0.45*sin(uTime*(1.2+r*37.0)+r*91.0); st*=0.5+2.0*fract(r*13.7);',
-        '  col+=mix(vec3(0.75,0.85,1.0),vec3(1.0,0.9,0.75),fract(r*5.3))*st*smoothstep(0.03,0.30,h)*(1.0-0.75*g*(1.0-smoothstep(0.1,0.5,h)));',
+        '  float hz=smoothstep(0.03,0.30,h)*(1.0-0.75*g*(1.0-smoothstep(0.1,0.5,h)));',
+        '  col+=(stars(d,170.0,0.90,1.0)+stars(d,340.0,0.84,0.42)+stars(d,84.0,0.972,2.4))*hz;',
+        '  float mb=exp(-pow(dot(d,normalize(vec3(0.52,0.45,0.72)))*3.4,2.0)); col+=mix(vec3(0.16,0.14,0.36),vec3(0.36,0.20,0.34),fbm(d.xz*3.0))*mb*(0.25+0.75*fbm(d.xz*6.0+d.y*4.0))*0.30*hz;',
         // aurora on the dark side of the sky
         '  float ax=atan(-dxz.x*sign(uSun.z)*0.0+d.x,-d.z*sign(uSun.z));',
         '  float am=smoothstep(2.0,0.5,abs(ax))*smoothstep(0.07,0.2,h)*smoothstep(0.75,0.3,h);',
@@ -620,11 +686,17 @@
         '  vec4 m2=moon(d,normalize(uMoon2),0.026,vec3(0.62,0.86,0.95),vec3(0.8,0.3,0.5),7.0);',
         '  col=mix(col+m2.rgb*(1.0-m2.a)*0.4,m2.rgb,m2.a);',
         // cloud bands
+        '  vec2 cp2=d.xz/(hh+0.42); float ci=fbm(cp2*vec2(0.9,2.7)+vec2(uTime*0.0045,uTime*0.002)+7.0);',
+        '  float cim=smoothstep(0.50,0.82,ci)*smoothstep(0.05,0.22,h)*0.40;',
+        '  col=mix(col,mix(vec3(0.30,0.20,0.42),vec3(1.0,0.56,0.36),g*smoothstep(0.55,0.05,h)),cim);',
         '  vec2 cp=d.xz/(hh+0.16); float cl=fbm(cp*vec2(1.3,1.3)+vec2(uTime*0.008,uTime*0.003)); float cl2=fbm(cp*3.1-vec2(uTime*0.012,0.0));',
         '  float cm=smoothstep(0.46,0.74,cl*0.75+cl2*0.25)*smoothstep(0.012,0.07,h)*smoothstep(0.60,0.16,h);',
         '  vec3 cc=mix(vec3(0.16,0.10,0.24),vec3(1.0,0.46,0.22),g*smoothstep(0.34,0.02,h)); cc=mix(cc,vec3(0.36,0.20,0.36),0.25*(1.0-g));',
         '  cc+=vec3(0.9,0.5,0.3)*smoothstep(0.55,0.9,cl2)*0.18*g;',
-        '  col=mix(col,cc,cm*0.82);',
+        '  cc+=vec3(1.0,0.58,0.30)*g*smoothstep(0.0,0.3,cm)*smoothstep(0.7,0.3,cm)*0.45;',
+        '  cc*=0.82+0.36*smoothstep(0.3,0.8,cl2);',
+        '  col=mix(col,cc,cm*0.84);',
+        '  col=mix(col,hor*1.04,exp(-hh*30.0)*0.50);',
         // mountains (two layers of silhouettes)
         '  float m2h=0.022+0.085*fbm(dxz*2.3+3.0)+0.035*pow(noise(dxz*8.0+1.0),3.0);',
         '  float m1h=0.004+0.058*fbm(dxz*4.3+11.0);',
@@ -633,6 +705,13 @@
         '  col=mix(col,farC,smoothstep(m2h+0.0015,m2h-0.0015,h));',
         '  vec3 nearC=mix(vec3(0.085,0.060,0.125),hor*0.30,0.30+0.15*g);',
         '  col=mix(col,nearC,smoothstep(m1h+0.0015,m1h-0.0015,h));',
+        // distant city skyline with lit windows
+        '  float ang=atan(d.z,d.x)*64.0; float bi=floor(ang), bf=fract(ang); float hb=hash(vec2(bi,3.0));',
+        '  float rf=1.0-abs(bf-0.5)*2.0; float bh=step(0.22,hb)*(0.007+0.017*hb*hb+0.006*rf)+step(0.80,hb)*0.030*rf*rf+0.004;',
+        '  float inb=step(h,bh)*step(0.05,bf)*step(bf,0.95);',
+        '  vec3 cityC=mix(vec3(0.075,0.052,0.115),hor*0.26,0.25+0.2*g);',
+        '  vec2 wg=vec2(bf*5.0,h*380.0); float wl=step(0.80,hash(floor(wg)+bi*7.0))*step(0.28,fract(wg.x))*step(fract(wg.x),0.72)*step(0.25,fract(wg.y))*step(fract(wg.y),0.75)*step(0.006,h);',
+        '  col=mix(col,cityC+mix(vec3(1.0,0.62,0.26),vec3(1.0,0.84,0.55),hash(floor(wg)+3.0))*wl*0.85,inb);',
         '  col=mix(col,nearC*0.8,smoothstep(0.0,-0.02,h));',
         '  gl_FragColor=vec4(col,1.0);',
         '}'
@@ -688,6 +767,8 @@
     B.add(cyl(4, 6, 14, 6), mul(m, M(0, y0 + 7 * s, 0, 0, 0, 0, s)), COL.iron, { fx: FX_FLAT });
     B.add(cyl(17, 7, 12, 10, true), mul(m, M(0, y0 + 20 * s, 0, 0, 0, 0, s)), COL.ironL, { fx: FX_FLAT });
     B.add(cyl(18.5, 17, 3, 10, true), mul(m, M(0, y0 + 27 * s, 0, 0, 0, 0, s)), COL.bronze, { fx: FX_FLAT });
+    B.add(cyl(7.6, 7.6, 1.6, 10, true), mul(m, M(0, y0 + 14.2 * s, 0, 0, 0, 0, s)), COL.bronze, { fx: FX_FLAT });
+    for (var lg = 0; lg < 3; lg++) { var lm = mul(m, M(0, y0, 0, lg * TAU / 3 + 0.5, 0, 0, s)); B.add(box(2, 19, 2.4), mul(lm, M(9.5, 9, 0, 0, 0, 0.62)), COL.iron, { fx: FX_FLAT }); B.add(box(5, 1.6, 3.4), mul(lm, M(15.6, 0.8, 0)), COL.iron, { fx: FX_FLAT }); B.add(sph(1.7, 5, 3), mul(lm, M(17.6, 25.5, 0)), COL.gold, { fx: FX_FLAT }); }
     var gl = glow(0xff7a22, 2.2);
     B.add(cyl(16, 16, 1, 10), mul(m, M(0, y0 + 25.5 * s, 0, 0, 0, 0, s)), 0x1a0a04, gl);
     _v.set(0, y0 + 25 * s, 0).applyMatrix4(m); S.flames.push([_v.x, _v.y, _v.z, 30 * s]);
@@ -698,6 +779,9 @@
     B.add(cyl(5.5, 3, 9, 6), mul(m, M(0, 14, 11)), COL.ironL, { fx: FX_FLAT });
     B.add(cyl(5, 5, 1, 6), mul(m, M(0, 18.6, 11)), 0x1a0a04, glow(0xff7a22, 2.2));
     B.add(box(16, 20, 1.5), mul(m, M(0, 8, 0.8)), COL.bronze, { fx: FX_FLAT });
+    B.add(box(11, 15, 1), mul(m, M(0, 8, 1.7)), COL.iron, { fx: FX_FLAT }); B.add(cyl(0.2, 3.2, 2.6, 4, true), mul(m, M(0, 13, 2.6, 0, PI / 2)), COL.gold, { fx: FX_FLAT });
+    B.add(box(2.2, 2.2, 14), mul(m, M(0, -3.5, 5.6, 0, 0.62)), COL.iron, { fx: FX_FLAT });
+    B.add(cyl(6.3, 6.0, 1.6, 6, true), mul(m, M(0, 17.4, 11)), COL.bronze, { fx: FX_FLAT }); B.add(cyl(3.6, 3.3, 1.4, 6, true), mul(m, M(0, 10.6, 11)), COL.bronze, { fx: FX_FLAT });
     _v.set(0, 18, 11).applyMatrix4(m); S.flames.push([_v.x, _v.y, _v.z, 15]);
   }
   function addShield(B, m, col, r, R) {             // round shield hanging on a wall with crossed swords behind
@@ -730,6 +814,38 @@
     }
     B.add(cyl(3, 3, 2, 6), mul(m, M(x0, y, 1.5, 0, PI / 2)), COL.ironL, { fx: FX_FLAT }); B.add(cyl(3, 3, 2, 6), mul(m, M(x1, y, 1.5, 0, PI / 2)), COL.ironL, { fx: FX_FLAT });
   }
+  function addBarrel(B, m, s) {
+    var o = { fx: FX_FLAT }, mm = mul(m, M(0, 0, 0, 0, 0, 0, s));
+    B.add(cyl(7, 5.8, 9, 10, true), mul(mm, M(0, 4.5, 0)), COL.wood, o); B.add(cyl(5.8, 7, 9, 10, true), mul(mm, M(0, 13.5, 0)), COL.wood, o);
+    B.add(cyl(5.3, 5.3, 0.6, 10), mul(mm, M(0, 17.3, 0)), COL.woodD, o);
+    B.add(cyl(6.3, 6.1, 1.5, 10, true), mul(mm, M(0, 2.4, 0)), COL.ironL, o); B.add(cyl(7.3, 7.3, 1.5, 10, true), mul(mm, M(0, 9, 0)), COL.ironL, o); B.add(cyl(6.1, 6.3, 1.5, 10, true), mul(mm, M(0, 15.6, 0)), COL.ironL, o);
+  }
+  function addCrate(B, m, s, R) {
+    var o = { fx: FX_FLAT }, cm = mul(m, M(0, 0, 0, (R() - 0.5) * 0.4, 0, 0, s)), i;
+    B.add(box(12, 12, 12), mul(cm, M(0, 6, 0)), COL.wood, o);
+    for (i = -1; i <= 1; i += 2) { B.add(box(13, 1.8, 1.2), mul(cm, M(0, 6 + i * 5.2, 6.1)), COL.woodD, o); B.add(box(1.8, 13, 1.2), mul(cm, M(i * 5.2, 6, 6.1)), COL.woodD, o); B.add(box(1.8, 1.2, 13), mul(cm, M(i * 5.2, 12.1, 0)), COL.woodD, o); B.add(box(1.2, 13, 1.8), mul(cm, M(i * 6.1, 6, 5.2)), COL.woodD, o); }
+    B.add(box(1.5, 14.5, 0.9), mul(cm, M(0, 6, 6.2, 0, 0, 0.78)), COL.woodD, o); B.add(box(13, 1.5, 0.9), mul(cm, M(0, 12.2, 0, 0, 0, 0)), COL.woodD, o);
+  }
+  var _amph = null;
+  function addAmphora(B, m, s, col) {
+    if (!_amph) _amph = new T3.LatheGeometry([[0.1, 0], [2.3, 0.4], [3.2, 3], [5.6, 9], [6, 13], [4.7, 17.5], [2.2, 20], [2, 23], [3.3, 24.5], [2.7, 25.2]].map(function (p) { return new T3.Vector2(p[0], p[1]); }), 8);
+    var mm = mul(m, M(0, 0, 0, 0, 0, 0, s)), o = { fx: FX_FLAT };
+    B.add(_amph, mm, col, o); B.add(cyl(4.9, 5.9, 1.2, 8, true), mul(mm, M(0, 14.6, 0)), COL.woodD, o);
+    for (var i = -1; i <= 1; i += 2) B.add(box(1.2, 6.5, 1.2), mul(mm, M(i * 4.3, 20.4, 0, 0, 0, i * 0.55)), col, o);
+  }
+  function addProps(B, m, R, wx) {                     // decorative clutter hugging the wall base: nothing reaches further than 16 units from the wall
+    var k = (R() * 5) | 0, x = (R() - 0.5) * 26, terra = lin(0x9a5a3a), ochre = lin(0xa98450), o = { fx: FX_FLAT };
+    if (k === 0) { addBarrel(B, mul(m, M(x, 0, 9.2)), 1); addBarrel(B, mul(m, M(x + 14.5, 0, 9.6, 1)), 0.84); if (R() < 0.6) addAmphora(B, mul(m, M(x - 12, 0, 10.5)), 0.8, terra); }
+    else if (k === 1) { addCrate(B, mul(m, M(x, 0, 8.4)), 1, R); addCrate(B, mul(m, M(x + 2, 12, 7.6)), 0.7, R); addBarrel(B, mul(m, M(x - 15, 0, 9.4)), 0.9); }
+    else if (k === 2) { addAmphora(B, mul(m, M(x, 0, 10)), 1, terra); addAmphora(B, mul(m, M(x + 11, 0, 10.8, 2)), 0.78, ochre); addAmphora(B, mul(m, M(x - 10, 0, 10.6, 4)), 0.66, terra); }
+    else if (k === 3) {                               // discarded shields + a broken spear leaning on the plinth
+      var sm = mul(m, M(x, 9.6, 12.2, 0, PI / 2 - 0.42));
+      B.add(cyl(9.2, 9.2, 1.3, 12), sm, teamCol(wx), o); B.add(cyl(9.9, 9.9, 0.9, 12, true), sm, COL.bronze, o); B.add(sph(2.6, 6, 4), mul(sm, M(0, 1.2, 0)), COL.gold, o);
+      sm = mul(m, M(x + 17, 7.4, 11.6, 0.3, PI / 2 - 0.5));
+      B.add(box(13, 1.2, 16), sm, COL.woodD, o); B.add(box(14, 1.5, 2), mul(sm, M(0, 0.3, 0)), COL.ironL, o); B.add(sph(2, 5, 3), mul(sm, M(0, 1, 0)), COL.ironL, o);
+      B.add(cyl(0.9, 0.9, 44, 5), mul(m, M(x - 14, 20, 7.5, 0, -0.22, 0.12)), COL.wood, o); B.add(cyl(0.15, 2.2, 8, 4), mul(m, M(x - 16.5, 42.8, 2.9, 0, -0.22, 0.12)), 0xa6aab0, o);
+    } else { addCrate(B, mul(m, M(x - 8, 0, 8.4)), 0.95, R); addAmphora(B, mul(m, M(x + 8, 0, 10.2)), 0.85, ochre); B.add(box(16, 3.2, 11), mul(m, M(x + 24, 1.6, 9.5, 0.2)), lin(0x8a7a5e), o); B.add(box(15, 2.8, 10), mul(m, M(x + 24.5, 4.6, 9.3, -0.1)), lin(0x7c6e58), o); }
+  }
   var _archPlate = null, _archUnit = null;
   function archPlateGeo() {                           // flat arch (w 1, h 1) in the XY plane, facing +Z
     if (_archPlate) return _archPlate;
@@ -747,18 +863,26 @@
     function a(g, lm, col, oo) { B.add(g, mul(m, mul(M(0, 0, 0, 0, 0, 0, s), lm)), col || c, oo || o); }
     a(box(44, 26, 44), M(0, 13, 0), COL.trim); a(box(50, 5, 50), M(0, 2.5, 0), COL.wall); a(box(48, 4, 48), M(0, 28, 0), COL.trim);
     a(box(30, 10, 1), M(0, 14, 22.6), 0x1a1208, glow(0xffc060, 0.9, 3 + variant));
-    a(box(10, 36, 11), M(-8, 48, 0)); a(box(10, 36, 11), M(8, 48, 1));
-    a(box(12, 5, 15), M(-8, 32.5, 2)); a(box(12, 5, 15), M(8, 32.5, 3));
-    a(cyl(13, 16, 16, 8), M(0, 70, 0, 0, 0, 0, 1, 1, 0.72));
-    a(cyl(17, 12.5, 30, 8), M(0, 92, 0, 0, 0, 0, 1, 1, 0.68));
-    a(sph(9, 6, 4), M(-19, 104, 0)); a(sph(9, 6, 4), M(19, 104, 0));
-    a(sph(8, 7, 5), M(0, 117, 0)); a(box(2.5, 12, 15), M(0, 126, -1)); a(box(17, 4, 17), M(0, 111, 0));
-    a(box(32, 60, 3), M(0, 76, -10.5, 0, 0.1), lin(0x8f887c));
+    a(box(40, 3, 40), M(0, 31.5, 0), COL.wall); a(box(36, 14, 0.8), M(0, 14, 22.2), COL.wallDark);
+    for (var lg = -1; lg <= 1; lg += 2) {
+      a(cyl(5.3, 4.3, 21, 6), M(lg * 8, 43.5, lg < 0 ? 0 : 2)); a(cyl(6.6, 5.5, 16, 6), M(lg * 8, 61, lg < 0 ? 0 : 1.5)); a(sph(4.8, 6, 4), M(lg * 8, 53, lg < 0 ? 3 : 5));
+      a(box(11, 5, 15), M(lg * 8, 33.5, lg < 0 ? 2 : 4)); a(cyl(5.9, 5.6, 3, 6, true), M(lg * 8, 47, lg < 0 ? 0 : 2));
+      a(sph(9.6, 7, 4), M(lg * 20, 105, 0, 0, 0, 0, 1, 0.8, 1)); a(cyl(11.5, 10, 4, 7, true), M(lg * 21, 100, 0, 0, 0, lg * -0.35, 1, 1, 0.9));
+    }
+    a(cyl(12, 17.5, 17, 8, true), M(0, 70, 0, 0, 0, 0, 1, 1, 0.74));
+    for (lg = 0; lg < 6; lg++) a(box(4.4, 15, 1.6), M(Math.sin((lg - 2.5) * 0.42) * 15.6, 69, Math.cos((lg - 2.5) * 0.42) * 11.4 , (lg - 2.5) * 0.42, 0.2), lin(0x9a9285));
+    a(cyl(13.6, 12.2, 4.5, 8), M(0, 80, 0, 0, 0, 0, 1, 1, 0.74)); a(box(7, 6, 2.4), M(0, 80, 10.2), COL.trim);
+    a(cyl(17.2, 12.6, 26, 8), M(0, 95, 0, 0, 0, 0, 1, 1, 0.70));
+    a(box(3.4, 20, 3), M(0, 95, 11.2, 0, -0.1)); a(box(20, 3, 3), M(0, 101, 11.0, 0, -0.1));
+    a(cyl(4.2, 5.4, 7, 6), M(0, 110.5, 0));
+    a(sph(8, 8, 6), M(0, 119, 0)); a(cyl(8.7, 9.0, 7.5, 8, true), M(0, 121.5, 0)); a(sph(8.6, 8, 3), M(0, 124, 0, 0, 0, 0, 1, 0.62, 1));
+    a(box(2.6, 13, 19), M(0, 129, -1.5)); a(box(11, 2.4, 1.2), M(0, 119.5, 8.2), lin(0x38342f)); a(box(2.2, 8, 1.4), M(0, 116.5, 8.3));
+    a(box(34, 62, 2.6), M(0, 75, -11, 0, 0.11), lin(0x8f887c)); a(box(26, 52, 2.2), M(-6, 66, -13.5, 0.25, 0.16), lin(0x857e73)); a(box(26, 52, 2.2), M(6, 66, -13.5, -0.25, 0.16), lin(0x99917f));
     if (variant === 0) {   // greatsword, point down, both hands
-      a(box(7, 28, 7), M(-17, 90, 6, 0, -0.5, -0.35)); a(box(7, 28, 7), M(17, 90, 6, 0, -0.5, 0.35));
+      a(cyl(3.9, 3.3, 28, 6), M(-17, 90, 6, 0, -0.5, -0.35)); a(cyl(3.9, 3.3, 28, 6), M(17, 90, 6, 0, -0.5, 0.35)); a(sph(4.4, 6, 4), M(-6, 99, 14)); a(sph(4.4, 6, 4), M(6, 99, 14));
       a(box(5, 70, 2), M(0, 62, 15), COL.verdigris, { fx: FX_FLAT }); a(box(26, 3.5, 4), M(0, 98, 15), COL.bronze, { fx: FX_FLAT }); a(box(3.5, 13, 3.5), M(0, 105, 15), COL.bronze, { fx: FX_FLAT });
     } else {               // spear + tower shield
-      a(box(7, 30, 7), M(-21, 88, 2)); a(box(7, 30, 7), M(21, 96, 6, 0, -1.1, 0));
+      a(cyl(3.9, 3.3, 30, 6), M(-21, 88, 2)); a(cyl(3.9, 3.3, 30, 6), M(21, 96, 6, 0, -1.1, 0)); a(sph(4.4, 6, 4), M(22.5, 90, 18));
       a(cyl(1.5, 1.5, 150, 5), M(23, 95, 18), COL.bronze, { fx: FX_FLAT }); a(cyl(0.2, 4, 16, 4), M(23, 176, 18), COL.verdigris, { fx: FX_FLAT });
       a(box(26, 46, 3), M(-23, 74, 9, 0.25), COL.verdigris, { fx: FX_FLAT }); a(sph(5, 6, 4), M(-23.5, 76, 11.5), COL.bronze, { fx: FX_FLAT });
     }
@@ -783,7 +907,7 @@
   var PROM_Y = 244, PROM_OFF = 240, COLN_OFF = 272, FACADE_OFF = 336, TOP_Y = 396;
 
   function buildStructure(S) {
-    var B = S.bCast, Bs = S.bStand, Bc = S.bCloth, R = rng(31337), i, k;
+    var B = S.bCast, Bs = S.bStand, Bc = S.bCloth, Bd = S.bDeco, R = rng(31337), R3 = rng(9091), i, k;
     // ---- arena wall (inner face + top only — single sided)
     var wallProf = [[-9, 0, 0.5], [-9, 9, 0.66], [-2, 17, 0.8], [0, 17, 0.72], [0, 84, 1.0], [-5, 89, 1.06], [-5, 99, 1.1], [-1, 103, 0.92], [-4, 105, 1.05], [-4, 114, 1.12], [10, 114, 1.05]];
     [[GATE_A, PI - GATE_A], [PI + GATE_A, TAU - GATE_A]].forEach(function (r) { sweep(B, wallProf, r[0], r[1], 72, COL.wall); });
@@ -799,6 +923,9 @@
     // ---- merlons along the parapet
     var mer = ringParams(3, 252);
     for (i = 0; i < mer.length; i++) { var am = mer[i]; if (gateZ(am, 3) < 114 || cornerD(am, 3) < 16) continue; if (i % 2) B.add(box(13, 7, 13), mul(frame(am, 3, 114), M(0, 3.5, 0)), COL.trim, { jit: 0.08, R: R }); }
+    // ---- dentil course under the wall cornice
+    var den = ringParams(0, 468);
+    for (i = 0; i < den.length; i++) { if (gateZ(den[i]) < 112 || cornerD(den[i]) < 8) continue; Bd.add(box(6, 5, 5), mul(frame(den[i], 0, 81), M(0, 0, 2.2)), COL.trim, { inOnly: true }); }
     // ---- bays: buttresses + decoration
     var NB = 72, bays = ringParams(0, NB, 0.5), edges = ringParams(0, NB, 0);
     S.torchPts = [];
@@ -811,6 +938,9 @@
         B.add(box(24, 6, 12), mul(fm, M(0, 100, 4)), COL.trim, { inOnly: true });
         B.add(box(16, 18, 5), mul(fm, M(0, 84, 9.5, 0, 0.35)), COL.trim, { inOnly: true });
         B.add(box(11, 13, 1), mul(fm, M(0, 60, 8.2)), 0x14100a, glow(P(ae, 0, 0)[0] < 0 ? 0x4aa3ff : 0xff5a4a, 0.9, i % 15));
+        Bd.add(box(3, 78, 2.6), mul(fm, M(-8.5, 55, 8.6)), COL.wall, { inOnly: true }); Bd.add(box(3, 78, 2.6), mul(fm, M(8.5, 55, 8.6)), COL.wall, { inOnly: true });
+        Bd.add(box(15, 2.4, 2.2), mul(fm, M(0, 69.5, 8.6)), COL.trim, { inOnly: true }); Bd.add(box(15, 2.4, 2.2), mul(fm, M(0, 50.5, 8.6)), COL.trim, { inOnly: true });
+        Bd.add(box(26, 5, 15), mul(fm, M(0, 14.5, 5)), COL.trim, { inOnly: true }); Bd.add(cyl(0.2, 6.5, 3, 4, true), mul(fm, M(0, 34, 8.4, PI / 4, PI / 2)), COL.trim);
         if (i % 5 === 2) addBrazier(B, S, mul(frame(ae, 3, 114), M(0, 0, 0)), 0.95);
       }
       if (gateZ(ab) < 150) continue;
@@ -829,6 +959,11 @@
         else addRack(B, mul(bm, M(0, 48, 0)));
       }
       B.inOnly = false;
+      // carved nailhead studs on the cornice band, clutter + sand at the wall base (decorative, non-shadowing)
+      for (k = -1; k <= 1; k++) { if (k === 0 && kind === 0) continue; Bd.add(cyl(0.2, 4.6, 2.4, 4, true), mul(bm, M(k * 23, 94, 5.6, PI / 4, PI / 2)), COL.trim); }
+      Bd.add(box(62, 1.6, 1.6), mul(bm, M(0, 87.4, 4.2)), COL.wallDark, { inOnly: true });
+      if (cornerD(ab) > 60 && (kind === 1 || kind === 2 || R3() < 0.45)) addProps(Bd, bm, R3, wx);
+      if (R3() < 0.7) Bd.add(sph(1, 8, 4), mul(bm, M((R3() - 0.5) * 50, -0.8, 4, 0, 0, 0, 24 + R3() * 18, 3.6 + R3() * 3.2, 11 + R3() * 3)), lin(0x6f5d46), { fx: FX_FLAT, jit: 0.1, R: R3 });
     }
     // ---- stand details: vomitoria (dark arches) in the risers, aisle stairs
     var vom = ringParams(TIER.off0 + 2 * TIER.depth - 2, 36, 0.5);
@@ -860,8 +995,10 @@
       // X = chord, Y up, Z = X x Y (points outward or inward — arch is symmetric)
       am2.set(dx, 0, -dz / L, p0[0] + dz / L * 6, 0, 1, 0, p0[1], dz, 0, dx / L, p0[2] - dx / L * 6, 0, 0, 0, 1);
       Bs.add(archG, am2, COL.stand, { ao: [PROM_Y + 109, PROM_Y + 137, 0.7] });
+      Bs.add(cyl(10.2, 10.2, 3.2, 8, true), mul(cm, M(0, 9.6, 0)), COL.trim); Bs.add(cyl(8.9, 8.9, 2, 8, true), mul(cm, M(0, 95, 0)), COL.trim);
       // hanging banner in every second arch
       var mid = (ca + (cols[(i + 1) % NC] + (i === NC - 1 ? TAU : 0))) / 2;
+      Bs.add(box(7.5, 14, 15), mul(frame(mid, COLN_OFF, PROM_Y + 109), M(0, 27, 0)), COL.trim, { inOnly: true });
       if (i % 2 === 0) {
         var bx = P(mid, COLN_OFF, 0), royal = bx[2] < -(RZ + 150) && Math.abs(bx[0]) < 300;
         addBanner(Bc, mul(frame(mid, COLN_OFF - 2, PROM_Y + 104), M(0, 0, 0)), 34, 74, royal ? 2 : (bx[0] < 0 ? 0 : 1), i * 2.3, 3.2);
@@ -916,6 +1053,20 @@
     B.add(cyl(27, 27, 3, 16), mul(cm, M(0, 0, 1.5, 0, PI / 2)), COL.bronze, { fx: FX_FLAT }); B.add(cyl(23, 23, 3, 16), mul(cm, M(0, 0, 2.6, 0, PI / 2)), tc, { fx: FX_FLAT });
     B.add(box(34, 5, 2), mul(cm, M(0, 0, 4.6, 0, 0, PI / 4)), COL.gold, { fx: FX_FLAT }); B.add(box(34, 5, 2), mul(cm, M(0, 0, 4.6, 0, 0, -PI / 4)), COL.gold, { fx: FX_FLAT }); B.add(sph(6, 8, 5), mul(cm, M(0, 0, 5)), COL.gold, { fx: FX_FLAT });
     for (i = -1; i <= 1; i += 2) { addAlcove(B, mul(fm, M(i * 62, 166, 12)), 10, 30); addBanner(S.bClothW, mul(fm, M(i * 84, 146, 14.5)), 28, 84, side, i + side * 3, 2.4); B.add(cyl(1.5, 1.5, 32, 5), mul(fm, M(i * 84, 147, 15, 0, 0, PI / 2)), COL.bronze, { fx: FX_FLAT }); }
+    // portcullis winch: cog wheels, brackets and chains on the gatehouse face
+    var Bd = S.bDeco, irf = { fx: FX_FLAT }, kk;
+    for (i = -1; i <= 1; i += 2) {
+      var wm = mul(fm, M(i * 40, 199, 16));
+      Bd.add(cyl(9, 9, 3, 12), mul(wm, M(0, 0, 1.5, 0, PI / 2)), COL.ironL, irf); Bd.add(cyl(6.4, 6.4, 3.6, 12, true), mul(wm, M(0, 0, 1.6, 0, PI / 2)), COL.iron, irf);
+      for (kk = 0; kk < 8; kk++) { var ka2 = kk / 8 * TAU + 0.2; Bd.add(box(3.4, 3, 3), mul(wm, M(Math.cos(ka2) * 10, Math.sin(ka2) * 10, 1.5, 0, 0, ka2)), COL.iron, irf); }
+      Bd.add(cyl(2.7, 2.7, 6, 8), mul(wm, M(0, 0, 3, 0, PI / 2)), COL.bronze, irf);
+      Bd.add(box(5, 22, 2), mul(wm, M(0, 0, 4.6, 0, 0, 0.5)), COL.iron, irf); Bd.add(box(5, 22, 2), mul(wm, M(0, 0, 4.6, 0, 0, -0.5)), COL.iron, irf);
+      Bd.add(box(26, 4, 4), mul(wm, M(i * 4, -12.5, 0.5)), COL.iron, irf);
+      for (kk = 0; kk < 13; kk++) Bd.add(box(kk % 2 ? 2.8 : 1.4, 6, kk % 2 ? 1.4 : 2.8), mul(wm, M(-i * 9.2, -3 - kk * 5.6, 1.6)), kk % 2 ? COL.ironL : COL.iron, irf);
+      Bd.add(cyl(3.2, 4.4, 9, 6), mul(wm, M(i * 12, -18, 1)), COL.iron, irf);       // counterweight
+      for (kk = 0; kk < 3; kk++) Bd.add(box(1.4, 5.6, 1.4), mul(wm, M(i * 12, -3.5 - kk * 5.2, 1.6)), COL.ironL, irf);
+    }
+    for (i = -1; i <= 1; i += 2) for (kk = 0; kk < 5; kk++) Bd.add(cyl(0.2, 3.2, 2.4, 4, true), mul(fm, M(i * 63, 8 + kk * 12.5, 17.2, PI / 4, PI / 2)), COL.bronze, irf);
     // flanking towers
     for (i = -1; i <= 1; i += 2) {
       var tm = mul(fm, M(i * 116, 0, -14));
@@ -933,6 +1084,8 @@
     // portcullis (separate mesh so it can slide)
     var Bp = new Batch(), ir = { fx: FX_FLAT };
     for (i = -4; i <= 4; i++) { Bp.add(box(5, 122, 5), M(i * 12, 61, 0, PI / 4), i % 2 ? COL.iron : COL.ironL, ir); Bp.add(cyl(3.6, 0.2, 10, 4), M(i * 12, -4, 0), COL.ironL, ir); }
+    Bp.add(box(110, 9, 6.5), M(0, 123, 0), COL.iron, ir); Bp.add(box(110, 2, 7.5), M(0, 119, 0), COL.bronze, ir);
+    for (i = -1; i <= 1; i += 2) { Bp.add(box(4, 120, 6), M(i * 53, 62, 0), COL.iron, ir); Bp.add(cyl(4.6, 4.6, 2.4, 8), M(i * 30, 123, 3.6, 0, PI / 2), COL.bronze, ir); Bp.add(box(1.6, 30, 1.6), M(i * 30, 142, 3.4), COL.ironL, ir); }
     for (i = 0; i < 6; i++) { Bp.add(box(108, 5, 3.5), M(0, 8 + i * 22, 0), COL.iron, ir); for (var q = -4; q <= 4; q++) Bp.add(sph(3.4, 5, 3), M(q * 12, 8 + i * 22, 2.6), COL.bronze, ir); }
     var pm = new T3.Mesh(Bp.build(), S.mat.stone); pm.castShadow = true;
     _v.set(0, 0, -12).applyMatrix4(fm); pm.position.copy(_v); pm.rotation.y = side ? -PI / 2 : PI / 2;
@@ -961,6 +1114,14 @@
     for (i = 0; i < 16; i++) { var ra = i / 16 * TAU; a(box(4, i % 2 ? 14 : 22, 2), M(Math.cos(ra) * (i % 2 ? 37 : 41), 208 + Math.sin(ra) * (i % 2 ? 37 : 41), -94.5, 0, 0, ra - PI / 2), COL.gold, { fx: FX_FLAT }); }
     a(box(26, 18, 1), M(0, 208, -91.6), 0x1a1208, glow(0xffd070, 1.6, 9));
     for (i = -1; i <= 1; i += 2) { a(box(26, 60, 1), M(i * 78, 196, -95.4), 0x14100a, glow(0xffc060, 0.8, 5 + i)); a(box(34, 68, 2), M(i * 78, 196, -96), COL.purple, { fx: FX_FLAT }); }
+    // dais, pilasters, post bases + capitals, swags, lanterns
+    a(box(100, 4, 46), M(0, 132, -62), COL.trim); a(box(100, 2, 9), M(0, 131, -35), COL.trim); a(box(100, 1.2, 1.5), M(0, 134.2, -39.5), COL.gold, { fx: FX_FLAT });
+    for (i = -2; i <= 2; i++) { if (i === 0) continue; a(box(11, 122, 5), M(i * 49 + (i < 0 ? -12 : 12), 192, -95), COL.trim); a(box(15, 6, 7), M(i * 49 + (i < 0 ? -12 : 12), 250, -94.5), COL.gold, { fx: FX_FLAT }); a(box(15, 6, 7), M(i * 49 + (i < 0 ? -12 : 12), 134, -94.5), COL.trim); }
+    [[-116, 6], [116, 6], [-116, -92], [116, -92]].forEach(function (p) { a(box(11, 7, 11), M(p[0], 133.5, p[1]), COL.gold, { fx: FX_FLAT }); a(cyl(4.6, 4.6, 2, 6, true), M(p[0], 138, p[1]), COL.gold, { fx: FX_FLAT }); a(cyl(7, 3.4, 7, 6), M(p[0], 236, p[1]), COL.gold, { fx: FX_FLAT }); a(cyl(4.4, 4.4, 1.6, 6, true), M(p[0], 190, p[1]), COL.gold, { fx: FX_FLAT }); });
+    for (i = -3; i < 3; i++) for (var sg = 0; sg < 6; sg++) { var st0 = sg / 6, st1 = (sg + 1) / 6, sx0 = i * 44 + 22 + (st0 - 0.5) * 44, sx1 = i * 44 + 22 + (st1 - 0.5) * 44, sy0 = 228 - 28 * st0 * (1 - st0), sy1 = 228 - 28 * st1 * (1 - st1);
+      a(box(Math.hypot(sx1 - sx0, sy1 - sy0) + 0.6, 6, 1.2), M((sx0 + sx1) / 2, (sy0 + sy1) / 2 - 2, 18, 0, 0, Math.atan2(sy1 - sy0, sx1 - sx0)), lin(0x6a3488), { fx: FX_FLAT }); a(box(Math.hypot(sx1 - sx0, sy1 - sy0) + 0.6, 1.4, 1.6), M((sx0 + sx1) / 2, (sy0 + sy1) / 2 - 5.2, 18, 0, 0, Math.atan2(sy1 - sy0, sx1 - sx0)), COL.gold, { fx: FX_FLAT }); }
+    for (i = -3; i <= 3; i++) { a(sph(2.6, 6, 4), M(i * 44, 226, 18.6), COL.gold, { fx: FX_FLAT }); a(cyl(0.3, 1.8, 9, 4, true), M(i * 44, 219, 18.6), COL.gold, { fx: FX_FLAT }); }
+    for (i = -1; i <= 1; i += 2) { a(box(1, 20, 1), M(i * 62, 230, -6), COL.iron, { fx: FX_FLAT }); a(cyl(4.4, 3.4, 9, 6), M(i * 62, 216, -6), 0x2a1606, glow(0xffb050, 2.0)); a(cyl(0.4, 5.6, 4, 6, true), M(i * 62, 222.4, -6), COL.gold, { fx: FX_FLAT }); a(cyl(3.6, 0.4, 3, 6, true), M(i * 62, 210.2, -6), COL.gold, { fx: FX_FLAT }); }
     // carpet
     a(box(70, 1, 100), M(0, 130.6, -44), lin(0x7a1c22), { fx: FX_FLAT }); a(box(62, 1.2, 100), M(0, 130.7, -44), lin(0x9a2a2c), { fx: FX_FLAT });
     // canopy: posts + tented roof + valance
@@ -1058,15 +1219,23 @@
   function buildCrowd(S) {
     var R = rng(4711), i, k, shapes = [];
     function shape(kind) {
-      var B = new Batch(), body = { fx: [0, 0, 0, 0] }, head = { fx: [1, 0, 0, 0] }, arm = { fx: [0, 1, 0, 0] };
-      if (kind === 2) { B.add(cyl(4.5, 11.5, 42, 5, true), M(0, 21, 0), 0xffffff, body); B.add(sph(6.2, 5, 3), M(0, 44, 0), 0xffffff, head); B.add(cyl(0.5, 7.5, 9, 4, true), M(0, 49, -1), 0xffffff, body); }
-      else {
-        B.add(cyl(8, 9.5, 36, 5, true), M(0, 18, 0), 0xffffff, body); B.add(cyl(3, 8, 5, 5, true), M(0, 38.5, 0), 0xffffff, body); B.add(sph(6.4, 5, 3), M(0, 46, 0), 0xffffff, head);
-        if (kind === 1) { B.add(cyl(1.5, 2.4, 17, 3, true), M(-10.5, 43, 0, 0, 0, 0.5), 0xffffff, arm); B.add(cyl(1.5, 2.4, 17, 3, true), M(10.5, 43, 0, 0, 0, -0.5), 0xffffff, arm); }
+      var B = new Batch(), body = { fx: [0, 0, 0, 0] }, head = { fx: [1, 0, 0, 0] }, arm = { fx: [0, 1, 0, 0] }, hair = { fx: [0, 0, 1, 0] }, W = 0xffffff;
+      if (kind === 2) {       // hooded cloak
+        B.add(cyl(6.2, 11.5, 33, 6, true), M(0, 16.5, 0, Q4), W, body); B.add(cyl(3.2, 7.6, 7, 6, true), M(0, 36.5, 0, Q4), W, body);
+        B.add(sph(5.8, 7, 4), M(0, 43.5, 1.4), W, head); B.add(cyl(0.5, 7.8, 11, 6, true), M(0, 47.5, -1.4, Q4, -0.28), W, body);
+      } else {
+        B.add(cyl(7.2, 9.6, 22, 6, true), M(0, 11, 0, Q4), W, body);                                   // robe / legs
+        B.add(cyl(10.6, 7.2, 13, 6, true), M(0, 28.5, 0, Q4, 0, 0, 1, 1, 0.66), W, body);                // chest widening to the shoulders
+        B.add(cyl(2.8, 10.6, 4.5, 6, true), M(0, 37.2, 0, Q4, 0, 0, 1, 1, 0.66), W, body);               // shoulder slope
+        B.add(sph(6, 7, 4), M(0, 45.5, 0), W, head);
+        if (kind === 0) B.add(cyl(2.2, 6.2, 4.2, 6, true), M(0, 50.7, -1.5, Q4, -0.42), W, hair);           // hair
+        else if (kind === 3) { B.add(cyl(5.2, 10.5, 2.2, 8, true), M(0, 49.2, 0), W, hair); B.add(cyl(3.6, 5.2, 4.5, 6, true), M(0, 52.4, 0, Q4), W, hair); }   // wide hat
+        if (kind === 1) { B.add(cyl(1.5, 2.5, 18, 3, true), M(-12, 44, 0, 0, 0, 0.45), W, arm); B.add(cyl(1.5, 2.5, 18, 3, true), M(12, 44, 0, 0, 0, -0.45), W, arm); B.add(cyl(2.2, 6.2, 4.2, 6, true), M(0, 50.7, -1.5, Q4, -0.42), W, hair); }
+        if (kind !== 1) { B.add(cyl(2.4, 1.9, 17, 4, true), M(-11, 27, 1.5, 0, -0.12, -0.1), W, body); B.add(cyl(2.4, 1.9, 17, 4, true), M(11, 27, 1.5, 0, -0.12, 0.1), W, body); B.add(sph(2.1, 4, 2), M(-11.8, 17.5, 2.6), W, head); B.add(sph(2.1, 4, 2), M(11.8, 17.5, 2.6), W, head); }
       }
       return B.build();
     }
-    for (k = 0; k < 3; k++) shapes.push(shape(k));
+    for (k = 0; k < 4; k++) shapes.push(shape(k));
     // seats
     var seats = [], aisles = S.aisles || [];
     function pushRow(off, y, spacing, stand) {
@@ -1087,12 +1256,12 @@
     for (i = seats.length - 1; i > 0; i--) { var j2 = (R() * (i + 1)) | 0, tmp = seats[i]; seats[i] = seats[j2]; seats[j2] = tmp; }
     var pal = [0x8a6f4e, 0xa58a62, 0x6e5a48, 0xb9a887, 0x5f6b4a, 0x7a4a3a, 0x54586a, 0x9a7a3a, 0xc2b8a2, 0x6a4a5e, 0x4f4a44, 0x8f8f86];
     var az = [0x2f6fc0, 0x4a90e0, 0x1f4f96, 0x6fb0f0, 0x3a5f9a], cr = [0xc23a2a, 0xe0523c, 0x8e1f1a, 0xf07a5a, 0xa4382c];
-    var counts = [0, 0, 0], kinds = [];
-    for (i = 0; i < seats.length; i++) { var r = R(), kd = r < 0.50 ? 0 : r < 0.68 ? 1 : 2; kinds.push(kd); counts[kd]++; }
+    var counts = [0, 0, 0, 0], kinds = [];
+    for (i = 0; i < seats.length; i++) { var r = R(), kd = r < 0.40 ? 0 : r < 0.60 ? 1 : r < 0.80 ? 2 : 3; kinds.push(kd); counts[kd]++; }
     var mat = patchCrowd(new T3.MeshLambertMaterial({ color: 0xffffff }));
     S.mat.crowd = mat; S.crowd = [];
-    var dummy = new T3.Object3D(), col = new T3.Color(), _gc = new T3.Color(), idx = [0, 0, 0], meshes = [];
-    for (k = 0; k < 3; k++) { var im = new T3.InstancedMesh(shapes[k], mat, counts[k]); im.frustumCulled = false; im.userData.full = counts[k]; meshes.push(im); S.crowd.push(im); S.scene.add(im); }
+    var dummy = new T3.Object3D(), col = new T3.Color(), _gc = new T3.Color(), idx = [0, 0, 0, 0], meshes = [];
+    for (k = 0; k < 4; k++) { var im = new T3.InstancedMesh(shapes[k], mat, counts[k]); im.frustumCulled = false; im.userData.full = counts[k]; meshes.push(im); S.crowd.push(im); S.scene.add(im); }
     for (i = 0; i < seats.length; i++) {
       var s = seats[i], p = P(s[0], s[1], s[2]), n = outN(s[0], s[1]);
       dummy.position.set(p[0], p[1], p[2]); dummy.rotation.set(0, Math.atan2(-n[0], -n[1]) + (R() - 0.5) * 0.7, 0);
@@ -1181,6 +1350,27 @@
     var pts = new T3.Points(g, mat); pts.frustumCulled = false; pts.renderOrder = 6; S.scene.add(pts); S.embers = pts; S.emberN = N;
   }
 
+  function buildRays(S) {       // faint dusk light shafts slanting in through the north colonnade (one additive mesh)
+    var pos = [], uv = [], R = rng(606), i;
+    function quad(a, b, c, d) { [a, b, c, a, c, d].forEach(function (v) { pos.push(v[0], v[1], v[2]); }); uv.push(0, 0, 1, 0, 1, 1, 0, 0, 1, 1, 0, 1); }
+    for (i = 0; i < 9; i++) {
+      var x0 = (i - 4) * (RX / 4.6) + (R() - 0.5) * 60, w = 40 + R() * 46, z0 = -(RZ + COLN_OFF - 10), y0 = PROM_Y + 122, len = 1000 + R() * 380, z1 = z0 + len * 0.97, y1 = 170 + R() * 50, dx = (R() - 0.5) * 70 + x0 * 0.14;
+      quad([x0 - w, y0, z0], [x0 + w, y0, z0], [x0 + dx + w * 1.7, y1, z1], [x0 + dx - w * 1.7, y1, z1]);
+      quad([x0, y0 - w, z0], [x0, y0 + w, z0], [x0 + dx, y1 + w * 1.5, z1], [x0 + dx, y1 - w * 0.5, z1]);
+    }
+    var g = new T3.BufferGeometry(); g.setAttribute('position', new T3.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new T3.Float32BufferAttribute(uv, 2));
+    var mat = new T3.ShaderMaterial({
+      uniforms: { uTime: U.time },
+      vertexShader: 'varying vec2 vU; varying vec3 vW; void main(){ vU=uv; vec4 w=modelMatrix*vec4(position,1.0); vW=w.xyz; gl_Position=projectionMatrix*viewMatrix*w; }',
+      fragmentShader: ['precision highp float; uniform float uTime; varying vec2 vU; varying vec3 vW;', NOISE_GLSL,
+        'void main(){ float a=pow(sin(vU.x*3.14159),1.6)*smoothstep(0.0,0.06,vU.y)*pow(1.0-vU.y,1.25);',
+        '  a*=0.55+0.45*noise(vec2(vU.x*5.0+vW.x*0.01,uTime*0.06+vU.y*1.5)); a*=smoothstep(70.0,420.0,distance(cameraPosition,vW));',
+        '  gl_FragColor=vec4(vec3(1.0,0.60,0.34)*a*0.12,1.0); }'].join('\n'),
+      blending: T3.AdditiveBlending, depthWrite: false, transparent: true, side: T3.DoubleSide, fog: false
+    });
+    var m = new T3.Mesh(g, mat); m.frustumCulled = false; m.renderOrder = 4; S.scene.add(m); S.rays = m;
+  }
+
   // ------------------------------------------------------------------ BUILD
   var S = null;
   A.build = function (scene, renderer, opts) {
@@ -1192,11 +1382,12 @@
     if (G.ARENA) { RX = G.ARENA.rx || 820; RZ = G.ARENA.ry || G.ARENA.rx || 820; }
     FLOOR_HX = RX + 20; FLOOR_HZ = RZ + 20; GATE_A = 104 / RZ * Q4;
     var q = opts.quality == null ? 2 : opts.quality;
-    S = A._s = { scene: scene, renderer: renderer, q: q, flames: [], gates: [], statics: [], tunnelGeos: [], mat: {}, pillars: [], lights: [], bCast: new Batch(), bStand: new Batch(), bCloth: new Batch(), bClothW: new Batch() };
+    S = A._s = { scene: scene, renderer: renderer, q: q, flames: [], gates: [], statics: [], tunnelGeos: [], mat: {}, pillars: [], lights: [], bCast: new Batch(), bStand: new Batch(), bCloth: new Batch(), bClothW: new Batch(), bDeco: new Batch() };
+    MAXA = Math.max(1, Math.min(8, (renderer && renderer.capabilities && renderer.capabilities.getMaxAnisotropy) ? renderer.capabilities.getMaxAnisotropy() : 1));
     SUN_DIR = new T3.Vector3(0.10, 0.012, -1).normalize(); MOON1 = new T3.Vector3(0.93, 0.155, -0.33).normalize(); MOON2 = new T3.Vector3(-0.72, 0.30, 0.55).normalize();
     KEY_DIR = new T3.Vector3(0.34, 0.70, -0.63).normalize();
     U.cam.value = new T3.Vector3(); U.fade.value = new T3.Vector2(0, 0); U.noFade.value = new T3.Vector2(0, 0);
-    U.tStone.value = makeStoneTex(); U.tRune.value = makeRuneTex();
+    var stx = makeStoneTex(); U.tStone.value = stx.map; U.tStoneN.value = stx.nrm; U.tRune.value = makeRuneTex();
 
     scene.background = lin(0x1a1226);
     scene.fog = new T3.FogExp2(lin(0x6a3d52).getHex ? 0 : 0, 0.00030); scene.fog.color.copy(lin(0x6e4258));
@@ -1211,11 +1402,12 @@
       var mn = [1e9, 1e9, 1e9], mx = [-1e9, -1e9, -1e9], v = new T3.Vector3();
       for (var i = 0; i < 8; i++) { v.set((i & 1 ? 1 : -1) * (RX + 30), (i & 2 ? 300 : 0), (i & 4 ? 1 : -1) * (RZ + 30)).applyMatrix4(m); mn[0] = Math.min(mn[0], v.x); mn[1] = Math.min(mn[1], v.y); mn[2] = Math.min(mn[2], v.z); mx[0] = Math.max(mx[0], v.x); mx[1] = Math.max(mx[1], v.y); mx[2] = Math.max(mx[2], v.z); }
       cam.left = mn[0]; cam.right = mx[0]; cam.bottom = mn[1]; cam.top = mx[1]; cam.near = Math.max(10, -mx[2] - 60); cam.far = -mn[2] + 60; cam.updateProjectionMatrix();
-      sun.shadow.bias = -0.0005; sun.shadow.normalBias = 1.6; sun.shadow.radius = 2.5;
+      sun.shadow.bias = -0.00035; sun.shadow.normalBias = 1.1; sun.shadow.radius = 1.6;
     })();
     var hemi = new T3.HemisphereLight(0xffffff, 0xffffff, 0.62); hemi.color.copy(lin(0xa9aee6)); hemi.groundColor.copy(lin(0x80664f)); scene.add(hemi); S.hemi = hemi;
     var amb = new T3.AmbientLight(0xffffff, 0.10); amb.color.copy(lin(0xffc9a0)); scene.add(amb);
     var back = new T3.DirectionalLight(0xffffff, 0.30); back.color.copy(lin(0x7f9cff)); back.position.set(-0.5, 0.55, 0.75).multiplyScalar(1000); scene.add(back);   // cool moon rim/fill, no shadow
+    var rim = new T3.DirectionalLight(0xffffff, 0.24); rim.color.copy(lin(0xff8f6a)); rim.position.set(0.12, 0.30, -1).multiplyScalar(1000); scene.add(rim);     // warm sunset rim from the horizon
 
     // ---- materials
     S.mat.stone = patchStone(new T3.MeshLambertMaterial({ vertexColors: true }), U.fade, 'env');
@@ -1227,10 +1419,11 @@
     buildStructure(S); buildGatehouse(S, 0); buildGatehouse(S, 1); buildRoyalBox(S); buildCorners(S);
     var mCast = new T3.Mesh(S.bCast.build(), S.mat.stone); mCast.castShadow = true; mCast.receiveShadow = true; scene.add(mCast); S.statics.push(mCast);
     var mStand = new T3.Mesh(S.bStand.build(), S.mat.stone); scene.add(mStand); S.statics.push(mStand);
+    var mDeco = new T3.Mesh(S.bDeco.build(), S.mat.stone); mDeco.receiveShadow = true; scene.add(mDeco); S.statics.push(mDeco); S.deco = mDeco;
     var mCloth = new T3.Mesh(S.bCloth.build(), S.mat.cloth); mCloth.frustumCulled = false; scene.add(mCloth); S.statics.push(mCloth);
     var mClothW = new T3.Mesh(S.bClothW.build(), S.mat.clothW); mClothW.frustumCulled = false; scene.add(mClothW); S.statics.push(mClothW);
-    S.tris = { cast: S.bCast.tris(), stand: S.bStand.tris(), cloth: S.bCloth.tris() };
-    S.bCast = S.bStand = S.bCloth = null;
+    S.tris = { cast: S.bCast.tris(), stand: S.bStand.tris(), cloth: S.bCloth.tris(), deco: S.bDeco.tris() };
+    S.bCast = S.bStand = S.bCloth = S.bDeco = null;
     // tunnels
     var tg = new Batch(); // merge the two tunnel boxes manually (they carry only position+color)
     var tpos = [], tcol = [];
@@ -1251,7 +1444,7 @@
     fg.rotateX(-PI / 2);
     for (var i = 0; i < fp.count; i++) { var x = fp.getX(i), z = fp.getZ(i); fp.setXYZ(i, x, 0, z); fu.setXY(i, x / (FLOOR_HX * 2) + 0.5, 0.5 - z / (FLOOR_HZ * 2)); }
     fg.computeBoundingSphere();
-    var fm = new T3.MeshStandardMaterial({ map: ft.map, bumpMap: ft.bump, bumpScale: 1.6, roughness: 0.93, metalness: 0.0 });
+    var fm = new T3.MeshStandardMaterial({ map: ft.map, normalMap: ft.nrm, normalScale: new T3.Vector2(1, 1), roughnessMap: ft.mr, metalnessMap: ft.mr, roughness: 1.0, metalness: 1.0 });
     fm.color.setScalar(0.80);
     function floorPatch(mat, key, skirt) {
       mat.onBeforeCompile = function (sh) {
@@ -1281,7 +1474,8 @@
     });
     S.pillarTris = pg.attributes.position.count / 3;
 
-    buildCrowd(S); buildFlames(S); buildEmbers(S);
+    buildCrowd(S); buildFlames(S); buildEmbers(S); buildRays(S);
+    if (_amph) { _amph.dispose(); _amph = null; }
     for (var k in GC) { GC[k].dispose(); } GC = {};
     A.setQuality(q);
   };
@@ -1295,10 +1489,10 @@
       if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; }
       if (r && r.shadowMap) { if (on) r.shadowMap.enabled = true; r.shadowMap.needsUpdate = true; }
     }
-    var frac = q >= 2 ? 1 : q === 1 ? 0.62 : 0.34;
+    var frac = q >= 2 ? 1 : q === 1 ? 0.42 : 0.2;
     S.crowd.forEach(function (im) { im.count = Math.max(1, Math.floor(im.userData.full * frac)); });
     S.embers.geometry.setDrawRange(0, Math.floor(S.emberN * (q >= 2 ? 1 : q === 1 ? 0.55 : 0.25)));
-    S.mat.floor.bumpScale = q > 0 ? 1.6 : 0.0001;
+    U.nrm.value = q > 0 ? 1 : 0; S.mat.floor.normalScale.setScalar(q > 0 ? 1 : 0.6); if (S.rays) S.rays.visible = q > 0; if (S.deco) S.deco.visible = q > 0;
   };
 
   // ------------------------------------------------------------------ UPDATE
