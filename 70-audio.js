@@ -1003,15 +1003,15 @@
     var lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.Q.value = 0.8; lp.connect(L.mus); L.nodes.push(lp); L.droneLp = lp;
     if (mode === 'arena') {
       // crowd murmur: three bands of pink noise, each wandering independently
-      noiseBed('pink', 'bandpass', 520, 0.7, 0.34, 0.83);
-      noiseBed('pink', 'bandpass', 1150, 0.9, 0.2, 1.17);
-      noiseBed('pink', 'bandpass', 2300, 1.2, 0.06, 1.0);
-      noiseBed('brown', 'lowpass', 140, 0.7, 0.14, 0.9);               // stadium rumble
+      /* crowd / ambience noise bed removed */
+      /* crowd / ambience noise bed removed */
+      /* the bright 2.3 kHz band read as hiss, removed */
+      /* crowd / ambience noise bed removed */
       lp.frequency.value = 170;
       drone('sawtooth', 36.71, 0.34, lp, -6); drone('sawtooth', 73.42, 0.2, lp, 7); drone('sine', 110, 0.07, lp, 0);
     } else {
-      noiseBed('brown', 'bandpass', 380, 0.5, 0.06, 0.8);                // distant wind in the empty stands
-      noiseBed('pink', 'bandpass', 900, 0.6, 0.02, 1.1);
+      /* crowd / ambience noise bed removed */
+      /* menu hiss band removed */
       lp.frequency.value = 380;
       drone('sine', 73.42, 0.3, lp, 0); drone('sine', 110.3, 0.13, lp, 0); drone('triangle', 146.83, 0.06, lp, 5);
     }
@@ -1078,7 +1078,7 @@
       if (L.nextT < now) L.nextT = now + 0.06;                          // after a pause: never burst-schedule the past
       while (L.nextT < now + 0.35) { scheduleStep(E, L, L.nextT); L.nextT += L.cfg.step; }
       if (now >= L.nextMod) { scheduleMod(L, now); L.nextMod = now + rnd(0.7, 1.2); }
-      if (L.mode === 'arena' && now >= L.nextCheer) {                   // occasional distant cheer / murmur swell
+      if (false && L.mode === 'arena' && now >= L.nextCheer) {   // crowd removed                   // occasional distant cheer / murmur swell
         trigger(E, Math.random() < 0.8 ? 'cheer' : 'gasp', now + 0.05, { vol: rnd(0.1, 0.22), pitch: rnd(0.8, 0.95), pan: rnd(-0.6, 0.6), dest: L.amb, rev: L.rev });
         L.nextCheer = now + rnd(9, 22);
       }
@@ -1162,6 +1162,7 @@
   var api = G.Audio = {
     init: init,
     play: function (name, opts) {
+      if (name === 'cheer' || name === 'gasp') return;   // crowd sounds removed
       try { if (typeof name === 'string' && name.indexOf(':') < 0) playKey(name, opts); } catch (e) { /* never throw */ }
     },
     ability: function (abId, phase, opts) {
