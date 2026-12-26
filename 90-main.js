@@ -457,7 +457,7 @@
   function buildGfxButton() {
     gfxBtn = document.createElement('button');
     gfxBtn.type = 'button';
-    gfxBtn.style.cssText = 'position:fixed;left:8px;top:8px;z-index:65;pointer-events:auto;cursor:pointer;font:600 11px system-ui,sans-serif;color:#d8cdb4;background:rgba(18,15,22,.82);border:1px solid #6d5a2c;border-radius:4px;padding:5px 9px;opacity:.85';
+    gfxBtn.style.cssText = 'position:fixed;left:8px;bottom:8px;z-index:65;pointer-events:auto;cursor:pointer;font:600 11px system-ui,sans-serif;color:#d8cdb4;background:rgba(18,15,22,.82);border:1px solid #6d5a2c;border-radius:4px;padding:5px 9px;opacity:.85';
     gfxBtn.title = 'Click to change graphics quality';
     gfxBtn.addEventListener('click', function () { setGfx((gfx + 1) % 4, true); slowT = 0; graceT = 6; gfxBtn.blur(); });
     document.body.appendChild(gfxBtn);
@@ -476,7 +476,7 @@
     gfxBtn.title = 'Click to change graphics quality. Renderer: ' + G.gpu;
     G.softwareGL = /swiftshader|llvmpipe|software|basic render|softpipe/i.test(G.gpu);
     var note = document.createElement('div');
-    note.style.cssText = 'position:fixed;left:8px;top:40px;z-index:65;max-width:340px;font:12px system-ui,sans-serif;color:#d8cdb4;background:rgba(18,15,22,.9);border:1px solid #6d5a2c;border-radius:4px;padding:7px 9px;line-height:1.35;pointer-events:none;display:none';
+    note.style.cssText = 'position:fixed;left:8px;bottom:40px;z-index:65;max-width:340px;font:12px system-ui,sans-serif;color:#d8cdb4;background:rgba(18,15,22,.9);border:1px solid #6d5a2c;border-radius:4px;padding:7px 9px;line-height:1.35;pointer-events:none;display:none';
     document.body.appendChild(note);
     gfxNote = note;
   }

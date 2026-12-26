@@ -5,7 +5,7 @@
 
   G.SCHOOLS = {
     physical: '#d9c7a3', fire: '#ff7a2e', frost: '#7fd4ff', arcane: '#c07bff',
-    holy: '#ffe27a', shadow: '#8d6bff', nature: '#7ddc6a'
+    holy: '#ffe27a', shadow: '#8d6bff', nature: '#7ddc6a', fel: '#9be24a'
   };
 
   G.CLASSES = {
@@ -60,6 +60,16 @@
       abilities: ['piercing_shot', 'quick_volley', 'hobbling_shot', 'amber_trap', 'vault', 'wild_aspect']
     }
   };
+  G.CLASSES.blightcaller = {
+    id: 'blightcaller', name: 'Blightcaller', role: 'Affliction Caster', armor: 'Cloth', difficulty: 3,
+    color: '#8e5bd6', accent: '#9be24a',
+    look: 'Gaunt occultist: tattered black and deep-purple robes with sickly green embroidery and a ragged hem, tall spiked collar, horned bone half-mask with glowing green eyes, a chained grimoire at the hip, a gnarled staff topped with a caged green soul-flame, wisps of green-violet smoke around the hands.',
+    blurb: 'Rots enemies from afar with curses and brands that burn over time, then unravels them. Fragile and slow to kill, but relentless.',
+    hp: 13600, speed: 222,
+    resource: { name: 'Mana', color: '#3f8cff', max: 100, start: 100, regen: 2.0 },
+    auto: null,
+    abilities: ['withering_curse', 'cinder_brand', 'lifeleech', 'unravel', 'terrify', 'umbral_ward']
+  };
   G.CLASS_ORDER = ['vanguard', 'arcanist', 'shade', 'lightwarden', 'ranger'];
 
   /* ---- Auras (buffs / debuffs). Referenced by abilities via fx:{t:'aura', id} ----
@@ -97,6 +107,11 @@
     hobbled:        { name: 'Hobbled', kind: 'debuff', dur: 6, speed: 0.45, vis: 'slow', icon: 'hobbling_shot' },
     amber_trap:     { name: 'Encased in Amber', kind: 'debuff', dur: 3.5, cc: 'incap', dr: 'incap', breakOnDamage: true, magic: true, vis: 'amber', icon: 'amber_trap' },
     wild_aspect:    { name: 'Wild Aspect', kind: 'buff', dur: 6, dmgTaken: 0.65, speed: 1.3, vis: 'wild', icon: 'wild_aspect' },
+
+    withering_curse: { name: 'Withering Curse', kind: 'debuff', dur: 10, dot: { amount: 165, every: 1, school: 'shadow' }, speed: 0.7, magic: true, vis: 'curse', icon: 'withering_curse' },
+    cinder_brand:   { name: 'Cinder Brand', kind: 'debuff', dur: 6, dot: { amount: 210, every: 1, school: 'fel' }, magic: true, vis: 'brand', icon: 'cinder_brand' },
+    terrified:      { name: 'Terrified', kind: 'debuff', dur: 4, cc: 'fear', dr: 'incap', breakOnDamage: true, magic: true, vis: 'terror', icon: 'terrify' },
+    umbral_ward:    { name: 'Umbral Ward', kind: 'buff', dur: 8, absorb: 1900, magic: true, vis: 'umbral', icon: 'umbral_ward' },
 
     unbound:        { name: 'Unbound', kind: 'buff', dur: 1.5, ccImmune: true, vis: 'unbound', icon: 'unbound' }
   };
@@ -216,6 +231,26 @@
       anim: 'cast', fx: [{ t: 'aura', id: 'wild_aspect', on: 'self' }],
       desc: 'Channel the wild: take 35% less damage and move 30% faster for 6 sec.' },
 
+    /* ===== Blightcaller =====  (dmg fx extras: leech = heal self for that fraction of damage dealt; perDot = bonus per own DoT on the target) */
+    withering_curse: { name: 'Withering Curse', cls: 'blightcaller', school: 'shadow', target: 'enemy', range: 640, cast: 0, cd: 0, cost: 4,
+      anim: 'cast', fx: [{ t: 'aura', id: 'withering_curse' }],
+      desc: 'Curse an enemy: shadow damage every second for 10 sec, and it moves 30% slower. Damage over time never breaks your fears.' },
+    cinder_brand: { name: 'Cinder Brand', cls: 'blightcaller', school: 'fel', target: 'enemy', range: 640, cast: 0, cd: 0, cost: 4,
+      anim: 'cast', fx: [{ t: 'dmg', amt: [140, 180] }, { t: 'aura', id: 'cinder_brand' }],
+      desc: 'Sear a green-fire brand into an enemy that burns hard every second for 6 sec.' },
+    lifeleech: { name: 'Lifeleech', cls: 'blightcaller', school: 'shadow', target: 'enemy', range: 640, cast: 1.4, cd: 0, cost: 3,
+      anim: 'cast', proj: 'shadowbolt', projSpeed: 1100, fx: [{ t: 'dmg', amt: [650, 750], leech: 0.5 }],
+      desc: 'Hurl a bolt of draining shadow. You are healed for half the damage it deals. Must stand still to cast.' },
+    unravel: { name: 'Unravel', cls: 'blightcaller', school: 'shadow', target: 'enemy', range: 640, cast: 0, cd: 12, cost: 5,
+      anim: 'cast', fx: [{ t: 'dmg', amt: [330, 390], perDot: 285 }],
+      desc: 'Tear at an enemy\'s afflictions: instant damage, plus much more for each of your curses and brands on the target.' },
+    terrify: { name: 'Terrify', cls: 'blightcaller', school: 'shadow', target: 'enemy', range: 600, cast: 1.2, cd: 18, cost: 6,
+      anim: 'cast', fx: [{ t: 'aura', id: 'terrified' }],
+      desc: 'Fill an enemy with dread, sending it fleeing for 4 sec. Direct damage ends the effect; your damage over time does not.' },
+    umbral_ward: { name: 'Umbral Ward', cls: 'blightcaller', school: 'shadow', target: 'self', range: 0, cast: 0, cd: 22, cost: 4, offGcd: true,
+      anim: 'cast', fx: [{ t: 'aura', id: 'umbral_ward', on: 'self' }],
+      desc: 'Wrap yourself in living shadow that absorbs 1,900 damage for 8 sec.' },
+
     /* ===== Everyone ===== */
     unbound: { name: 'Unbound', cls: 'all', school: 'physical', target: 'self', range: 0, cast: 0, cd: 90, cost: 0, offGcd: true, usableWhileCC: true, keepStealth: true,
       anim: 'cast', fx: [{ t: 'breakcc' }, { t: 'aura', id: 'unbound', on: 'self' }],
@@ -230,7 +265,8 @@
     arcanist: ['Ysolde', 'Maelis', 'Quillon', 'Aerith Vale', 'Orrin', 'Zephra'],
     shade: ['Nyx', 'Sable', 'Vesk', 'Whisper', 'Corvin', 'Ashlen'],
     lightwarden: ['Seraphine', 'Aldous', 'Liora', 'Brother Cael', 'Merrow', 'Evandir'],
-    ranger: ['Fenwick', 'Tamsin', 'Hale', 'Rowan Thorn', 'Kestrel', 'Bryn']
+    ranger: ['Fenwick', 'Tamsin', 'Hale', 'Rowan Thorn', 'Kestrel', 'Bryn'],
+    blightcaller: ['Morwen', 'Vexis', 'Old Garrow', 'Nethra', 'Silas Crane', 'Ysmault']
   };
   G.DIFFICULTY = {
     easy:   { label: 'Recruit',  react: 0.9,  mistake: 0.35, dmgMul: 0.8 },

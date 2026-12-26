@@ -147,6 +147,7 @@
 
   C.stopCast = function (u) { stopCast(u, false); };
   // Dodge roll: costs stamina, quick tumble in a direction; direct hits that land mid-roll are dodged.
+  C.OOC_TIME = 6;
   C.DODGE_COST = 35;
   C.canDodge = function (u) {
     return !!(S && u && u.alive && S.sim !== 'over' && !u.dash && !(u.z > 0) && !u.ccs.stun && !u.ccs.incap && !u.ccs.fear && !u.ccs.root && u.stam >= C.DODGE_COST);
@@ -247,7 +248,9 @@
             amt = G.rand(f.amt[0], f.amt[1]);
             if (f.execute && t.hp / t.maxHp < f.execute.below) amt *= f.execute.mul;
             if (ctx && ctx.stealth && ab.id === 'viper_strike') amt *= 1.5;
-            damage(u, t, amt, ab.school, ab.id, null);
+            if (f.perDot) { for (var di = 0; di < t.auras.length; di++) if (t.auras[di].def.dot && t.auras[di].src === u) amt += f.perDot; }
+            var dealt = damage(u, t, amt, ab.school, ab.id, null);
+            if (f.leech && dealt > 0 && u.alive) heal(u, u, dealt * f.leech, ab.id);
           }
           break;
         case 'heal':
@@ -344,7 +347,7 @@
   function damage(src, tgt, amt, school, abId, opts) {
     if (!tgt.alive) return;
     var dot = opts && opts.dot, i, a;
-    if (!dot && tgt.rollT > 0) { text(tgt, 'Dodge', 'immune', src.isPlayer || tgt.isPlayer, src); return; }
+    if (!dot && tgt.rollT > 0) { text(tgt, 'Dodge', 'immune', src.isPlayer || tgt.isPlayer, src); return 0; }
     for (i = 0; i < src.auras.length; i++) if (src.auras[i].def.dmgDone) amt *= src.auras[i].def.dmgDone;
     for (i = 0; i < tgt.auras.length; i++) if (tgt.auras[i].def.dmgTaken) amt *= tgt.auras[i].def.dmgTaken;
     amt *= 1.25;   // global damage tuning
@@ -364,6 +367,7 @@
     var dealt = amt - absorbed;
     tgt.hp -= dealt;
     src.stats.dmg += amt;
+    src.lastDealt = S.t;
     tgt.lastHitBy = src;
     tgt.lastHurt = S.t;
     var mine = src.isPlayer || tgt.isPlayer;
@@ -379,6 +383,7 @@
     if (dealt > 0) emit('text', { x: tgt.x, y: tgt.y - 96, str: String(dealt), kind: crit ? 'crit' : 'dmg', mine: mine, u: tgt, src: src, dot: !!dot });
     else if (absorbed > 0) emit('text', { x: tgt.x, y: tgt.y - 96, str: 'Absorb', kind: 'absorb', mine: mine, u: tgt, src: src });
     if (tgt.hp <= 0) kill(tgt, src);
+    return dealt;
   }
 
   function heal(src, tgt, amt, abId) {
@@ -506,7 +511,7 @@
       dr: { stun: { n: 0, t: 0 }, incap: { n: 0, t: 0 }, root: { n: 0, t: 0 } },
       move: { x: 0, y: 0 }, deadT: 0, scale: 1,
       swingT: 0.6, animLock: 0, lockAnim: null, dash: null, z: 0, vz: 0, tp: 0, human: false, stam: 100, stamT: 0, rollT: 0, rollDur: 0.42, rollYaw: 0, fearT: 0, fearA: 0,
-      brain: null, lastHitBy: null, lastHurt: -99, lastAct: null, queued: null
+      brain: null, lastHitBy: null, lastHurt: -99, lastDealt: -99, oocT: 0, lastAct: null, queued: null
     };
   }
 
@@ -633,6 +638,16 @@
     recomputeCC(u);
     var cc = u.ccs;
     if (S.sim === 'fight') u.res = G.clamp(u.res + cls.resource.regen * dt, 0, u.maxRes);
+    // out of combat = no damage taken for 6 seconds
+    u.ooc = S.sim === 'fight' && S.t - u.lastHurt >= C.OOC_TIME;
+    if (u.ooc) {
+      if (u.cls === 'vanguard' && u.hp < u.maxHp) {           // Vanguard: second wind, 2% health per second
+        u.oocT += dt;
+        if (u.oocT >= 1) { u.oocT -= 1; heal(u, u, u.maxHp * 0.02, 'iron_resolve'); }
+      } else u.oocT = 0;
+      // Shade: slips back into stealth (also needs 6 s without dealing damage, or it would re-vanish between every strike)
+      if (u.cls === 'shade' && !u.stealth && !u.cast && !u.dash && S.t - u.lastDealt >= C.OOC_TIME && !(cc.stun || cc.incap || cc.fear)) applyAura(u, u, 'veil', 600);
+    } else u.oocT = 0;
     // target validity
     if (u.target && (!u.target.alive || !C.visible(u, u.target))) { u.target = null; }
     if (u.friend && !u.friend.alive) u.friend = null;
