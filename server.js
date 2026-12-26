@@ -124,7 +124,7 @@ function startMatch(room) {
   room.players.forEach(p => {
     const u = S.units.find(x => x.pid === p.pid);
     p.unit = u || null; p.pos = null;
-    send(p.ws, { t: 'start', you: u ? u.id : null, bracket: n,
+    send(p.ws, { t: 'start', you: u ? u.id : null, bracket: n, map: S.map,
       units: S.units.map(x => ({ id: x.id, team: x.team, cls: x.cls, name: x.name, maxHp: x.maxHp, maxRes: x.maxRes, human: x.human, x: x.x, y: x.y })) });
   });
   room.last = Date.now();
@@ -170,7 +170,7 @@ function tick(room) {
       if (q.ack !== u.tp || u.dash || cc.stun || cc.incap || cc.fear || cc.root) return;
       const dx = q.x - u.x, dy = q.y - u.y;
       if (dx * dx + dy * dy > 170 * 170 || !G.inArena(q.x, q.y, 10)) return;
-      if (S.sim === 'prep' && (u.team === 0 ? q.x > -585 : q.x < 585)) return;
+      if (S.sim === 'prep' && (u.team === 0 ? q.x > -(G.map.penX - 5) : q.x < G.map.penX - 5)) return;
       u.x = q.x; u.y = q.y;
     });
   } catch (e) { console.error('tick error', e); }

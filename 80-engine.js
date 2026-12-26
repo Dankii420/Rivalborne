@@ -36,6 +36,10 @@
       var px = x1 + dx * t - o.x, py = y1 + dy * t - o.y, r = o.r - 6;
       if (px * px + py * py < r * r) return false;
     }
+    if (!G.map.flat) {   // raised ground between the two points blocks the line (eye height ≈ 58 above the feet)
+      var z1 = G.groundH(x1, y1) + 58, z2 = G.groundH(x2, y2) + 58;
+      for (i = 1; i < 10; i++) { var f = i / 10; if (G.groundH(x1 + dx * f, y1 + dy * f) > z1 + (z2 - z1) * f + 3) return false; }
+    }
     return true;
   };
   var REVEAL = 110;   // a stealthed enemy this close is spotted
@@ -150,7 +154,7 @@
   C.OOC_TIME = 6;
   C.DODGE_COST = 35;
   C.canDodge = function (u) {
-    return !!(S && u && u.alive && S.sim !== 'over' && !u.dash && !(u.z > 0) && !u.ccs.stun && !u.ccs.incap && !u.ccs.fear && !u.ccs.root && u.stam >= C.DODGE_COST);
+    return !!(S && u && u.alive && S.sim !== 'over' && !u.dash && !(u.jz > 0) && !u.ccs.stun && !u.ccs.incap && !u.ccs.fear && !u.ccs.root && u.stam >= C.DODGE_COST);
   };
   C.DODGE_DIST = 300; C.DODGE_DUR = 0.4;
   C.dodge = function (u, dx, dy, opts) {
@@ -159,7 +163,7 @@
     if (!(l > 0.01)) { dx = -Math.cos(u.aim); dy = -Math.sin(u.aim); l = 1; }
     dx /= l; dy /= l;
     var p = findSpot(u, dx, dy, C.DODGE_DIST), d = G.dist2(u.x, u.y, p.x, p.y);
-    if (S.sim === 'prep') { if (u.team === 0) p.x = Math.min(p.x, -590); else p.x = Math.max(p.x, 590); d = G.dist2(u.x, u.y, p.x, p.y); }
+    if (S.sim === 'prep') { if (u.team === 0) p.x = Math.min(p.x, -G.map.penX); else p.x = Math.max(p.x, G.map.penX); d = G.dist2(u.x, u.y, p.x, p.y); }
     u.stam -= C.DODGE_COST; u.stamT = 0.9;
     u.rollDur = C.DODGE_DUR; u.rollT = u.rollDur; u.rollYaw = Math.atan2(dy, dx);
     emit('blink', { u: u, ab: 'vault', x0: u.x, y0: u.y, x1: p.x, y1: p.y });
@@ -169,8 +173,8 @@
     return true;
   };
   C.jump = function (u) {
-    if (!u || !u.alive || u.dash || u.z > 0 || u.ccs.stun || u.ccs.incap || u.ccs.root) return false;
-    u.vz = 340; u.z = 0.01;
+    if (!u || !u.alive || u.dash || u.jz > 0 || u.ccs.stun || u.ccs.incap || u.ccs.root) return false;
+    u.vz = 340; u.jz = 0.01;
     return true;
   };
   function stopCast(u, interrupted) {
@@ -336,7 +340,7 @@
   function spawnProj(u, ab, t, ctx, auto) {
     S.projectiles.push({
       ab: auto ? 'auto' : ab.id, kind: auto ? auto.proj : ab.proj,
-      x: u.x + u.dir * 20, y: u.y, z: 48, px: u.x, py: u.y, tx: t.x, ty: t.y,
+      x: u.x + u.dir * 20, y: u.y, z: (u.z || 0) + 48, px: u.x, py: u.y, tx: t.x, ty: t.y,
       target: t, src: u, team: u.team, t: 0,
       color: auto ? G.SCHOOLS.physical : ab.color, speed: auto ? auto.projSpeed : ab.projSpeed,
       abObj: auto ? null : ab, auto: auto || null, ctx: ctx
@@ -399,7 +403,7 @@
   }
 
   function kill(u, src) {
-    u.alive = false; u.hp = 0; u.cast = null; u.dash = null; u.z = 0; u.vz = 0;
+    u.alive = false; u.hp = 0; u.cast = null; u.dash = null; u.jz = 0; u.vz = 0;
     for (var i = 0; i < u.auras.length; i++) emit('auraOff', { u: u, aura: u.auras[i], broke: false });
     u.auras.length = 0; u.stealth = false; u.absorb = 0; u.deadT = 0; u.vx = u.vy = 0;
     u.anim = 'dead'; u.animT = 0; u.selected = false;
@@ -499,7 +503,7 @@
   /* ---------- match setup ---------- */
   function mkUnit(cls, team, idx, n, isPlayer, name) {
     var c = G.CLASSES[cls], ys = n === 1 ? [10] : n === 2 ? [10, 82] : [10, -62, 82];
-    var x = (team ? 1 : -1) * (n === 3 && idx === 0 ? 690 : 655);
+    var x = (team ? 1 : -1) * (G.map.spawnX + (n === 3 && idx === 0 ? 35 : 0));
     return {
       id: nextId++, team: team, cls: cls, name: name, isPlayer: !!isPlayer,
       x: x, y: ys[idx], vx: 0, vy: 0, dir: team ? -1 : 1, aim: team ? Math.PI : 0,
@@ -510,11 +514,13 @@
       stats: { dmg: 0, heal: 0, cc: 0, kills: 0 },
       dr: { stun: { n: 0, t: 0 }, incap: { n: 0, t: 0 }, root: { n: 0, t: 0 } },
       move: { x: 0, y: 0 }, deadT: 0, scale: 1,
-      swingT: 0.6, animLock: 0, lockAnim: null, dash: null, z: 0, vz: 0, tp: 0, human: false, stam: 100, stamT: 0, rollT: 0, rollDur: 0.42, rollYaw: 0, fearT: 0, fearA: 0,
+      swingT: 0.6, animLock: 0, lockAnim: null, dash: null, z: 0, jz: 0, gz: 0, vz: 0, tp: 0, human: false, stam: 100, stamT: 0, rollT: 0, rollDur: 0.42, rollYaw: 0, fearT: 0, fearA: 0,
       brain: null, lastHitBy: null, lastHurt: -99, lastDealt: -99, oocT: 0, lastAct: null, queued: null
     };
   }
 
+  var mkUnit0 = mkUnit;
+  mkUnit = function () { var u = mkUnit0.apply(null, arguments); u.gz = G.groundH(u.x, u.y); u.z = u.gz; return u; };
   var DPS = ['vanguard', 'arcanist', 'shade', 'ranger', 'blightcaller'];
   function compose(n, lead, picks) {
     // lead = fixed first class (player) or null. picks = optional explicit classes for the other slots.
@@ -542,6 +548,7 @@
 
   E.newMatch = function (cfg, demo) {
     var n = cfg.bracket || 1, used = {}, i;
+    G.setMap(G.MAPS[cfg.map] ? cfg.map : G.pick(G.MAP_ORDER));
     function nm(cls) {
       var pool = G.NAMES[cls].filter(function (x) { return !used[x]; });
       var v = G.pick(pool.length ? pool : G.NAMES[cls]); used[v] = 1; return v;
@@ -549,7 +556,7 @@
     var t0 = compose(n, demo ? null : cfg.cls, cfg.allies);
     var t1 = composeEnemy(n, t0, cfg.enemies);
     S = G.state = {
-      phase: demo ? 'menu' : 'prep', sim: 'prep', demo: !!demo, phaseT: demo ? 1.5 : 6, time: 0, t: 0,
+      map: G.map.id, phase: demo ? 'menu' : 'prep', sim: 'prep', demo: !!demo, phaseT: demo ? 1.5 : 6, time: 0, t: 0,
       gate: 0, dampening: 0, bracket: n, units: [], player: null, projectiles: [], zones: [], winner: null,
       cfg: cfg, diff: G.DIFFICULTY[cfg.difficulty] || G.DIFFICULTY.normal, resultShown: false
     };
@@ -574,8 +581,9 @@
   // Online rooms: slots = [{team, cls, name, human, pid}] (already padded with AI to bracket size per team)
   E.newMatchCustom = function (cfg) {
     var n = cfg.bracket || 1, cnt = [0, 0];
+    G.setMap(G.MAPS[cfg.map] ? cfg.map : G.pick(G.MAP_ORDER));
     S = G.state = {
-      phase: 'prep', sim: 'prep', demo: false, net: true, phaseT: 7, time: 0, t: 0,
+      map: G.map.id, phase: 'prep', sim: 'prep', demo: false, net: true, phaseT: 7, time: 0, t: 0,
       gate: 0, dampening: 0, bracket: n, units: [], player: null, projectiles: [], zones: [], winner: null,
       cfg: cfg, diff: { label: 'Online', react: 0.45, mistake: 0.15, dmgMul: 1 }, resultShown: false
     };
@@ -659,9 +667,9 @@
       var f = Math.min(1, ds.t / ds.dur);
       var fe = ds.kind === 'roll' ? 1 - (1 - f) * (1 - f) : f;   // rolls burst out fast, then settle
       u.x = ds.x0 + (ds.x1 - ds.x0) * fe; u.y = ds.y0 + (ds.y1 - ds.y0) * fe;
-      u.z = ds.kind === 'leap' ? Math.sin(f * Math.PI) * 46 : 0;
+      u.jz = ds.kind === 'leap' ? Math.sin(f * Math.PI) * 46 : 0;
       if (Math.abs(ds.x1 - ds.x0) > 6 && ds.kind === 'charge') u.dir = ds.x1 > ds.x0 ? 1 : -1;
-      if (f >= 1) { u.dash = null; u.z = 0; u.vz = 0; u.tp++; if (ds.onEnd) ds.onEnd(); }
+      if (f >= 1) { u.dash = null; u.jz = 0; u.vz = 0; u.tp++; if (ds.onEnd) ds.onEnd(); }
     } else {
       if (cc.stun || cc.incap) { /* frozen */ }
       else if (cc.fear) {
@@ -681,9 +689,9 @@
       }
     }
     // jumping (cosmetic hop, like any MMO): simple ballistic arc while not dashing
-    if (!u.dash && (u.z > 0 || u.vz > 0)) {
-      u.z += u.vz * dt; u.vz -= 980 * dt;
-      if (u.z <= 0) { u.z = 0; u.vz = 0; }
+    if (!u.dash && (u.jz > 0 || u.vz > 0)) {
+      u.jz += u.vz * dt; u.vz -= 980 * dt;
+      if (u.jz <= 0) { u.jz = 0; u.vz = 0; }
     }
     // collisions
     var obs = G.OBSTACLES;
@@ -697,8 +705,10 @@
     }
     G.clampArena(u, G.UNIT_R + 4);
     if (S.sim === 'prep') { // stay in the starting pen until the gates open
-      if (u.team === 0) u.x = Math.min(u.x, -590); else u.x = Math.max(u.x, 590);
+      if (u.team === 0) u.x = Math.min(u.x, -G.map.penX); else u.x = Math.max(u.x, G.map.penX);
     }
+    // multi-level maps: feet follow the ground; u.z is the absolute height (ground + jump/leap offset)
+    u.gz = G.groundH(u.x, u.y); u.z = u.gz + u.jz;
     if (dt > 0) {
       var nvx = (u.x - ox) / dt, nvy = (u.y - oy) / dt;
       u.vx += (nvx - u.vx) * Math.min(1, dt * 14); u.vy += (nvy - u.vy) * Math.min(1, dt * 14);
@@ -784,7 +794,7 @@
           sfxAb(p.ab, 'impact', t);
           applyFx(p.src, p.abObj, p.abObj.fx, 0, t, null, p.ctx);
         }
-      } else { p.x += dx / d * step; p.y += dy / d * step; }
+      } else { p.x += dx / d * step; p.y += dy / d * step; p.z += ((t.z || 0) + 48 - p.z) * Math.min(1, step / d); }
     }
   }
 

@@ -202,17 +202,18 @@
       stealth: false, target: null, friend: null, flash: 0, selected: false, hover: false,
       stats: { dmg: 0, heal: 0, cc: 0, kills: 0 },
       dr: { stun: { n: 0, t: 0 }, incap: { n: 0, t: 0 }, root: { n: 0, t: 0 } },
-      move: { x: 0, y: 0 }, deadT: 0, scale: 1, z: 0, vz: 0, tp: 0, dashing: false, queued: null, stam: 100, stamT: 0, rollT: 0, rollDur: 0.42, rollYaw: 0
+      move: { x: 0, y: 0 }, deadT: 0, scale: 1, z: G.groundH(d.x, d.y), jz: 0, vz: 0, tp: 0, dashing: false, queued: null, stam: 100, stamT: 0, rollT: 0, rollDur: 0.42, rollYaw: 0
     };
   }
 
   function beginMatch(m) {
     if (!m.you) { lobbyMsg('A match started without you. You will be in the next one.'); return; }
     myId = m.you; units = {}; projs = {}; zones = {};
+    G.setMap(m.map);
     var mineD = null; m.units.forEach(function (d) { if (d.id === myId) mineD = d; });
     myTeam = mineD.team; swap = myTeam === 1;
     S = {
-      phase: 'prep', sim: 'prep', demo: false, net: true, phaseT: 7, time: 0, t: 0, gate: 0, dampening: 0, bracket: m.bracket,
+      map: G.map.id, phase: 'prep', sim: 'prep', demo: false, net: true, phaseT: 7, time: 0, t: 0, gate: 0, dampening: 0, bracket: m.bracket,
       units: [], player: null, projectiles: [], zones: [], winner: null,
       cfg: { bracket: m.bracket, cls: mineD.cls, difficulty: 'normal' }, diff: { dmgMul: 1 }, resultShown: true
     };
@@ -312,7 +313,7 @@
       a = m.p[i]; var p = projs[a[0]];
       if (!p) {
         var ab = G.ABILITIES[a[2]];
-        p = projs[a[0]] = { ab: a[2], kind: a[1], x: a[3], y: a[4], z: 48, px: a[3], py: a[4], tx: a[3], ty: a[4], target: units[a[5]] || null, src: units[a[6]] || null, team: 0, t: 0, color: ab ? ab.color : G.SCHOOLS.physical, speed: a[7] };
+        p = projs[a[0]] = { ab: a[2], kind: a[1], x: a[3], y: a[4], z: ((units[a[6]] && units[a[6]].z) || 0) + 48, px: a[3], py: a[4], tx: a[3], ty: a[4], target: units[a[5]] || null, src: units[a[6]] || null, team: 0, t: 0, color: ab ? ab.color : G.SCHOOLS.physical, speed: a[7] };
       } else { p.x += (a[3] - p.x) * 0.5; p.y += (a[4] - p.y) * 0.5; }
       seen[a[0]] = 1; list.push(p);
     }
@@ -341,7 +342,7 @@
       if (d2 < rr * rr) { var dl = Math.sqrt(d2) || 1; u.x = obs[i].x + dx / dl * rr; u.y = obs[i].y + dy / dl * rr; }
     }
     G.clampArena(u, G.UNIT_R + 4);
-    if (S.sim === 'prep') { if (u.sTeam === 0) u.x = Math.min(u.x, -590); else u.x = Math.max(u.x, 590); }
+    if (S.sim === 'prep') { if (u.sTeam === 0) u.x = Math.min(u.x, -G.map.penX); else u.x = Math.max(u.x, G.map.penX); }
   }
 
   // called every frame by main instead of the local engine
@@ -354,7 +355,7 @@
     for (i = 0; i < us.length; i++) {
       u = us[i];
       if (u.flash > 0) u.flash = Math.max(0, u.flash - dt * 5);
-      if (!u.alive) { u.deadT += dt; u.animT += dt; u.anim = 'dead'; u.x = u.sx; u.y = u.sy; u.z = 0; continue; }
+      if (!u.alive) { u.deadT += dt; u.animT += dt; u.anim = 'dead'; u.x = u.sx; u.y = u.sy; u.z = G.groundH(u.x, u.y); continue; }
       if (u.gcd > 0) u.gcd = Math.max(0, u.gcd - dt);
       if (u.rollT > 0) u.rollT = Math.max(0, u.rollT - dt);
       for (k in u.cds) if (u.cds[k] > 0) u.cds[k] = Math.max(0, u.cds[k] - dt);
@@ -376,7 +377,7 @@
         if (me.tp !== ackTp || me.dashing) { me.x = me.sx; me.y = me.sy; }
         else { var g = 1 - Math.exp(-dt * 14); me.x += (me.sx - me.x) * g; me.y += (me.sy - me.y) * g; }
         ackTp = me.tp; driftT = 0; me.roll = null;
-        if (me.dashing) me.z = me.sz;
+        if (me.dashing) { me.jz = Math.max(0, me.sz - G.groundH(me.x, me.y)); }
       } else {
         var mx = me.move.x, my = me.move.y;
         if (cc.root) mx = my = 0;
@@ -390,7 +391,8 @@
         var ddx = me.x - me.sx, ddy = me.y - me.sy;
         if (ddx * ddx + ddy * ddy > 200 * 200) { driftT += dt; if (driftT > 0.7) { me.x = me.sx; me.y = me.sy; driftT = 0; } } else driftT = 0;
       }
-      if (!me.dashing && (me.z > 0 || me.vz > 0)) { me.z += me.vz * dt; me.vz -= 980 * dt; if (me.z <= 0) { me.z = 0; me.vz = 0; } }
+      if (!me.dashing && (me.jz > 0 || me.vz > 0)) { me.jz += me.vz * dt; me.vz -= 980 * dt; if (me.jz <= 0) { me.jz = 0; me.vz = 0; } }
+      me.z = G.groundH(me.x, me.y) + me.jz;
       if (dt > 0) { var nvx = (me.x - ox) / dt, nvy = (me.y - oy) / dt; me.vx += (nvx - me.vx) * Math.min(1, dt * 14); me.vy += (nvy - me.vy) * Math.min(1, dt * 14); }
       if (me.alive && (me.anim === 'idle' || me.anim === 'run')) {
         var want = Math.sqrt(me.vx * me.vx + me.vy * me.vy) > 30 ? 'run' : 'idle';
@@ -411,7 +413,7 @@
       if (!tg) continue;
       var dx = tg.x - p.x, dy = tg.y - p.y, d = Math.sqrt(dx * dx + dy * dy), step = p.speed * dt;
       p.px = p.x; p.py = p.y;
-      if (d > step) { p.x += dx / d * step; p.y += dy / d * step; } else { p.x = tg.x; p.y = tg.y; }
+      if (d > step) { p.x += dx / d * step; p.y += dy / d * step; p.z += ((tg.z || 0) + 48 - p.z) * Math.min(1, step / d); } else { p.x = tg.x; p.y = tg.y; }
     }
     for (i = 0; i < S.zones.length; i++) S.zones[i].t += dt;
   };

@@ -33,6 +33,27 @@
   } catch (e) { }
   function saveProfile() { try { localStorage.setItem(PROFILE_KEY, JSON.stringify(G.profile)); } catch (e) { } }
 
+  /* ---------- maps: each map has its own scene (environment + lights); units and effects move between them ---------- */
+  var scenes = {}, arenaMod = null, vfxObjs = [], curMapId = null;
+  function arenaFor(id) { return id === 'crown' ? G.Arena3D : (G.Arenas && G.Arenas[id]) || null; }
+  function useMap(id) {
+    if (!arenaFor(id) && id !== 'crown') id = 'crown';
+    if (G.map.id !== id) G.setMap(id);
+    if (curMapId === id) return;
+    var sc = scenes[id];
+    if (!sc) {
+      sc = scenes[id] = new THREE.Scene();
+      var mod = arenaFor(id);
+      if (mod) safe('arena.build.' + id, function () { mod.build(sc, renderer, { quality: quality }); });
+      else { var keep = scene; scene = sc; fallbackArena(); scene = keep; }
+    }
+    clearModels();
+    scene = sc; curMapId = id; arenaMod = arenaFor(id);
+    for (var i = 0; i < vfxObjs.length; i++) sc.add(vfxObjs[i]);     // effects group + its lights follow the active map
+    G.R3.scene = sc;
+    graceT = 4;
+  }
+
   /* ---------- unit models ---------- */
   function fallbackModel(u) {
     var g = new THREE.Group();
@@ -45,12 +66,13 @@
   }
   function clearModels() {
     models.forEach(function (m) {
-      scene.remove(m);
+      if (m.parent) m.parent.remove(m);
       if (!m.userData.fallback && G.Chars3D) safe('chars.dispose', function () { G.Chars3D.dispose(m); });
     });
     models.clear();
   }
   function buildModels(S) {
+    useMap(S.map || G.map.id);
     clearModels();
     S.units.forEach(function (u) {
       var m = null;
@@ -84,7 +106,7 @@
   /* ---------- match flow ---------- */
   G.startMatch = function (cfg) {
     cfg = cfg || {};
-    lastCfg = { bracket: cfg.bracket || 1, cls: G.CLASSES[cfg.cls] ? cfg.cls : 'vanguard', difficulty: cfg.difficulty || 'normal', allies: cfg.allies || null, enemies: cfg.enemies || null };
+    lastCfg = { bracket: cfg.bracket || 1, cls: G.CLASSES[cfg.cls] ? cfg.cls : 'vanguard', difficulty: cfg.difficulty || 'normal', allies: cfg.allies || null, enemies: cfg.enemies || null, map: cfg.map || null };
     safe('vfx.reset', function () { G.Vfx && G.Vfx.reset(); });
     var S = E.newMatch(lastCfg, false);
     buildModels(S);
@@ -229,6 +251,7 @@
     return best;
   }
   function updateMouseWorld() {
+    groundPlane.constant = -((G.state && G.state.player && G.state.player.z) || 0);   // aim on the plane the player stands on
     ndc.set((mouse.cx / cssW) * 2 - 1, -(mouse.cy / cssH) * 2 + 1);
     ray.setFromCamera(ndc, camera);
     var hit = ray.ray.intersectPlane(groundPlane, v3b);
@@ -319,7 +342,7 @@
     if (p && S.phase !== 'menu') {
       var fx = Math.cos(cam.yaw), fz = Math.sin(cam.yaw), rx = -fz, rz = fx;
       var cp = Math.cos(cam.pitch), sp = Math.sin(cam.pitch);
-      lookX = p.x + rx * 14 + fx * 30; lookY = 92 + (p.z || 0) * 0.5; lookZ = p.y + rz * 14 + fz * 30;
+      lookX = p.x + rx * 14 + fx * 30; lookY = 92 + (p.z || 0); lookZ = p.y + rz * 14 + fz * 30;
       var d = cam.dist;
       // the camera may sit up to ~270 units outside the floor (the wall and stands are see-through from behind);
       // beyond that, shorten the boom
@@ -333,7 +356,21 @@
       d = cam.boom;
       wantX = lookX - fx * cp * d; wantZ = lookZ - fz * cp * d;
       wantY = lookY + sp * d;
-      focus.x = p.x; focus.y = 52; focus.z = p.y;
+      // never let raised ground (stairs, terraces) come between the camera and the character: lift the camera over it
+      if (!G.map.flat) {
+        for (var it = 0; it < 3; it++) {
+          var lift = 0;
+          for (var q = 1; q <= 6; q++) {
+            var tq = q / 7, sx = wantX + (lookX - wantX) * tq, sz = wantZ + (lookZ - wantZ) * tq;
+            var need = G.groundH(sx, sz) + 26 - (wantY + (lookY - wantY) * tq);
+            if (need > 0) lift = Math.max(lift, need / (1 - tq));
+          }
+          if (lift <= 0) break;
+          wantY += Math.min(lift, 260);
+        }
+        wantY = Math.max(wantY, G.groundH(wantX, wantZ) + 30);
+      }
+      focus.x = p.x; focus.y = 52 + (p.z || 0); focus.z = p.y;
     } else {
       cam.orbit += dt * 0.055;
       var a = cam.orbit;
@@ -348,8 +385,8 @@
     var sh = (G.Vfx && G.Vfx.shake) ? safe('vfx.shake', function () { return G.Vfx.shake(); }) : null;
     camera.position.set(cam.x + (sh ? sh.x || 0 : 0), Math.max(14, cam.y + (sh ? sh.y || 0 : 0)), cam.z + (sh ? sh.z || 0 : 0));
     camera.lookAt(cam.tx, cam.ty, cam.tz);
-    if (!(p && S.phase !== 'menu') && G.Arena3D && G.Arena3D.menuOrbit) {
-      safe('arena.orbit', function () { G.Arena3D.menuOrbit(performance.now() / 1000, camera); });
+    if (!(p && S.phase !== 'menu') && arenaMod && arenaMod.menuOrbit) {
+      safe('arena.orbit', function () { arenaMod.menuOrbit(performance.now() / 1000, camera); });
       cam.x = camera.position.x; cam.y = camera.position.y; cam.z = camera.position.z; cam.snap = true;
     }
     camera.updateMatrixWorld();
@@ -430,7 +467,7 @@
   function setGfx(level, save) {
     gfx = G.clamp(level, 0, 3);
     quality = GFX[gfx].q; maxPx = GFX[gfx].px; pixelScale = GFX[gfx].sc;
-    safe('arena.quality', function () { G.Arena3D && G.Arena3D.setQuality(quality); });
+    Object.keys(scenes).forEach(function (id) { var mod = arenaFor(id); if (mod) safe('arena.quality', function () { mod.setQuality(quality); }); });
     if (save) { try { localStorage.setItem('aca_gfx2', String(gfx)); } catch (e) { } }
     resize();
   }
@@ -471,7 +508,7 @@
     if (G.state !== S) return;
     syncModels(S, dt, t);
     updateCamera(S, dt);
-    if (G.Arena3D) safe('arena.update', function () { G.Arena3D.update(dt, t, S, camera, S.player && S.phase !== 'menu' ? focus : null); });
+    if (arenaMod) safe('arena.update', function () { arenaMod.update(dt, t, S, camera, S.player && S.phase !== 'menu' ? focus : null); });
     if (G.Vfx && G.Vfx.update) safe('vfx.update', function () { G.Vfx.update(dt, t, S); });
     renderer.render(scene, camera);
     drawOverlay(S, t);
@@ -525,12 +562,16 @@
     groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
     try { renderer = G.makeRenderer(canvas, {}); }
     catch (e) { uiRoot.innerHTML = '<div style="padding:40px;font:18px system-ui;color:#e8e0d0">This game needs WebGL, which is not available in this browser.</div>'; return; }
-    scene = new THREE.Scene();
     camera = G.makeCamera(1.6);
-    G.R3 = { renderer: renderer, scene: scene, camera: camera };
+    G.R3 = { renderer: renderer, scene: null, camera: camera };
+    G.MAP_ORDER = G.MAP_ORDER.filter(function (id) { return id === 'crown' || arenaFor(id); });   // only maps whose art is loaded
+    useMap('crown');
     resize();
-    if (G.Arena3D) safe('arena.build', function () { G.Arena3D.build(scene, renderer, { quality: quality }); }); else fallbackArena();
-    if (G.Vfx && G.Vfx.init) safe('vfx.init', function () { G.Vfx.init(scene, camera, renderer); });
+    if (G.Vfx && G.Vfx.init) {
+      var before = scene.children.slice();
+      safe('vfx.init', function () { G.Vfx.init(scene, camera, renderer); });
+      vfxObjs = scene.children.filter(function (o) { return before.indexOf(o) < 0; });
+    }
     safe('preview', initPreview);
     buildGfxButton();
     window.addEventListener('resize', resize);

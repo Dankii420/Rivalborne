@@ -15,6 +15,13 @@
   var now = 0, frame = 0;
   var U_TIME = { value: 0 };
   var playerX = 0, playerZ = 0, havePlayer = false, playerTeam = 0;
+  // multi-level maps: ground height (three.js Y) at sim (x, y). 0 everywhere when the core has no height field.
+  function gh(x, y) { return G.groundH ? G.groundH(x, y) : 0; }
+  // GB = ground height of the event being emitted. It is non-zero ONLY inside V.emit(): there every effect height is
+  // written relative to it (spawn/glow/beam/… add it), and uy(u) returns the unit's height above it. At update time GB is 0
+  // and all heights are absolute.
+  var GB = 0;
+  function at(x, z) { GB = gh(x, z); }
 
   /* ------------------------------------------------------------------ colours */
   var colCache = {};
@@ -484,6 +491,7 @@
     s = sqrt(max(0, 1 - u * u)); _dx = s * cos(th); _dy = u; _dz = s * sin(th);
   }
   function spawn(p, n, x, y, z, c, sc, dx, dy, dz) {
+    y += GB;
     if (!ready || !p) return;
     var S = p.add ? PA : PN, d = S.d, o, k, sp, l, s, r, g, b, w, c0 = p.c0, c1 = p.c1;
     sc = sc || 1; c = c || WHITE;
@@ -890,7 +898,7 @@
     var L = LT[best];
     if (L.cur > inten * 1.2) return;
     L.t = 0; L.dur = dur || 0.3; L.i0 = inten; L.cur = inten; L.hold = 0;
-    lights[best].position.set(x, max(20, y), z); lights[best].color.setRGB(c.r, c.g, c.b);
+    y += GB; lights[best].position.set(x, max(20 + GB, y), z); lights[best].color.setRGB(c.r, c.g, c.b);
   }
   var trauma = 0, shakeOut = { x: 0, y: 0, z: 0 };
   function addShake(amt, x, z) {
@@ -903,12 +911,12 @@
   var FXN = 320, fxPool = [], fxActive = [];
   function Fx() { this.fn = null; this.t = 0; this.dur = 1; this.delay = 0; this.u = null; this.p = null;
     this.x = 0; this.y = 0; this.z = 0; this.x1 = 0; this.y1 = 0; this.z1 = 0; this.r = 1; this.g = 1; this.b = 1; this.al = 1;
-    this.a = 0; this.b2 = 0; this.c = 0; this.d = 0; this.e = 0; this.f = 0; this.h = 0; this.seed = 0; this.acc = 0; this.started = false; this.bx = 0; this.bz = 0; }
+    this.a = 0; this.b2 = 0; this.c = 0; this.d = 0; this.e = 0; this.f = 0; this.h = 0; this.seed = 0; this.acc = 0; this.started = false; this.bx = 0; this.bz = 0; this.gf = 0; }
   function fx(fn, dur, delay) {
     var e = fxPool.length ? fxPool.pop() : null;
     if (!e) { if (fxActive.length >= FXN) { e = fxActive.shift(); } else e = new Fx(); }
     e.fn = fn; e.t = 0; e.dur = dur; e.delay = delay || 0; e.u = null; e.p = null; e.al = 1; e.seed = rnd() * 100; e.acc = 0; e.started = false;
-    e.a = e.b2 = e.c = e.d = e.e = e.f = e.h = 0; e.y = 0; e.y1 = 0; e.bx = 0; e.bz = 0;
+    e.a = e.b2 = e.c = e.d = e.e = e.f = e.h = 0; e.y = 0; e.y1 = 0; e.bx = 0; e.bz = 0; e.gf = 0;
     fxActive.push(e);
     return e;
   }
@@ -935,7 +943,7 @@
     B.slash.put(x, y, z, rad, rad, rad, e.r, e.g, e.b, e.al, k, e.d, e.seed, e.e);
   }
   function slash(x, y, z, yaw, tilt, rad, arc, c, al, dur, delay, style) {
-    var e = fx(F_SLASH, dur, delay); e.x = x; e.y = y; e.z = z; e.a = yaw; e.b2 = tilt; e.c = rad; e.d = arc; setC(e, c); e.al = al; e.e = style || 0;
+    var e = fx(F_SLASH, dur, delay); e.x = x; e.y = y + GB; e.z = z; e.a = yaw; e.b2 = tilt; e.c = rad; e.d = arc; setC(e, c); e.al = al; e.e = style || 0;
     return e;
   }
   // beam: a=r0, b2=r1, c=height, d=style, e=scroll, f=cover, h=rise (band travels up by h)
@@ -948,7 +956,7 @@
   }
   function beam(x, y, z, r0, r1, h, c, al, dur, delay, style, u) {
     var e = fx(F_BEAM, dur, delay); e.x = x; e.y = y; e.z = z; e.a = r0; e.b2 = r1; e.c = h; setC(e, c); e.al = al; e.d = style || 0; e.e = 1.4; e.f = 0; e.u = u || null;
-    if (u) { e.x = 0; e.z = 0; }
+    if (u) { e.x = 0; e.z = 0; } else e.y += GB;
     return e;
   }
   // sphere pop: a=r0, b2=r1, c=type, d=fresnel pow, e=cover, f=mode (0 flash out, 1 form: outBack in & hold then fade)
@@ -963,7 +971,7 @@
   }
   function sphere(x, y, z, r0, r1, c, al, dur, delay, type, u, mode) {
     var e = fx(F_SPHERE, dur, delay); e.x = x; e.y = y; e.z = z; e.a = r0; e.b2 = r1; setC(e, c); e.al = al; e.c = type === undefined ? 2 : type; e.d = 2.2; e.e = 0; e.f = mode || 0; e.u = u || null;
-    if (u) { e.x = 0; e.z = 0; }
+    if (u) { e.x = 0; e.z = 0; } else e.y += GB;
     return e;
   }
   // crystal spike erupting from the ground: a=radius, b2=height, c=lean x, d=lean z, e=cover, f=batch (0 crystal, 1 blob)
@@ -973,7 +981,7 @@
     if (!e.started && k > 0.75) { e.started = true; spawn(P.shard, 5, e.x, e.y + e.b2 * 0.5, e.z, e, 0.6); }
   }
   function spike(x, y, z, rad, h, c, dur, delay, cover, lean) {
-    var e = fx(F_SPIKE, dur, delay); e.x = x; e.y = y; e.z = z; e.a = rad; e.b2 = h; setC(e, c); e.e = cover === undefined ? 0.5 : cover;
+    var e = fx(F_SPIKE, dur, delay); e.x = x; e.y = y + gh(x, z); e.z = z; e.a = rad; e.b2 = h; setC(e, c); e.e = cover === undefined ? 0.5 : cover;
     var l = lean === undefined ? 0.35 : lean; e.c = (rnd() - 0.5) * 2 * l; e.d = (rnd() - 0.5) * 2 * l;
     return e;
   }
@@ -987,33 +995,42 @@
       var j = e.b2 ? (hash(e.seed + i * 3.7 + fl * 13.1) - 0.5) * 2 * e.b2 * (i === 0 || i === n ? 0.2 : 1) : 0, j2 = e.b2 ? (hash(e.seed * 1.7 + i * 5.1 + fl * 7.3) - 0.5) * 2 * e.b2 : 0;
       var vertical = abs(dy) > l;
       var bw = 4 * s * (1 - s) * min(1, k * 5);
-      rbPt(e.x + dx * s + (vertical ? j : px * j) + e.bx * bw, e.y + dy * s + (vertical ? 0 : j2 * 0.5) + e.e * 4 * s * (1 - s), e.z + dz * s + (vertical ? j2 : pz * j) + e.bz * bw,
+      var X = e.x + dx * s + (vertical ? j : px * j) + e.bx * bw, Z = e.z + dz * s + (vertical ? j2 : pz * j) + e.bz * bw;
+      rbPt(X, (e.gf ? gh(e.x + dx * s, e.z + dz * s) : 0) + e.y + dy * s + (vertical ? 0 : j2 * 0.5) + e.e * 4 * s * (1 - s), Z,
         e.a * (e.h ? (0.35 + 0.65 * sin(s * PI)) : 1) * (0.6 + 0.4 * (1 - k)), e.r, e.g, e.b, a * (e.h ? sin(min(1, (s + 0.05)) * PI * 0.999) * 0.9 + 0.1 : 1));
     }
     rbEnd();
   }
   function streak(x0, y0, z0, x1, y1, z1, w, c, al, dur, delay, jag, cover, segs) {
-    var e = fx(F_STREAK, dur, delay); e.x = x0; e.y = y0; e.z = z0; e.x1 = x1; e.y1 = y1; e.z1 = z1; e.a = w; setC(e, c); e.al = al; e.b2 = jag || 0; e.c = cover || 0; e.d = segs || (jag ? 12 : 8); e.f = jag ? 28 : 0;
+    var e = fx(F_STREAK, dur, delay); e.x = x0; e.y = y0 + GB; e.z = z0; e.x1 = x1; e.y1 = y1 + GB; e.z1 = z1; e.a = w; setC(e, c); e.al = al; e.b2 = jag || 0; e.c = cover || 0; e.d = segs || (jag ? 12 : 8); e.f = jag ? 28 : 0;
     return e;
   }
   function setBow(e, bx, bz) { e.bx = bx; e.bz = bz; }
+  // streak that hugs the terrain: y0/y1 are heights above the ground, which is sampled along the segment every frame (follows stairs)
+  function gstreak(x0, y0, z0, x1, y1, z1, w, c, al, dur, delay, jag, cover, segs) {
+    var e = streak(x0, y0, z0, x1, y1, z1, w, c, al, dur, delay, jag, cover, segs); e.y = y0; e.y1 = y1; e.gf = 1; if (e.d < 12) e.d = 12;
+    return e;
+  }
+  // make an emitter travel to (x1, z1), staying `y` above the ground along the way
+  function trav(e, x1, y, z1) { e.c = 1; e.x1 = x1; e.z1 = z1; e.y = e.y1 = y; e.gf = 1; return e; }
   // delayed burst
   function F_BURST(e) { if (!e.started) { e.started = true; spawn(e.p, e.a, e.x, e.y, e.z, e, e.b2, e.x1, e.y1, e.z1); } }
   function burst(p, n, x, y, z, c, sc, delay, dx, dy, dz) {
     if (!delay) { spawn(p, n, x, y, z, c, sc, dx, dy, dz); return; }
-    var e = fx(F_BURST, 0.01, delay); e.p = p; e.a = n; e.x = x; e.y = y; e.z = z; setC(e, c || WHITE); e.b2 = sc || 1; e.x1 = dx || 0; e.y1 = dy || 0; e.z1 = dz || 0;
+    var e = fx(F_BURST, 0.01, delay); e.p = p; e.a = n; e.x = x; e.y = y + GB; e.z = z; setC(e, c || WHITE); e.b2 = sc || 1; e.x1 = dx || 0; e.y1 = dy || 0; e.z1 = dz || 0;
   }
   // emitter: a=rate, b2=scale, c=1 → travels x→x1 over life, d=1 → follow unit
   function F_EMIT(e, k, dt) {
     var x = e.x, y = e.y, z = e.z;
     if (e.c) { x += (e.x1 - e.x) * k; y += (e.y1 - e.y) * k; z += (e.z1 - e.z) * k; }
     if (e.u) { x += e.u.x; z += e.u.y; y += (e.u.z || 0); }
+    if (e.gf) y += gh(x, z);
     e.acc += e.a * dt;
     var n = e.acc | 0; if (n > 0) { e.acc -= n; spawn(e.p, n, x, y, z, e, e.b2); }
   }
   function emitter(p, rate, x, y, z, c, dur, delay, sc, u) {
     var e = fx(F_EMIT, dur, delay); e.p = p; e.a = rate; e.x = x; e.y = y; e.z = z; setC(e, c || WHITE); e.b2 = sc || 1; e.u = u || null;
-    if (u) { e.x = 0; e.z = 0; }
+    if (u) { e.x = 0; e.z = 0; } else e.y += GB;
     return e;
   }
   // big glow sprite pop (immediate sprite animated): a=size0, b2=size1, c=sprite, d=rise
@@ -1023,7 +1040,7 @@
   }
   function glow(x, y, z, s0, s1, c, al, dur, delay, sprite, u) {
     var e = fx(F_GLOW, dur, delay); e.x = x; e.y = y; e.z = z; e.a = s0; e.b2 = s1; setC(e, c); e.al = al; e.c = sprite || 0; e.e = sprite === 1 ? 0.8 : 0; e.u = u || null;
-    if (u) { e.x = 0; e.z = 0; }
+    if (u) { e.x = 0; e.z = 0; } else e.y += GB;
     return e;
   }
   // soul wisp rising
@@ -1098,24 +1115,36 @@
   }
   // delayed shake + light: a=shake, b2=light intensity
   function F_KICK(e) { if (!e.started) { e.started = true; if (e.a) addShake(e.a, e.x, e.z); if (e.b2) flash(e.x, e.y, e.z, e, e.b2, 0.3); } }
-  function kick(x, y, z, c, sh, li, delay) { var e = fx(F_KICK, 0.05, delay); e.x = x; e.y = y; e.z = z; setC(e, c); e.a = sh; e.b2 = li; return e; }
+  function kick(x, y, z, c, sh, li, delay) { var e = fx(F_KICK, 0.05, delay); e.x = x; e.y = y + GB; e.z = z; setC(e, c); e.a = sh; e.b2 = li; return e; }
 
+  // ground orientation at (x, z): sets _q = (slope tilt · yaw `rot`) and returns the height a flat thing of half-size ~d should
+  // sit at. On level ground this is exactly (yaw, ground height); on stairs the quad is tilted to the slope and lifted ~3.
+  function gq(x, z, d, rot) {
+    var h = gh(x, z);
+    _q.setFromAxisAngle(AXY, rot);
+    if (!G.groundH) return h;
+    var a = gh(x + d, z), b = gh(x - d, z), c = gh(x, z + d), e = gh(x, z - d);
+    if (a === h && b === h && c === h && e === h) return h;
+    _v2.set((b - a) / (2 * d), 1, (e - c) / (2 * d)).normalize(); _q2.setFromUnitVectors(AXY, _v2); _q.premultiply(_q2);
+    return max(h, (a + b + c + e) * 0.25) + 3;
+  }
   function gnd(low, cell, x, z, rad, rot, r, g, b, a, add) {
     if (a <= 0.003) return;
-    (low ? B.gLow : B.gHigh).add(x, low ? 0.35 : 0.65, z, 0, rot, 0, rad, 1, rad, r, g, b, a, cell, add, 0, 0);
+    var y = gq(x, z, rad < 14 ? 14 : rad > 60 ? 60 : rad * 0.8, rot);
+    (low ? B.gLow : B.gHigh).put(x, y + (low ? 0.35 : 0.65), z, rad, 1, rad, r, g, b, a, cell, add, 0, 0);
   }
 
   /* ------------------------------------------------------------------ helpers for unit geometry */
   function ux(u) { return u.x || 0; }
   function uz(u) { return u.y || 0; }
-  function uy(u) { return u.z || 0; }
+  function uy(u) { return (u.z || 0) - GB; }           // unit feet height (absolute at update time, relative to GB inside emit)
   var hp = { x: 0, y: 0, z: 0 }, hp2 = { x: 0, y: 0, z: 0, ok: false };
   function hands(u) {             // fills hp (right hand / cast focus) and hp2 (left hand, ok flag)
     hp2.ok = false;
     var m = G.unitModel ? G.unitModel(u) : null, s = m && m.userData && m.userData.sockets;
     if (s && s.handR && s.handR.getWorldPosition) {
-      s.handR.getWorldPosition(_v3); hp.x = _v3.x; hp.y = _v3.y; hp.z = _v3.z;
-      if (s.handL && s.handL.getWorldPosition) { s.handL.getWorldPosition(_v3); hp2.x = _v3.x; hp2.y = _v3.y; hp2.z = _v3.z; hp2.ok = true; }
+      s.handR.getWorldPosition(_v3); hp.x = _v3.x; hp.y = _v3.y - GB; hp.z = _v3.z;
+      if (s.handL && s.handL.getWorldPosition) { s.handL.getWorldPosition(_v3); hp2.x = _v3.x; hp2.y = _v3.y - GB; hp2.z = _v3.z; hp2.ok = true; }
       return;
     }
     var a = u.aim || 0;
@@ -1148,7 +1177,7 @@
       var sh = u.cls === 'shade', side = (frame & 1) ? 1 : -1;
       if (sh) cut(u, a, side * 0.9, 0.9, 40, side * 0.3, rgb(0.8, 0.95, 0.85), 0.8, 0.2, 0, 40, 46);
       else cut(u, a, side * 0.6, 0.95, 54, side * 0.34, TAN, 0.8, 0.26, 0, 36, 44);
-      if (t) { var tx = ux(t), tz = uz(t); spawn(P.sparkCone, 6, tx, uy(t) + 50, tz, TAN, 0.7, -cos(a), 0.3, -sin(a)); spawn(P.dust, 2, tx, 6, tz, DUSTC, 0.6); glow(tx, uy(t) + 50, tz, 16, 60, WHITE, 0.7, 0.14); }
+      if (t) { var tx = ux(t), tz = uz(t); spawn(P.sparkCone, 6, tx, uy(t) + 50, tz, TAN, 0.7, -cos(a), 0.3, -sin(a)); spawn(P.dust, 2, tx, 6 + gh(tx, tz) - GB, tz, DUSTC, 0.6); glow(tx, uy(t) + 50, tz, 16, 60, WHITE, 0.7, 0.14); }
     },
     rending_blow: function (u, t, a) {
       cut(u, a, 0.4, 1.2, 70, 0.44, rgb(1, 0.1, 0.06), 1.25, 0.36, 0, 34, 40);
@@ -1348,7 +1377,7 @@
       if (s && s !== d.target && s.x !== undefined) {     // the leech: wisps stream back to the caster
         var px = -sin(a), pz = cos(a);
         for (i = 0; i < 7; i++) {
-          e = fx(F_LEECH, 0.5 + rnd() * 0.2, 0.06 + i * 0.05); e.u = s; e.x = x + (rnd() - 0.5) * 24; e.y = y + (rnd() - 0.5) * 44; e.z = z + (rnd() - 0.5) * 24;
+          e = fx(F_LEECH, 0.5 + rnd() * 0.2, 0.06 + i * 0.05); e.u = s; e.x = x + (rnd() - 0.5) * 24; e.y = GB + y + (rnd() - 0.5) * 44; e.z = z + (rnd() - 0.5) * 24;
           var bw = (i % 2 ? 1 : -1) * (14 + rnd() * 34); setBow(e, px * bw, pz * bw); e.a = 6 + rnd() * 34; e.al = 1;
         }
         e = glow(0, 50, 0, 40, 130, FEL, 0.6, 0.5, 0.5, 0, s); ring(ux(s), uz(s), DEC.soft, 60, 20, FEL, 0.6, 0.45, 0.45);
@@ -1420,8 +1449,9 @@
         var a = i * TAU / n + rnd() * 0.25, rr = r * (0.9 + rnd() * 0.14), cx = x + cos(a) * rr, cz = z + sin(a) * rr, del = 0.1 + rnd() * 0.1;
         e = spike(cx, 0, cz, 7 + rnd() * 6, 34 + rnd() * 44, rgb(0.42, 0.74, 1), 1.5 + rnd() * 0.5, del, 0.65, 0.3); e.c += sin(a) * 0.3; e.d -= cos(a) * 0.3;
         if (i % 2) spike(cx + (rnd() - 0.5) * 22, 0, cz + (rnd() - 0.5) * 22, 4 + rnd() * 3, 16 + rnd() * 16, FROST, 1.3 + rnd() * 0.5, del + 0.05, 0.4, 0.6);
-        burst(P.shard, 3, cx, 14, cz, ICEW, 0.6, del);
+        at(cx, cz); burst(P.shard, 3, cx, 14, cz, ICEW, 0.6, del);
       }
+      at(x, z);
       spawn(P.mistRing, 26, x, 14, z, WHITE, 1); spawn(P.flake, 26, x, 40, z, ICEW, 4);
       e = slash(x, 26, z, 0, 0, 20, 1, ICEW, 1, 0.45, 0, 2); e.f = r * 1.05;
       sphere(x, 40, z, 20, r * 0.7, FROST, 0.5, 0.35);
@@ -1442,34 +1472,35 @@
 
   var BLINK = {
     bull_rush: function (d, x0, z0, x1, z1) {
-      var e = emitter(P.dust, 150, x0, 8, z0, DUSTC, 0.3, 0, 0.9); e.c = 1; e.x1 = x1; e.y1 = 8; e.z1 = z1;
-      e = emitter(P.debris, 50, x0, 6, z0, DUSTC, 0.3, 0, 0.6); e.c = 1; e.x1 = x1; e.y1 = 6; e.z1 = z1;
-      streak(x0, 44, z0, x1, 44, z1, 30, rgb(1, 0.8, 0.55), 0.5, 0.45, 0, 0, 0, 8); streak(x0, 20, z0, x1, 20, z1, 16, rgb(0.9, 0.3, 0.2), 0.45, 0.4, 0, 0, 0, 8);
-      spawn(P.dustRing, 12, x0, 8, z0, DUSTC, 0.8); ring(x0, z0, DEC.soft, 10, 70, TAN, 0.6, 0.35);
+      trav(emitter(P.dust, 150, x0, 8, z0, DUSTC, 0.3, 0, 0.9), x1, 8, z1);
+      trav(emitter(P.debris, 50, x0, 6, z0, DUSTC, 0.3, 0, 0.6), x1, 6, z1);
+      gstreak(x0, 44, z0, x1, 44, z1, 30, rgb(1, 0.8, 0.55), 0.5, 0.45, 0, 0, 0, 8); gstreak(x0, 20, z0, x1, 20, z1, 16, rgb(0.9, 0.3, 0.2), 0.45, 0.4, 0, 0, 0, 8);
+      at(x0, z0); spawn(P.dustRing, 12, x0, 8, z0, DUSTC, 0.8); ring(x0, z0, DEC.soft, 10, 70, TAN, 0.6, 0.35);
     },
     phase_step: function (d, x0, z0, x1, z1) {
-      var e = streak(x0, 50, z0, x1, 50, z1, 34, ARCANE, 1.1, 0.5, 0, 0, 0, 10);
-      streak(x0, 62, z0, x1, 62, z1, 10, rgb(0.9, 0.8, 1), 1, 0.4, 0, 4, 0, 14); streak(x0, 30, z0, x1, 30, z1, 12, rgb(0.5, 0.6, 1), 0.8, 0.45, 0, 5, 0, 14);
-      var n = 9, i; for (i = 1; i < n; i++) burst(P.twinkle, 3, x0 + (x1 - x0) * i / n, 46, z0 + (z1 - z0) * i / n, ARCANE, 1.5, i * 0.012);
-      blinkEnd(x0, z0, ARCANE, 0.8); blinkEnd(x1, z1, ARCANE, 1.1);
-      beam(x0, 0, z0, 20, 6, 150, ARCANE, 0.9, 0.4); beam(x1, 0, z1, 8, 24, 170, rgb(0.8, 0.6, 1), 1.1, 0.5);
+      var e = gstreak(x0, 50, z0, x1, 50, z1, 34, ARCANE, 1.1, 0.5, 0, 0, 0, 10);
+      gstreak(x0, 62, z0, x1, 62, z1, 10, rgb(0.9, 0.8, 1), 1, 0.4, 0, 4, 0, 14); gstreak(x0, 30, z0, x1, 30, z1, 12, rgb(0.5, 0.6, 1), 0.8, 0.45, 0, 5, 0, 14);
+      var n = 9, i; for (i = 1; i < n; i++) { at(x0 + (x1 - x0) * i / n, z0 + (z1 - z0) * i / n); burst(P.twinkle, 3, x0 + (x1 - x0) * i / n, 46, z0 + (z1 - z0) * i / n, ARCANE, 1.5, i * 0.012); }
+      at(x0, z0); blinkEnd(x0, z0, ARCANE, 0.8); beam(x0, 0, z0, 20, 6, 150, ARCANE, 0.9, 0.4);
+      at(x1, z1); blinkEnd(x1, z1, ARCANE, 1.1); beam(x1, 0, z1, 8, 24, 170, rgb(0.8, 0.6, 1), 1.1, 0.5);
       flash(x1, 60, z1, ARCANE, 2.2, 0.35);
     },
     shadowstep: function (d, x0, z0, x1, z1) {
-      spawn(P.shadowPuff, 16, x0, 40, z0, WHITE, 1); spawn(P.shadowPuff, 18, x1, 40, z1, WHITE, 1.05);
-      spawn(P.wisp, 10, x0, 10, z0, SHADOW, 0.8); spawn(P.inward, 22, x1, 46, z1, SHADOW, 1.2);
-      streak(x0, 46, z0, x1, 46, z1, 26, rgb(0.05, 0.02, 0.12), 0.85, 0.45, 0, 3, 1, 12); streak(x0, 46, z0, x1, 46, z1, 7, SHADOW, 0.9, 0.35, 0, 5, 0, 12);
+      at(x0, z0); spawn(P.shadowPuff, 16, x0, 40, z0, WHITE, 1); spawn(P.wisp, 10, x0, 10, z0, SHADOW, 0.8);
+      at(x1, z1); spawn(P.shadowPuff, 18, x1, 40, z1, WHITE, 1.05); spawn(P.inward, 22, x1, 46, z1, SHADOW, 1.2);
+      gstreak(x0, 46, z0, x1, 46, z1, 26, rgb(0.05, 0.02, 0.12), 0.85, 0.45, 0, 3, 1, 12); gstreak(x0, 46, z0, x1, 46, z1, 7, SHADOW, 0.9, 0.35, 0, 5, 0, 12);
       ring(x0, z0, DEC.disc, 26, 52, rgb(0.03, 0.02, 0.07), 0.75, 1.1, 0, 0, 0, 1, true); ring(x1, z1, DEC.disc, 30, 56, rgb(0.03, 0.02, 0.07), 0.75, 1.1, 0, 0, 0, 1, true);
       ring(x1, z1, DEC.thin, 60, 18, SHADOW, 0.9, 0.35);
       glow(x1, 46, z1, 80, 30, SHADOW, 0.8, 0.3);
     },
     vault: function (d, x0, z0, x1, z1) {
-      var dx = x1 - x0, dz = z1 - z0, l = sqrt(dx * dx + dz * dz) || 1;
+      at(x0, z0);
       spawn(P.dustRing, 16, x0, 8, z0, DUSTC, 0.9); spawn(P.dust, 8, x0, 8, z0, DUSTC, 1); spawn(P.debris, 10, x0, 6, z0, DUSTC, 0.8);
       spawn(P.leafFall, 8, x0, 30, z0, WHITE, 1);
       ring(x0, z0, DEC.soft, 10, 76, TAN, 0.7, 0.35);
-      var e = streak(x0, 30, z0, x1, 30, z1, 20, rgb(0.6, 0.9, 0.5), 0.55, 0.5, 0, 0, 0, 12); e.e = 46;
-      e = streak(x0, 50, z0, x1, 50, z1, 8, WHITE, 0.5, 0.42, 0, 0, 0, 12); e.e = 46;
+      var e = gstreak(x0, 30, z0, x1, 30, z1, 20, rgb(0.6, 0.9, 0.5), 0.55, 0.5, 0, 0, 0, 12); e.e = 46;
+      e = gstreak(x0, 50, z0, x1, 50, z1, 8, WHITE, 0.5, 0.42, 0, 0, 0, 12); e.e = 46;
+      at(x1, z1);
       burst(P.dustRing, 12, x1, 8, z1, DUSTC, 0.7, 0.33); burst(P.dust, 5, x1, 8, z1, DUSTC, 0.8, 0.33);
       ring(x1, z1, DEC.soft, 10, 60, TAN, 0.55, 0.3, 0.33);
     }
@@ -1650,7 +1681,7 @@
       var fn = BLINK[d.ab];
       if (fn) { fn(d, x0, z0, x1, z1); return; }
       var c = abCol(d.ab);
-      streak(x0, 46, z0, x1, 46, z1, 20, c, 0.9, 0.4, 0, 0, 0, 8); spawn(P.puff, 4, x0, 46, z0, c, 1); spawn(P.puff, 4, x1, 46, z1, c, 1); spawn(P.spark, 10, x1, 46, z1, c, 0.8);
+      gstreak(x0, 46, z0, x1, 46, z1, 20, c, 0.9, 0.4, 0, 0, 0, 8); at(x0, z0); spawn(P.puff, 4, x0, 46, z0, c, 1); at(x1, z1); spawn(P.puff, 4, x1, 46, z1, c, 1); spawn(P.spark, 10, x1, 46, z1, c, 0.8);
     },
     heal: function (d) {
       var t = d.target; if (!t) return;
@@ -1688,6 +1719,7 @@
       var zn = d.zone, t = d.target; if (!zn && !t) return;
       var x = zn ? zn.x : ux(t), z = zn ? zn.y : uz(t), r = (zn && zn.r) || 62, i;
       if (t) { x = (x + ux(t)) * 0.5; z = (z + uz(t)) * 0.5; }
+      at(x, z);
       spawn(P.sparkUp, 44, x, 8, z, AMBER, 1.4); spawn(P.fire, 14, x, 10, z, AMBER, 0.9); spawn(P.shard, 16, x, 12, z, AMBER, 1); spawn(P.debris, 10, x, 6, z, DUSTC, 0.9); spawn(P.dustRing, 12, x, 8, z, DUSTC, 0.8);
       beam(x, 0, z, 30, 50, 190, AMBER, 1.2, 0.5).e = 3; sphere(x, 30, z, 20, 90, AMBER, 0.9, 0.3);
       ring(x, z, DEC.soft, 14, r * 2.2, AMBER, 1.1, 0.5); ring(x, z, DEC.trap, r * 0.8, r * 1.3, AMBER, 1, 0.6, 0, 1, 4); ring(x, z, DEC.splat, r * 0.7, r * 0.95, rgb(0.7, 0.4, 0.05), 0.6, 5, 0, 0.35, 0, 1, true);
@@ -1703,7 +1735,7 @@
     death: function (d) {
       var u = d.u; if (!u) return;
       var x = ux(u), z = uz(u), y = uy(u), tc = teamCol(u.team);
-      var e = fx(F_SOUL, 2.0, 0.15); e.x = x; e.y = y + 40; e.z = z; setC(e, rgb(0.6 + tc.r * 0.4, 0.75 + tc.g * 0.25, 0.85 + tc.b * 0.15));
+      var e = fx(F_SOUL, 2.0, 0.15); e.x = x; e.y = GB + y + 40; e.z = z; setC(e, rgb(0.6 + tc.r * 0.4, 0.75 + tc.g * 0.25, 0.85 + tc.b * 0.15));
       beam(x, 0, z, 18, 26, 230, SOUL, 0.7, 1.6, 0.1); beam(x, 0, z, 8, 10, 300, WHITE, 0.6, 1.2, 0.2);
       spawn(P.dustRing, 18, x, 8, z, DUSTC, 0.9); spawn(P.dust, 8, x, 10, z, DUSTC, 1.2); burst(P.dust, 8, x, 10, z, DUSTC, 1.4, 0.35);
       ring(x, z, DEC.disc, 30, 70, DARK, 0.6, 6, 0, 0, 0, 1, true); ring(x, z, DEC.soft, 14, 120, tc, 0.8, 0.6); ring(x, z, DEC.thin, 10, 150, WHITE, 0.5, 0.5);
@@ -2099,7 +2131,7 @@
     if (ps) for (i = 0; i < ps.length; i++) {
       p = ps[i]; if (!p || typeof p !== 'object') continue;
       v = pvMap.get(p);
-      var x = p.x || 0, z = p.y || 0, y = p.z === undefined ? 45 : p.z;
+      var x = p.x || 0, z = p.y || 0, y = p.z === undefined ? gh(x, z) + 45 : p.z;   // p.z = absolute height
       if (!v) {
         v = pvPool.length ? pvPool.pop() : new PV();
         v.p = p; v.kind = p.kind || 'arrow'; v.hn = 0; v.fade = 1; v.dying = false; v.seed = rnd() * 100; v.acc = 0; v.age = 0; v.light = -1;
@@ -2135,12 +2167,12 @@
       var zn = zs[i]; if (!zn) continue;
       var x = zn.x || 0, z = zn.y || 0, r = zn.r || 62, age = zn.t || 0, arm = zn.arm || 0, armed = zn.armed !== undefined ? zn.armed : age >= arm;
       var enemy = havePlayer && zn.team !== undefined && zn.team !== playerTeam, vis = enemy ? 0.38 : 1;
-      var end = zn.dur ? clamp01((zn.dur - age) / 0.8) : 1, seed = (x * 0.013 + z * 0.021);
+      var end = zn.dur ? clamp01((zn.dur - age) / 0.8) : 1, seed = (x * 0.013 + z * 0.021), gz = gh(x, z);
       if (zn.kind !== 'trap') { gnd(0, DEC.soft, x, z, r, 0, 1, 1, 1, 0.5 * end, 1); continue; }
       if (!armed) {
         var tossDur = min(0.5, max(0.15, arm * 0.62)), k = clamp01(age / tossDur);
         if (k < 1 && zn.x0 !== undefined) {
-          var px = zn.x0 + (x - zn.x0) * k, pz = zn.y0 + (z - zn.y0) * k, py = 48 * (1 - k) + 3 + 80 * 4 * k * (1 - k) * 0.5;
+          var px = zn.x0 + (x - zn.x0) * k, pz = zn.y0 + (z - zn.y0) * k, py = (gh(zn.x0, zn.y0) + 48) * (1 - k) + gz * k + 3 + 80 * 4 * k * (1 - k) * 0.5;
           _q.setFromAxisAngle(AXY, t * 8); _ax.set(1, 0, 0.3).normalize(); _q2.setFromAxisAngle(_ax, age * 22); _q.multiply(_q2);
           B.trap.put(px, py, pz, 13, 13, 13, 1, 1, 1, 1, 0.25, 0.5, 0, 0);
           PA.spr(px, py, pz, 30, 1, 0.66, 0.12, 0.4 * vis, 0, SPR.glow);
@@ -2148,19 +2180,19 @@
           gnd(0, DEC.thin, x, z, r * (1.4 - 0.4 * k), 0, 1, 0.66, 0.12, 0.25 * k * vis, 1);
         } else {
           var kk = arm > tossDur ? clamp01((age - tossDur) / (arm - tossDur)) : 1;
-          B.trap.add(x, 1.2, z, 0, seed, 0, 13, 13, 13, 1, 1, 1, 1, 0.1 + 0.3 * kk, 0.5, 0, 0);
+          B.trap.put(x, gq(x, z, 14, seed) + 1.2, z, 13, 13, 13, 1, 1, 1, 1, 0.1 + 0.3 * kk, 0.5, 0, 0);
           gnd(0, DEC.trap, x, z, r * (0.6 + 0.4 * kk), seed, 0.6, 0.42, 0.14, (0.22 + 0.25 * kk) * vis, 1);
           gnd(0, DEC.thin, x, z, r * (1.5 - 0.5 * kk), 0, 1, 0.66, 0.12, 0.5 * kk * vis, 1);
         }
       } else {
         var pul = 0.5 + 0.5 * sin(t * 2.6 + seed * 9);
-        B.trap.add(x, 1.2, z, 0, seed, 0, 13, 13, 13, 1, 1, 1, 1, enemy ? 0.25 : (0.6 + 0.5 * pul), 0.5, 0, 0);
+        B.trap.put(x, gq(x, z, 14, seed) + 1.2, z, 13, 13, 13, 1, 1, 1, 1, enemy ? 0.25 : (0.6 + 0.5 * pul), 0.5, 0, 0);
         gnd(1, DEC.disc, x, z, r * 0.9, 0, 0.05, 0.03, 0.01, 0.45 * end * vis, 0);
         gnd(0, DEC.trap, x, z, r, seed + t * 0.25, 1, 0.66, 0.14, (0.72 + 0.22 * pul) * end * vis, 1);
         gnd(0, DEC.soft, x, z, r * (0.75 + 0.3 * ((t * 0.5 + seed) % 1)), 0, 1, 0.6, 0.1, 0.45 * (1 - ((t * 0.5 + seed) % 1)) * end * vis, 1);
         if (!enemy) {
-          PA.spr(x, 9, z, 30 + 8 * pul, 1, 0.7, 0.16, (0.55 + 0.3 * pul) * end, 0, SPR.glow);
-          if (hash(Math.floor(t * 4) + seed * 31) > 0.72 && (frame % 15) === 0) spawn(P.twinkleUp, 1, x, 6, z, AMBER, 0.9);
+          PA.spr(x, gz + 9, z, 30 + 8 * pul, 1, 0.7, 0.16, (0.55 + 0.3 * pul) * end, 0, SPR.glow);
+          if (hash(Math.floor(t * 4) + seed * 31) > 0.72 && (frame % 15) === 0) spawn(P.twinkleUp, 1, x, gz + 6, z, AMBER, 0.9);
         }
       }
     }
@@ -2180,7 +2212,7 @@
     o.on = true; o.t = 0; o.kind = d.kind in TKIND ? d.kind : 'info'; o.K = K;
     o.str = String(d.str); if (o.kind === 'cc') o.str = o.str.toUpperCase(); if (o.kind === 'crit' && o.str.indexOf('!') < 0) o.str += '!';
     o.mine = !!d.mine; o.dot = !!d.dot; o.u = u;
-    o.x = u ? ux(u) : (d.x || 0); o.z = u ? uz(u) : (d.y || 0) + (d.u ? 0 : 0); o.up = (u ? uy(u) : 0) + 104;
+    o.x = u ? ux(u) : (d.x || 0); o.z = u ? uz(u) : (d.y || 0) + (d.u ? 0 : 0); o.up = (u ? (u.z || 0) : gh(d.x || 0, d.y || 0)) + 104;
     o.dur = K.dur * (o.dot ? 0.8 : 1);
     o.px = K.px * (o.mine ? 1.28 : 1) * (o.dot ? 0.7 : 1);
     o.ox = 0; o.oy = 0;
@@ -2258,8 +2290,20 @@
     if (name === 'text') { addText(d); return; }
     if (!ready) return;
     var fn = EV[name];
-    if (fn) fn(d || {});
+    if (!fn) return;
+    d = d || {};
+    GB = evBase(name, d);
+    try { fn(d); } finally { GB = 0; }
   };
+  // ground height the effects of an event are based on (see GB)
+  function evBase(name, d) {
+    if (name === 'victory' || name === 'gateOpen') return 0;
+    if (name === 'blink') { if (typeof d.x1 === 'number' && typeof d.y1 === 'number') return gh(d.x1, d.y1); }
+    else if (typeof d.x === 'number' && typeof d.y === 'number') return gh(d.x, d.y);
+    if (d.zone) return gh(d.zone.x || 0, d.zone.y || 0);
+    var u = (name === 'interrupt' || name === 'heal') ? d.target : (d.u || d.target);
+    return (u && typeof u.x === 'number') ? gh(u.x, u.y || 0) : 0;
+  }
 
   V.shake = function () { return shakeOut; };
 
@@ -2325,7 +2369,7 @@
       for (i = 0; i < texts.length; i++) {
         o = texts[i]; if (!o.on || (o.dot ? 0 : 1) !== pass) continue;
         var k = o.t / o.dur, u = o.u, x = o.x, z = o.z, up = o.up;
-        if (u && u.alive !== false && !u.hidden) { x = o.x += (ux(u) - o.x) * 0.2; z = o.z += (uz(u) - o.z) * 0.2; }
+        if (u && u.alive !== false && !u.hidden) { x = o.x += (ux(u) - o.x) * 0.2; z = o.z += (uz(u) - o.z) * 0.2; up = o.up += ((u.z || 0) + 104 - o.up) * 0.2; }
         var rise = 62 * (1 - (1 - k) * (1 - k)) + 14 * k;
         var p = project(x, up + rise * 0.55, z);
         if (!p || p.vis === false) continue;

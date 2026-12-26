@@ -50,6 +50,7 @@
   function losPad(x1, y1, x2, y2, pad) {
     var obs = G.OBSTACLES, i, o, dx = x2 - x1, dy = y2 - y1, l2 = dx * dx + dy * dy, t, px, py, r;
     if (!obs) return true;
+    if (G.map && !G.map.flat && G.Combat && G.Combat.los && !G.Combat.los(x1, y1, x2, y2)) return false;   // raised ground blocks sight
     for (i = 0; i < obs.length; i++) {
       o = obs[i]; r = o.r + pad;
       t = l2 > 0 ? ((o.x - x1) * dx + (o.y - y1) * dy) / l2 : 0;

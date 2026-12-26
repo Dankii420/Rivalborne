@@ -13,6 +13,41 @@
     { id: 2, x: -340, y: 340, r: 46, h: 230 },
     { id: 3, x: 340, y: 340, r: 46, h: 230 }
   ];
+  /* ---- Maps. A match picks one at random. Each map: floor size, pillars, a ground-height function, spawn/pen lines. ---- */
+  function lerp01(a, b, t) { return a + (b - a) * (t < 0 ? 0 : t > 1 ? 1 : t); }
+  G.MAPS = {
+    crown: {
+      id: 'crown', name: 'Ashen Crown Colosseum', arena: { rx: 820, ry: 820, square: true },
+      obstacles: G.OBSTACLES, spawnX: 655, penX: 590, flat: true,
+      height: function () { return 0; }
+    },
+    // Three levels: ground (0), a wide middle terrace (+75) and a top platform (+150), joined by stairs on all four sides.
+    sanctum: {
+      id: 'sanctum', name: 'Emberfall Sanctum', arena: { rx: 820, ry: 820, square: true },
+      obstacles: [
+        { id: 0, x: -385, y: -385, r: 46, h: 230 }, { id: 1, x: 385, y: -385, r: 46, h: 230 },
+        { id: 2, x: -385, y: 385, r: 46, h: 230 }, { id: 3, x: 385, y: 385, r: 46, h: 230 }
+      ],
+      spawnX: 705, penX: 645, flat: false,
+      levels: { top: 150, mid: 75, topR: 170, topStairR: 290, midR: 470, midStairR: 590 },
+      height: function (x, y) {
+        var d = Math.max(Math.abs(x), Math.abs(y));       // square terraces
+        if (d <= 170) return 150;
+        if (d < 290) return lerp01(150, 75, (d - 170) / 120);
+        if (d <= 470) return 75;
+        if (d < 590) return lerp01(75, 0, (d - 470) / 120);
+        return 0;
+      }
+    }
+  };
+  G.MAP_ORDER = ['crown', 'sanctum'];
+  G.map = G.MAPS.crown;
+  G.groundH = function (x, y) { return G.map.height(x, y); };   // ground height (three.js Y) at sim (x, y) on the current map
+  G.setMap = function (id) {
+    var m = G.MAPS[id] || G.MAPS.crown;
+    G.map = m; G.ARENA = m.arena; G.OBSTACLES = m.obstacles;
+    return m;
+  };
   G.UNIT_R = 18;        // unit collision radius
   G.UNIT_H = 84;        // approx drawn height of a character at scale 1 (feet at y, head at y-84)
   G.MELEE = 100;        // melee range (centre to centre)
