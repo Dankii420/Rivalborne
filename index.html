@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Ashen Crown Arena</title>
+<meta name="claude:search" content="Ashen Crown Arena is a fantasy arena PvP browser game. Pick one of five classes (Vanguard, Arcanist, Shade, Lightwarden, Ranger) and fight 1v1, 2v2 or 3v3 matches against AI gladiators with cooldown-based abilities, crowd control, line of sight pillars and ratings. A 3D third-person, over-the-shoulder view in a dark fantasy colosseum; an action RPG arena battler.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  html, body { margin: 0; height: 100%; background: #0d0b0a; overflow: hidden; }
+  body { font-family: system-ui, 'Segoe UI', Roboto, sans-serif; color: #e8e0d0; user-select: none; -webkit-user-select: none; }
+  #game, #overlay { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+  #game { touch-action: none; }
+  #overlay { pointer-events: none; }
+  #ui { position: fixed; inset: 0; pointer-events: none; }
+  @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+<canvas id="overlay"></canvas>
+<div id="ui"></div>
+<script src="lib/three.min.js"></script>
+<script src="src/00-core.js"></script>
+<script src="src/10-data.js"></script>
+<script src="src/15-gl.js"></script>
+<script src="src/20-arena3d.js"></script>
+<script src="src/30-chars.js"></script>
+<script src="src/32-chars3d.js"></script>
+<script src="src/40-vfx3d.js"></script>
+<script src="src/45-icons.js"></script>
+<script src="src/50-ui.js"></script>
+<script src="src/60-ai.js"></script>
+<script src="src/70-audio.js"></script>
+<script src="src/80-engine.js"></script>
+<script src="src/90-main.js"></script>
+<script src="src/95-net.js"></script>
+</body>
+</html>
