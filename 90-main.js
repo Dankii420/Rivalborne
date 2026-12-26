@@ -9,7 +9,8 @@
   gfx = 2;
   try { var sg = parseInt(localStorage.getItem('aca_gfx2'), 10); if (sg >= 0 && sg <= 3) gfx = sg; } catch (e) { }
   quality = GFX[gfx].q; maxPx = GFX[gfx].px; pixelScale = GFX[gfx].sc;
-  var warned = {}, gfxNote = null, lowFpsT = 0;
+  var warned = {}, gfxNote = null, lowFpsT = 0, sens = 1;
+  try { var ss = parseFloat(localStorage.getItem('aca_sens')); if (ss >= 0.3 && ss <= 3) sens = ss; } catch (e) { }
   var models = new Map();           // Unit → Chars3D model (or fallback mesh)
   var PROFILE_KEY = 'ashen-crown-arena-profile-v1';
 
@@ -280,8 +281,8 @@
           mouse.lockTried = true;
           try { var pr = canvas.requestPointerLock(); if (pr && pr.catch) pr.catch(function () { }); } catch (err) { }
         }
-        cam.yawT += dx * 0.0048;
-        cam.pitchT = G.clamp(cam.pitchT + dy * 0.0034, 0.06, 1.25);
+        cam.yawT += dx * 0.0048 * sens;
+        cam.pitchT = G.clamp(cam.pitchT + dy * 0.0034 * sens, 0.06, 1.25);
       }
     }
   }
@@ -472,11 +473,22 @@
     resize();
   }
   function lowerQuality() { if (gfx > 0) setGfx(gfx - 1, false); }
+  // Settings API for the menu's Settings page
+  G.Settings = {
+    gfxNames: GFX.map(function (g) { return g.name; }),
+    getGfx: function () { return gfx; },
+    setGfx: function (i) { setGfx(i, true); slowT = 0; graceT = 6; },
+    getSens: function () { return sens; },
+    setSens: function (v) { sens = G.clamp(+v || 1, 0.3, 3); try { localStorage.setItem('aca_sens', String(sens)); } catch (e) { } },
+    gpu: function () { return G.gpu || 'unknown'; },
+    software: function () { return !!G.softwareGL; }
+  };
   function buildGfxButton() {
     gfxBtn = document.createElement('button');
     gfxBtn.type = 'button';
     gfxBtn.style.cssText = 'position:fixed;left:8px;bottom:8px;z-index:65;pointer-events:auto;cursor:pointer;font:600 11px system-ui,sans-serif;color:#d8cdb4;background:rgba(18,15,22,.82);border:1px solid #6d5a2c;border-radius:4px;padding:5px 9px;opacity:.85';
     gfxBtn.title = 'Click to change graphics quality';
+    gfxBtn.style.display = 'none';
     gfxBtn.addEventListener('click', function () { setGfx((gfx + 1) % 4, true); slowT = 0; graceT = 6; gfxBtn.blur(); });
     document.body.appendChild(gfxBtn);
     // which graphics chip is the browser really using? Software rendering is the usual cause of single-digit fps.
@@ -523,11 +535,13 @@
     else slowT = 0;
     G.fps = 1000 / ema;
     gfxT -= raw;
+    if (gfxBtn && S.phase === 'menu' && gfxBtn.style.display !== 'none') { gfxBtn.style.display = 'none'; if (gfxNote) gfxNote.style.display = 'none'; }
     if (gfxBtn && gfxT <= 0) {
       gfxT = 0.5; gfxBtn.textContent = 'Graphics: ' + GFX[gfx].name + ' · ' + Math.round(G.fps) + ' fps';
+      gfxBtn.style.display = S.phase === 'menu' ? 'none' : '';     // on the menu, graphics live in Settings
       lowFpsT = G.fps < 20 ? lowFpsT + 0.5 : 0;
       if (gfxNote) {
-        var show = G.softwareGL || lowFpsT > 6;
+        var show = S.phase !== 'menu' && (G.softwareGL || lowFpsT > 6);
         gfxNote.style.display = show ? '' : 'none';
         if (show) {
           gfxNote.style.borderColor = '#ff5a4a';

@@ -1,9 +1,9 @@
-/* 95-net.js — online multiplayer client: lobby UI + snapshot mirroring + local movement prediction.
+/* 95-net.js — online multiplayer client: lobby UI (mounted into the menu's ONLINE page via G.Net.mount) + snapshot mirroring + local movement prediction.
    Only does anything when the page is served by the game server (server.js), which exposes a WebSocket at /ws. */
 (function () {
   'use strict';
   var G = window.G, C = G.Combat, E = G.Engine;
-  var N = G.Net = { active: false, inRoom: false, available: false, wantOnline: false };
+  var N = G.Net = { active: false, inRoom: false, available: false, onChange: null };
   var ANIMS = ['idle', 'run', 'cast', 'attack', 'hit', 'stun', 'dead'];
   var ws = null, room = null, myPid = 0, myId = 0, myTeam = 0, swap = false;
   var S = null, units = {}, projs = {}, zones = {}, me = null;
@@ -17,13 +17,17 @@
 
   /* ================= connection ================= */
   function connect() {
-    if (!/^https?:$/.test(location.protocol)) return;
+    if (ws || !/^https?:$/.test(location.protocol)) return;
     var url = (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws';
     try { ws = new WebSocket(url); } catch (e) { ws = null; return; }
     ws.onopen = function () {
-      N.available = true; showOnlineButton(true);
+      N.available = true; N._msg = null;
       var h = (location.hash || '').replace('#', '').toUpperCase();
-      if (/^[A-Z]{4}$/.test(h)) { pendingJoin = h; openLobby(lastCfg); }
+      if (/^[A-Z]{4}$/.test(h)) {   // opened from an invite link
+        pendingJoin = h; uiPage('online');
+        N._msg = { text: 'You were invited to room ' + h + '. Check your name, then press Join.', bad: false };
+      }
+      renderLobby(); changed();
     };
     ws.onmessage = function (ev) {
       var m; try { m = JSON.parse(ev.data); } catch (e) { return; }
@@ -36,159 +40,244 @@
     ws.onclose = function () {
       var was = N.available;
       ws = null; N.available = false; N.inRoom = false; room = null;
-      if (N.active) { N.active = false; if (N._toMenu) N._toMenu(); }
-      if (was) { lobbyMsg('Connection to the server was lost. Reconnecting…', true); renderLobby(); }
+      if (N.active) { N.active = false; S = null; uiPage('online'); if (N._toMenu) N._toMenu(); }
+      if (was) N._msg = { text: 'Connection to the server was lost. Reconnecting\u2026', bad: true };
+      renderLobby(); changed();
       setTimeout(connect, 2500);
     };
     ws.onerror = function () { };
   }
 
-  /* ================= lobby UI ================= */
+  /* ================= lobby UI (rendered inside the menu's ONLINE page) ================= */
   var CSS = [
-    '.net-btn{position:fixed;left:50%;bottom:1.2vh;transform:translateX(-50%);z-index:60;pointer-events:auto;cursor:pointer;font:700 clamp(11px,1.5vh,15px) Georgia,serif;letter-spacing:.22em;color:#ffe9a6;background:linear-gradient(180deg,#2a2233,#15111c);border:1px solid #c9a24a;border-radius:4px;padding:.7em 1.6em;box-shadow:0 0 18px rgba(74,163,255,.35)}',
-    '.net-btn:hover{filter:brightness(1.25)}',
-    '.net-lobby{position:fixed;inset:0;z-index:70;display:none;align-items:center;justify-content:center;background:rgba(8,6,12,.82);pointer-events:auto;font:15px system-ui,Segoe UI,Roboto,sans-serif;color:#e8e0d0}',
-    '.net-lobby.on{display:flex}',
-    '.net-card{width:min(760px,94vw);max-height:92vh;overflow:auto;background:linear-gradient(180deg,#1d1924,#121017);border:1px solid #c9a24a;border-radius:6px;padding:22px 26px;box-shadow:0 20px 80px #000}',
-    '.net-card h2{margin:0 0 4px;font:700 26px Georgia,serif;letter-spacing:.18em;color:#e6c574;text-align:center}',
-    '.net-sub{text-align:center;color:#a89c86;margin-bottom:16px;font-size:13px}',
-    '.net-row{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:10px 0}',
-    '.net-card input{background:#0d0b10;border:1px solid #5b4a25;color:#f2e8d2;border-radius:4px;padding:9px 11px;font:15px system-ui,sans-serif;min-width:0}',
-    '.net-card button{cursor:pointer;background:#261f2e;border:1px solid #6d5a2c;color:#f2e8d2;border-radius:4px;padding:9px 14px;font:600 14px system-ui,sans-serif}',
-    '.net-card button:hover{filter:brightness(1.25)}',
-    '.net-card button.on{border-color:#ffe08a;background:#4a3a16;color:#fff3c4}',
-    '.net-card button.gold{background:linear-gradient(180deg,#ffe9a6,#b0842f);color:#1b1206;border-color:#f1d58a;font:700 16px Georgia,serif;letter-spacing:.15em;padding:12px 26px}',
-    '.net-card button:disabled{opacity:.45;cursor:default;filter:none}',
-    '.net-code{font:700 34px Georgia,serif;letter-spacing:.3em;color:#fff3c4}',
-    '.net-teams{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin:12px 0}',
-    '.net-team{border:1px solid #3a3144;border-radius:5px;padding:10px 12px;min-height:118px}',
-    '.net-team h3{margin:0 0 8px;font:700 14px Georgia,serif;letter-spacing:.14em}',
-    '.net-p{display:flex;justify-content:space-between;gap:8px;padding:5px 0;border-top:1px solid #2a2431;font-size:14px}',
-    '.net-p span:last-child{color:#a89c86}',
-    '.net-ai{color:#756b5c;font-style:italic;padding:5px 0;border-top:1px solid #2a2431;font-size:13px}',
-    '.net-msg{min-height:20px;margin-top:8px;color:#9fd29f;font-size:13px;text-align:center}',
-    '.net-msg.bad{color:#ff8a7a}',
-    '.net-lab{color:#a89c86;font-size:12px;letter-spacing:.12em;text-transform:uppercase;min-width:84px}'
+    '.ac-nl{display:flex;flex-direction:column;gap:1em;font-size:1em;color:#e9e2d0}',
+    '.ac-nl-lead{font-family:Georgia,"Times New Roman",serif;font-style:italic;font-size:max(11.5px,1.08em);color:#d9cfb6;line-height:1.45;text-align:center;max-width:46em;margin:0 auto}',
+    '.ac-nl-big{font-family:Georgia,"Times New Roman",serif;font-size:1.9em;letter-spacing:.16em;color:#e6c574;text-align:center;text-transform:uppercase}',
+    '.ac-nl-card{padding:1.2em 1.4em;display:flex;flex-direction:column;gap:.9em}',
+    '.ac-nl-two{display:grid;grid-template-columns:1fr 1fr;gap:1em}',
+    '.ac-nl-row{display:flex;gap:.7em;align-items:center;flex-wrap:wrap}',
+    '.ac-nl-lab{flex:none;min-width:7.2em;color:#b9b09b;font-size:max(10px,.8em);letter-spacing:.12em;text-transform:uppercase}',
+    '.ac-nl input{pointer-events:auto;-webkit-user-select:text;user-select:text;min-width:0;background:#0d0b10;border:1px solid rgba(201,162,74,.45);color:#f2e8d2;border-radius:.2em;padding:.6em .8em;font:inherit;font-size:max(12px,1.05em);outline:none;transition:border-color .15s,box-shadow .15s}',
+    '.ac-nl input:focus{border-color:#e6c574;box-shadow:0 0 0 1px #e6c574,0 0 .8em rgba(230,197,116,.3)}',
+    '.ac-nl-codein{width:7em;text-transform:uppercase;letter-spacing:.3em;text-align:center;font-family:Georgia,"Times New Roman",serif!important}',
+    '.ac-nl .ac-btn{font-size:max(11px,.95em)}',
+    '.ac-nl .ac-btn:disabled,.ac-nl .ac-opt:disabled{opacity:.4;cursor:default;filter:none;transform:none}',
+    '.ac-nl .ac-opt.ac-on:disabled{opacity:.9}',
+    '.ac-root .ac-nl .ac-btn.ac-nl-gold{font-family:Georgia,"Times New Roman",serif;font-size:max(12.5px,1.2em);letter-spacing:.2em;padding:.75em 2.2em;text-transform:uppercase}',
+    '.ac-nl-head{display:flex;align-items:center;justify-content:space-between;gap:1.5em;flex-wrap:wrap}',
+    '.ac-nl-code{font-family:Georgia,"Times New Roman",serif;font-weight:700;font-size:3.2em;line-height:1;letter-spacing:.3em;color:#fff3c4;text-shadow:0 0 .5em rgba(230,197,116,.45);-webkit-user-select:text;user-select:text}',
+    '.ac-nl-seg{display:flex;gap:.4em}',
+    '.ac-nl-seg .ac-opt{font-family:Georgia,"Times New Roman",serif;letter-spacing:.1em;text-transform:uppercase;padding:0 1.1em;height:2.5em}',
+    '.ac-nl-seg .ac-opt.ac-on{background:linear-gradient(180deg,rgba(201,162,74,.38),rgba(201,162,74,.1));color:#fff3cf}',
+    '.ac-nl-clsname{font-family:Georgia,"Times New Roman",serif;font-size:1.15em;letter-spacing:.06em;margin-left:.4em}',
+    '.ac-nl-link{pointer-events:auto;cursor:pointer;background:none;border:none;padding:.2em 0;color:#e6c574;text-decoration:underline;text-underline-offset:.2em;font-size:max(10.5px,.88em)}',
+    '.ac-nl-link:hover,.ac-nl-link:focus-visible{color:#fff3c4}',
+    '.ac-nl-teams{display:grid;grid-template-columns:1fr 1fr;gap:1em}',
+    '.ac-nl-team{border:1px solid rgba(255,255,255,.1);border-top:.22em solid var(--tc);border-radius:.2em;padding:.8em 1em 1em;background:rgba(0,0,0,.25);display:flex;flex-direction:column;gap:.35em;min-height:11.5em}',
+    '.ac-nl-team h3{margin:0 0 .3em;font:700 1.05em Georgia,"Times New Roman",serif;letter-spacing:.18em;color:var(--tc)}',
+    '.ac-nl-p{display:flex;align-items:center;gap:.7em;padding:.35em .5em;border-radius:.2em;background:rgba(255,255,255,.045)}',
+    '.ac-nl-p.ac-me{background:linear-gradient(90deg,rgba(201,162,74,.26),rgba(201,162,74,.06));box-shadow:inset .2em 0 0 #e6c574}',
+    '.ac-nl-p i{flex:none;width:2.2em;height:2.2em;background:center/cover no-repeat;border-radius:.2em;box-shadow:0 0 0 1px rgba(201,162,74,.5)}',
+    '.ac-nl-p b{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+    '.ac-nl-p em{font-style:normal;font-size:max(9px,.68em);font-weight:700;letter-spacing:.12em;color:#e6c574;border:1px solid rgba(230,197,116,.7);padding:.05em .45em;border-radius:.25em}',
+    '.ac-nl-p span{margin-left:auto;font-size:max(10px,.82em);letter-spacing:.06em;white-space:nowrap}',
+    '.ac-nl-ai{padding:.6em .5em;border-radius:.2em;border:1px dashed rgba(255,255,255,.12);color:#857c6c;font-style:italic;font-size:max(10px,.86em)}',
+    '.ac-nl-team .ac-btn{margin-top:auto;align-self:flex-start}',
+    '.ac-nl-foot{display:flex;align-items:center;justify-content:center;gap:1.2em;flex-wrap:wrap}',
+    '.ac-nl-wait{font-family:Georgia,"Times New Roman",serif;font-style:italic;color:#d9cfb6;font-size:max(11.5px,1.05em)}',
+    '.ac-nl-hint{color:#9d9685;font-size:max(10px,.82em);font-style:italic;text-align:center}',
+    '.ac-nl-msg{min-height:1.5em;color:#9fd29f;font-size:max(10.5px,.9em);text-align:center;-webkit-user-select:text;user-select:text;word-break:break-all}',
+    '.ac-nl-msg.ac-bad{color:#ff8a7a}'
   ].join('\n');
 
   function h(tag, cls, parent, text) {
-    var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; if (parent) parent.appendChild(e); return e;
+    var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; if (parent) parent.appendChild(e);
+    if (tag === 'button') e.type = 'button';
+    return e;
   }
+  function uiSel() { try { return (G.UI && G.UI.getSel && G.UI.getSel()) || lastCfg; } catch (e) { return lastCfg; } }
+  function curCls() { var c = uiSel().cls; return G.CLASSES[c] ? c : lastCfg.cls; }
+  function uiPage(name) { try { if (G.UI && G.UI.showPage) G.UI.showPage(name); } catch (e) { } }
+  function changed() { try { if (N.onChange) N.onChange(); } catch (e) { } }
+  function crest(e, cls) { try { if (G.Icons && G.Icons.url) e.style.backgroundImage = 'url(' + G.Icons.url('cls:' + cls, 64) + ')'; } catch (er) { } }
   function buildUI() {
-    var st = document.createElement('style'); st.textContent = CSS; document.head.appendChild(st);
-    els.btn = h('button', 'net-btn', document.body, 'PLAY ONLINE WITH FRIENDS');
-    els.btn.type = 'button'; els.btn.style.display = 'none';
-    els.btn.addEventListener('click', function () {
-      // route through the menu's own start button so we pick up the chosen class/bracket
-      N.wantOnline = true;
-      var go = document.querySelector('.ac-go');
-      if (go) go.click(); else { N.wantOnline = false; openLobby(lastCfg); }
-    });
-    els.lobby = h('div', 'net-lobby', document.body);
-    els.card = h('div', 'net-card', els.lobby);
+    var st = document.createElement('style'); st.id = 'ac-net-style'; st.textContent = CSS; document.head.appendChild(st);
+    var host = null;
+    try { host = G.UI && G.UI.onlineEl && G.UI.onlineEl(); } catch (e) { }
+    if (host) N.mount(host);
   }
-  function showOnlineButton(on) { if (els.btn) els.btn.dataset.ok = on ? '1' : ''; }
-  function lobbyMsg(text, bad) { N._msg = { text: text || '', bad: !!bad }; if (els.msg) { els.msg.textContent = N._msg.text; els.msg.className = 'net-msg' + (bad ? ' bad' : ''); } }
+  function lobbyMsg(text, bad) { N._msg = { text: text || '', bad: !!bad }; if (els.msg) { els.msg.textContent = N._msg.text; els.msg.className = 'ac-nl-msg' + (bad ? ' ac-bad' : ''); } }
 
-  function openLobby(cfg) {
-    if (cfg) lastCfg = { cls: cfg.cls || lastCfg.cls, bracket: cfg.bracket || lastCfg.bracket, difficulty: cfg.difficulty || lastCfg.difficulty };
-    N.lobbyOpen = true; N._msg = null;
-    if (room) send({ t: 'set', cls: lastCfg.cls });
+  // Render the lobby into `el` (the ONLINE page of the menu) and keep it up to date on every state change.
+  N.mount = function (el) { els.host = el || null; renderLobby(); };
+  N.render = function () { renderLobby(); };
+  N.retry = function () { if (!ws) connect(); };
+  // The class picked anywhere in the menu is the class you bring to the room.
+  N.setClass = function (cls) {
+    if (!G.CLASSES[cls]) return;
+    lastCfg.cls = cls;
+    if (room) send({ t: 'set', cls: cls });
     renderLobby();
+  };
+  function openLobby(cfg) {   // kept for older callers / tests: go to the ONLINE page
+    if (cfg) {
+      lastCfg = { cls: cfg.cls || lastCfg.cls, bracket: cfg.bracket || lastCfg.bracket, difficulty: cfg.difficulty || lastCfg.difficulty };
+      try { if (cfg.cls && G.UI && G.UI.setClass) G.UI.setClass(cfg.cls); } catch (e) { }
+      N._cfg = cfg;
+    }
+    N._msg = null;
+    if (room) send({ t: 'set', cls: curCls() });
+    uiPage('online'); renderLobby();
   }
   N.openLobby = openLobby;
-  function closeLobby() { N.lobbyOpen = false; renderLobby(); }
+  function leaveRoom() {
+    send({ t: 'leave' }); room = null; N.inRoom = false; pendingJoin = null;
+    try { history.replaceState(null, '', location.pathname); } catch (e) { }
+    renderLobby(); changed();
+  }
 
   function renderLobby() {
-    if (!els.lobby) return;
-    els.lobby.className = 'net-lobby' + (N.lobbyOpen && !N.active ? ' on' : '');
-    if (!N.lobbyOpen) return;
-    var c = els.card; c.textContent = '';
-    h('h2', null, c, 'ONLINE ARENA');
+    var c = els.host;
+    if (!c) return;
+    // keep whatever is being typed (and the caret) across re-renders
+    var keep = {}, foc = document.activeElement && c.contains(document.activeElement) ? document.activeElement.id : '';
+    ['ac-net-name', 'ac-net-code'].forEach(function (id) { var e = document.getElementById(id); if (e) keep[id] = e.value; });
+    c.textContent = '';
+    var w = h('div', 'ac-nl', c);
     if (!ws || ws.readyState !== 1) {
-      h('div', 'net-sub', c, 'Connecting to the game server…');
-      els.msg = h('div', 'net-msg', c);
-      var bx = h('div', 'net-row', c); bx.style.justifyContent = 'center';
-      h('button', null, bx, 'Back').addEventListener('click', closeLobby);
+      var hosted = /^https?:$/.test(location.protocol);
+      var card0 = h('div', 'ac-panel ac-nl-card', w);
+      card0.style.alignItems = 'center'; card0.style.padding = '2.4em 2em';
+      h('div', 'ac-nl-big', card0, hosted ? 'Reaching the game server\u2026' : 'Online play is not available here');
+      h('div', 'ac-nl-lead', card0, hosted
+        ? 'The arena server is not answering yet. This page keeps trying on its own every few seconds \u2014 you do not need to reload.'
+        : 'Playing with friends needs the hosted version of the game. You opened it as a file on this computer, so there is no server to connect you. Open the game from its web address (or start the game server) and this page turns into the room lobby.');
+      var r = h('div', 'ac-nl-foot', card0);
+      h('button', 'ac-btn', r, 'Retry now').addEventListener('click', function () { N.retry(); lobbyMsg(hosted ? 'Trying again\u2026' : 'Still no server here. Solo play works everywhere.', !hosted); });
+      h('button', 'ac-btn ac-prim', r, 'Play solo instead').addEventListener('click', function () { uiPage('play'); });
+      els.msg = h('div', 'ac-nl-msg', card0);
       if (N._msg) lobbyMsg(N._msg.text, N._msg.bad);
       return;
     }
     if (!room) {
-      h('div', 'net-sub', c, 'Create a room and send your friends the code, or join theirs. Empty slots are filled by AI gladiators.');
-      var r0 = h('div', 'net-row', c); h('span', 'net-lab', r0, 'Your name');
-      var name = h('input', null, r0); name.id = 'net-name'; name.maxLength = 14; name.value = myName; name.style.flex = '1';
+      h('div', 'ac-nl-lead', w, 'Create a room and send your friends the code, or join theirs. Empty slots are filled by AI gladiators.');
+      var cn = h('div', 'ac-panel ac-nl-card', w);
+      var r0 = h('div', 'ac-nl-row', cn);
+      var ln = h('label', 'ac-nl-lab', r0, 'Your name'); ln.htmlFor = 'ac-net-name';
+      var name = h('input', null, r0); name.id = 'ac-net-name'; name.type = 'text'; name.maxLength = 14; name.autocomplete = 'off'; name.spellcheck = false;
+      name.value = keep['ac-net-name'] != null ? keep['ac-net-name'] : myName; name.style.flex = '1';
       name.addEventListener('input', function () { myName = name.value; try { localStorage.setItem('aca_name', myName); } catch (e) { } });
-      var r1 = h('div', 'net-row', c); h('span', 'net-lab', r1, 'New room');
-      h('button', 'gold', r1, 'CREATE ROOM').addEventListener('click', function () {
-        send({ t: 'create', name: myName, cls: lastCfg.cls, bracket: lastCfg.bracket, difficulty: lastCfg.difficulty });
+      name.addEventListener('keydown', function (e) { e.stopPropagation(); });
+      name.addEventListener('keyup', function (e) { e.stopPropagation(); });
+      var rcl = h('div', 'ac-nl-row', cn); h('span', 'ac-nl-lab', rcl, 'Your class');
+      var kc = G.CLASSES[curCls()];
+      var ci = h('i', 'ac-opt ac-crest ac-on', rcl); crest(ci, curCls()); ci.style.display = 'inline-block';
+      var cnm = h('span', 'ac-nl-clsname', rcl, kc.name); cnm.style.color = kc.color;
+      h('button', 'ac-nl-link', rcl, 'Change class').addEventListener('click', function () { uiPage('classes'); });
+      var two = h('div', 'ac-nl-two', w);
+      var c1 = h('div', 'ac-panel ac-nl-card', two); h('div', 'ac-h', c1, 'Host a room');
+      h('div', 'ac-nl-hint', c1, 'You get a four-letter code and an invite link to share.').style.textAlign = 'left';
+      h('button', 'ac-btn ac-prim ac-nl-gold', c1, 'Create Room').addEventListener('click', function () {
+        var s = N._cfg || uiSel(); N._cfg = null;
+        send({ t: 'create', name: myName, cls: curCls(), bracket: s.bracket || lastCfg.bracket, difficulty: s.difficulty || lastCfg.difficulty });
       });
-      var r2 = h('div', 'net-row', c); h('span', 'net-lab', r2, 'Join room');
-      var code = h('input', null, r2); code.id = 'net-code'; code.maxLength = 4; code.placeholder = 'CODE'; code.style.width = '110px'; code.style.textTransform = 'uppercase';
-      if (pendingJoin) code.value = pendingJoin;
-      var jb = h('button', null, r2, 'Join');
-      function doJoin() { send({ t: 'join', code: code.value, name: myName, cls: lastCfg.cls }); }
+      var c2 = h('div', 'ac-panel ac-nl-card', two); h('div', 'ac-h', c2, 'Join a room');
+      h('div', 'ac-nl-hint', c2, 'Type the code your friend sent you.').style.textAlign = 'left';
+      var r2 = h('div', 'ac-nl-row', c2);
+      var code = h('input', 'ac-nl-codein', r2); code.id = 'ac-net-code'; code.type = 'text'; code.maxLength = 4; code.placeholder = 'CODE'; code.autocomplete = 'off'; code.spellcheck = false;
+      code.setAttribute('aria-label', 'Room code');
+      if (keep['ac-net-code'] != null) code.value = keep['ac-net-code']; else if (pendingJoin) code.value = pendingJoin;
+      var jb = h('button', 'ac-btn ac-prim ac-nl-gold', r2, 'Join');
+      var doJoin = function () {
+        var v = (code.value || '').trim().toUpperCase();
+        if (!/^[A-Z]{4}$/.test(v)) { lobbyMsg('A room code is four letters, for example ABCD.', true); return; }
+        send({ t: 'join', code: v, name: myName, cls: curCls() });
+      };
       jb.addEventListener('click', doJoin);
       code.addEventListener('keydown', function (e) { if (e.key === 'Enter') doJoin(); e.stopPropagation(); });
-      name.addEventListener('keydown', function (e) { e.stopPropagation(); });
-      var r3 = h('div', 'net-row', c); r3.style.justifyContent = 'center';
-      h('button', null, r3, 'Back to menu').addEventListener('click', closeLobby);
+      code.addEventListener('keyup', function (e) { e.stopPropagation(); });
     } else {
       var host = room.host === myPid, mine = null;
       room.players.forEach(function (p) { if (p.pid === myPid) mine = p; });
-      var top = h('div', 'net-row', c); top.style.justifyContent = 'space-between';
-      var lc = h('div', null, top); h('div', 'net-lab', lc, 'Room code'); h('div', 'net-code', lc, room.code);
+      var card = h('div', 'ac-panel ac-nl-card', w);
+      var top = h('div', 'ac-nl-head', card);
+      var lc = h('div', null, top); h('div', 'ac-nl-lab', lc, 'Room code'); h('div', 'ac-nl-code', lc, room.code);
       var link = location.origin + location.pathname + '#' + room.code;
-      var cp = h('button', null, top, 'Copy invite link');
-      cp.addEventListener('click', function () {
+      var tr = h('div', 'ac-nl-row', top);
+      h('button', 'ac-btn', tr, 'Copy invite link').addEventListener('click', function () {
         try { navigator.clipboard.writeText(link).then(function () { lobbyMsg('Invite link copied: ' + link); }, function () { lobbyMsg(link); }); } catch (e) { lobbyMsg(link); }
       });
-      var rb = h('div', 'net-row', c); h('span', 'net-lab', rb, 'Bracket');
+      h('button', 'ac-btn', tr, 'Leave room').addEventListener('click', leaveRoom);
+      var rb = h('div', 'ac-nl-row', card); h('span', 'ac-nl-lab', rb, 'Bracket');
+      var sg = h('div', 'ac-nl-seg', rb);
       [1, 2, 3].forEach(function (b) {
-        var x = h('button', room.bracket === b ? 'on' : '', rb, b + 'v' + b); x.disabled = !host;
+        var x = h('button', 'ac-opt' + (room.bracket === b ? ' ac-on' : ''), sg, b + 'v' + b); x.disabled = !host;
         x.addEventListener('click', function () { send({ t: 'set', bracket: b }); });
       });
-      h('span', 'net-lab', rb, 'AI skill').style.marginLeft = '14px';
+      h('span', 'ac-nl-lab', rb, 'AI skill').style.marginLeft = '1.4em';
+      var sd = h('div', 'ac-nl-seg', rb);
       [['easy', 'Recruit'], ['normal', 'Gladiator'], ['hard', 'Champion']].forEach(function (d) {
-        var x = h('button', room.difficulty === d[0] ? 'on' : '', rb, d[1]); x.disabled = !host;
+        var x = h('button', 'ac-opt' + (room.difficulty === d[0] ? ' ac-on' : ''), sd, d[1]); x.disabled = !host;
         x.addEventListener('click', function () { send({ t: 'set', difficulty: d[0] }); });
       });
-      var rc = h('div', 'net-row', c); h('span', 'net-lab', rc, 'Your class');
+      if (!host) h('span', 'ac-nl-hint', rb, 'Set by the host');
+      var rc = h('div', 'ac-nl-row', card); h('span', 'ac-nl-lab', rc, 'Your class');
+      var myCls = (mine && mine.cls) || curCls();
       G.CLASS_ORDER.forEach(function (k) {
-        var x = h('button', mine && mine.cls === k ? 'on' : '', rc, G.CLASSES[k].name);
-        x.addEventListener('click', function () { lastCfg.cls = k; send({ t: 'set', cls: k }); });
+        var x = h('button', 'ac-opt ac-crest' + (myCls === k ? ' ac-on' : ''), rc); x.title = G.CLASSES[k].name + ' \u2014 ' + G.CLASSES[k].role;
+        x.setAttribute('aria-label', G.CLASSES[k].name); x.dataset.cls = k; crest(x, k);
+        x.addEventListener('click', function () {
+          lastCfg.cls = k;
+          if (G.UI && G.UI.setClass) G.UI.setClass(k); else N.setClass(k);   // G.UI.setClass calls back into N.setClass
+        });
       });
-      var teams = h('div', 'net-teams', c);
+      var mk = G.CLASSES[myCls] || { name: myCls, color: '#ccc' };
+      h('span', 'ac-nl-clsname', rc, mk.name).style.color = mk.color;
+      h('button', 'ac-nl-link', rc, 'View abilities').addEventListener('click', function () { uiPage('classes'); });
+      h('button', 'ac-nl-link', rc, 'Settings').addEventListener('click', function () { uiPage('settings'); });
+      var teams = h('div', 'ac-nl-teams', card);
       [0, 1].forEach(function (tm) {
-        var box = h('div', 'net-team', teams);
-        var hd = h('h3', null, box, G.TEAM_NAMES[tm].toUpperCase()); hd.style.color = G.TEAM_COLORS[tm];
+        var box = h('div', 'ac-nl-team', teams); box.style.setProperty('--tc', G.TEAM_COLORS[tm]);
+        h('h3', null, box, G.TEAM_NAMES[tm].toUpperCase());
         var n = 0;
         room.players.forEach(function (p) {
           if (p.team !== tm) return; n++;
-          var row = h('div', 'net-p', box);
-          h('span', null, row, p.name + (p.pid === myPid ? ' (you)' : '') + (p.pid === room.host ? ' ★' : ''));
-          h('span', null, row, G.CLASSES[p.cls] ? G.CLASSES[p.cls].name : p.cls);
+          var k = G.CLASSES[p.cls] || { name: p.cls, color: '#ccc' };
+          var row = h('div', 'ac-nl-p' + (p.pid === myPid ? ' ac-me' : ''), box);
+          crest(h('i', null, row), p.cls);
+          h('b', null, row, p.name);
+          if (p.pid === myPid) h('em', null, row, 'YOU');
+          if (p.pid === room.host) h('em', null, row, '\u2605 HOST');
+          h('span', null, row, k.name).style.color = k.color;
         });
-        for (var i = n; i < room.bracket; i++) h('div', 'net-ai', box, 'AI gladiator');
+        for (var i = n; i < room.bracket; i++) h('div', 'ac-nl-ai', box, 'AI gladiator');
         if (mine && mine.team !== tm) {
-          var sw = h('button', null, box, 'Switch to this team'); sw.style.marginTop = '8px';
-          sw.addEventListener('click', function () { send({ t: 'set', team: tm }); });
+          h('button', 'ac-btn', box, 'Switch to this team').addEventListener('click', function () { send({ t: 'set', team: tm }); });
         }
       });
-      h('div', 'net-sub', c, 'Put friends on the same team to fight the AI together, or on opposite teams to fight each other.');
-      var bot = h('div', 'net-row', c); bot.style.justifyContent = 'center';
-      if (room.playing) h('div', 'net-sub', bot, 'A match is in progress in this room. You will be in the next one.');
-      else if (host) h('button', 'gold', bot, 'START MATCH').addEventListener('click', function () { send({ t: 'start' }); });
-      else h('div', 'net-sub', bot, 'Waiting for the host (★) to start the match…');
-      h('button', null, bot, 'Leave room').addEventListener('click', function () { send({ t: 'leave' }); room = null; N.inRoom = false; pendingJoin = null; try { history.replaceState(null, '', location.pathname); } catch (e) { } renderLobby(); });
+      h('div', 'ac-nl-hint', card, 'Put friends on the same team to fight the AI together, or on opposite teams to fight each other.');
+      var bot = h('div', 'ac-nl-foot', card);
+      if (room.playing) h('div', 'ac-nl-wait', bot, 'A match is in progress in this room. You will be in the next one.');
+      else if (host) h('button', 'ac-btn ac-prim ac-nl-gold ac-nl-start', bot, 'Start Match').addEventListener('click', function () { send({ t: 'start' }); });
+      else h('div', 'ac-nl-wait', bot, 'Waiting for the host (\u2605) to start the match\u2026');
     }
-    els.msg = h('div', 'net-msg', c);
+    els.msg = h('div', 'ac-nl-msg', w);
     if (N._msg) lobbyMsg(N._msg.text, N._msg.bad);
+    if (foc) { var fe = document.getElementById(foc); if (fe) { try { fe.focus(); } catch (e) { } } }
   }
 
   function onRoom(m) {
+    var entered = !N.inRoom;
     room = m; myPid = m.you; N.inRoom = true; pendingJoin = null;
     try { history.replaceState(null, '', location.pathname + '#' + m.code); } catch (e) { }
-    if (!N.active) { N.lobbyOpen = true; renderLobby(); }
+    if (entered) {
+      N._msg = null;
+      if (!N.active) uiPage('online');
+      // bring the class picked in the menu into the room if the server has a different one
+      var mine = null; m.players.forEach(function (p) { if (p.pid === myPid) mine = p; });
+      if (mine && mine.cls !== curCls()) send({ t: 'set', cls: curCls() });
+    }
+    renderLobby(); changed();
   }
 
   /* ================= match mirroring ================= */
@@ -227,7 +316,7 @@
     if (G.Vfx && G.Vfx.reset) { try { G.Vfx.reset(); } catch (e) { } }
     if (G._buildModels) G._buildModels(S);
     if (G._camReset) G._camReset(Math.atan2(-me.y, -me.x));
-    N.active = true; N.lobbyOpen = false; renderLobby();
+    N.active = true; N._msg = null; renderLobby(); changed();
     try { if (G.UI) G.UI.showHud(S); } catch (e) { console.error(e); }
     try { if (G.Audio) { G.Audio.init(); G.Audio.setAmbience('arena'); G.Audio.play('start'); } } catch (e) { }
   }
@@ -443,6 +532,7 @@
     var b = S.bracket, rating = (G.profile && G.profile.rating[b]) || 1500;
     var r = {
       win: result.winner === myTeam, bracket: b, duration: result.duration, ratingBefore: rating, ratingAfter: rating,
+      online: true, autoReturn: 8,
       units: result.units.map(function (x) { return { name: x.name, cls: x.cls, team: T(x.team), isPlayer: x.id === myId, dmg: x.dmg, heal: x.heal, cc: x.cc, kills: x.kills, alive: x.alive }; })
     };
     try { if (G.UI) G.UI.showResult(r); } catch (e) { console.error(e); }
@@ -451,24 +541,17 @@
   /* ================= glue ================= */
   function install() {
     buildUI();
-    var start0 = G.startMatch, rematch0 = G.rematch, menu0 = G.toMenu;
+    var rematch0 = G.rematch, menu0 = G.toMenu;
     N._toMenu = menu0;
-    G.startMatch = function (cfg) {
-      if (N.wantOnline) { N.wantOnline = false; openLobby(cfg); return; }
-      return start0(cfg);
-    };
-    G.rematch = function () {
-      if (N.active || N.inRoom) { N.active = false; S = null; menu0(); N.lobbyOpen = true; renderLobby(); return; }
+    // G.startMatch is untouched: solo matches start from the PLAY page, online ones from the room on the ONLINE page.
+    G.rematch = function () {   // after an online match: back to the room lobby (still in the room), ready for the next START
+      if (N.active || N.inRoom) { N.active = false; S = null; uiPage('online'); menu0(); renderLobby(); changed(); return; }
       return rematch0();
     };
     G.toMenu = function () {
-      if (N.active || N.inRoom) { N.active = false; S = null; send({ t: 'leave' }); room = null; N.inRoom = false; N.lobbyOpen = false; renderLobby(); try { history.replaceState(null, '', location.pathname); } catch (e) { } }
+      if (N.active || N.inRoom) { N.active = false; S = null; send({ t: 'leave' }); room = null; N.inRoom = false; try { history.replaceState(null, '', location.pathname); } catch (e) { } renderLobby(); changed(); }
       return menu0();
     };
-    setInterval(function () {   // the online button only shows on the main menu, when the server is reachable
-      var st = G.state;
-      els.btn.style.display = (els.btn.dataset.ok && st && st.phase === 'menu' && !N.lobbyOpen) ? '' : 'none';
-    }, 300);
     connect();
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', function () { setTimeout(install, 0); }); else setTimeout(install, 0);
