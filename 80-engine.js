@@ -45,6 +45,7 @@
   var REVEAL = 110;   // a stealthed enemy this close is spotted
   C.visible = function (viewer, u) {
     if (!u.stealth || !viewer || viewer.team === u.team) return true;
+    if (S && u.stealthGrace > S.t) return false;      // just vanished: cannot be spotted up close for a moment
     var dx = viewer.x - u.x, dy = viewer.y - u.y;
     return dx * dx + dy * dy < REVEAL * REVEAL;
   };
@@ -460,6 +461,8 @@
     }
     if (def.stealth) {
       tgt.stealth = true; sfx('stealth', tgt);
+      tgt.stealthGrace = S.t + 1.5;
+      if (tgt.isPlayer || tgt.human) tgt.target = null;   // drop your own target so auto-attacks cannot pull you back out
       var us = S.units;
       for (var k = 0; k < us.length; k++) {
         if (us[k].team !== tgt.team && us[k].target === tgt) { us[k].target = null; if (us[k].cast && us[k].cast.target === tgt) stopCast(us[k]); }
@@ -571,7 +574,7 @@
       if (!u.isPlayer && G.AI && G.AI.create) {
         try { u.brain = G.AI.create(u, demo ? 'normal' : (u.team === 1 ? cfg.difficulty : 'normal')); } catch (e) { console.error('ai create', e); }
       }
-      if (u.cls === 'shade') applyAura(u, u, 'veil', S.phaseT + 14);
+      if (u.cls === 'shade') applyAura(u, u, 'veil', 600);
       recomputeCC(u);
     });
     if (S.player) S.player.friend = null;
@@ -594,7 +597,7 @@
     });
     S.units.forEach(function (u) {
       if (!u.human && G.AI && G.AI.create) { try { u.brain = G.AI.create(u, cfg.difficulty || 'normal'); } catch (e) { console.error('ai create', e); } }
-      if (u.cls === 'shade') applyAura(u, u, 'veil', S.phaseT + 14);
+      if (u.cls === 'shade') applyAura(u, u, 'veil', 600);
       recomputeCC(u);
     });
     return S;

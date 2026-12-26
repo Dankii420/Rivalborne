@@ -95,7 +95,7 @@
 
     venom:          { name: 'Crippling Venom', kind: 'debuff', dur: 5, speed: 0.6, dot: { amount: 85, every: 1, school: 'nature' }, vis: 'poison', icon: 'viper_strike' },
     nerve_strike:   { name: 'Nerve Strike', kind: 'debuff', dur: 2.5, cc: 'stun', dr: 'stun', vis: 'stun', icon: 'nerve_strike' },
-    veil:           { name: 'Veil', kind: 'buff', dur: 10, stealth: true, speed: 1.15, vis: 'stealth', icon: 'veil' },
+    veil:           { name: 'Veil', kind: 'buff', dur: 600, stealth: true, speed: 1.15, vis: 'stealth', icon: 'veil' },
     shadow_haste:   { name: 'Shadow Haste', kind: 'buff', dur: 2.5, speed: 1.4, vis: 'haste', icon: 'shadowstep' },
     phantom_guard:  { name: 'Phantom Guard', kind: 'buff', dur: 5, dmgTaken: 0.4, vis: 'phantom', icon: 'phantom_guard' },
 
@@ -186,7 +186,7 @@
       desc: 'A quick jab that interrupts spellcasting and silences the target for 3 sec if it was casting.' },
     veil: { name: 'Veil', cls: 'shade', school: 'shadow', target: 'self', range: 0, cast: 0, cd: 40, cost: 0, offGcd: true, keepStealth: true,
       anim: 'cast', fx: [{ t: 'breakroots' }, { t: 'aura', id: 'veil', on: 'self' }],
-      desc: 'Vanish into stealth for up to 10 sec. Enemies lose you as a target. Attacking or taking damage breaks stealth.' },
+      desc: 'Vanish into stealth and stay hidden until you attack or take damage. Enemies lose you as a target, and your auto-attack stops so you cannot break stealth by accident.' },
     phantom_guard: { name: 'Phantom Guard', cls: 'shade', school: 'shadow', target: 'self', range: 0, cast: 0, cd: 30, cost: 0, offGcd: true,
       anim: 'cast', fx: [{ t: 'aura', id: 'phantom_guard', on: 'self' }],
       desc: 'Become half-shadow, reducing all damage taken by 60% for 5 sec.' },
