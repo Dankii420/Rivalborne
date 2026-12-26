@@ -350,10 +350,10 @@
     if (!dot && tgt.rollT > 0) { text(tgt, 'Dodge', 'immune', src.isPlayer || tgt.isPlayer, src); return 0; }
     for (i = 0; i < src.auras.length; i++) if (src.auras[i].def.dmgDone) amt *= src.auras[i].def.dmgDone;
     for (i = 0; i < tgt.auras.length; i++) if (tgt.auras[i].def.dmgTaken) amt *= tgt.auras[i].def.dmgTaken;
-    amt *= 1.25;   // global damage tuning
+    amt *= G.DMG_MUL;   // global damage tuning (see 10-data.js)
     if (src.team === 1 && !S.demo) amt *= S.diff.dmgMul;
-    var crit = !dot && Math.random() < 0.14;
-    if (crit) amt *= 1.5;
+    var crit = !dot && Math.random() < G.CRIT.chance;
+    if (crit) amt *= G.CRIT.mul;
     amt = Math.round(amt);
     var absorbed = 0;
     for (i = tgt.auras.length - 1; i >= 0 && absorbed < amt; i--) {
