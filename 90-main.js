@@ -4,7 +4,10 @@
   var G = window.G, C = G.Combat, E = G.Engine;
   var canvas, overlay, octx, uiRoot, renderer, scene, camera;
   var keys = {}, lastCfg = null, last = 0, ema = 16, slowT = 0, graceT = 5;
-  var quality = 2, pixelScale = 1, cssW = 1, cssH = 1, dpr = 1;
+  var quality = 1, pixelScale = 1, maxPx = 2.1e6, gfx = 1, gfxBtn = null, gfxT = 0, cssW = 1, cssH = 1, dpr = 1;
+  var GFX = [{ name: 'Low', q: 0, px: 1.0e6, sc: 0.75 }, { name: 'Medium', q: 1, px: 2.1e6, sc: 1 }, { name: 'High', q: 2, px: 3.4e6, sc: 1 }];
+  try { var sg = parseInt(localStorage.getItem('aca_gfx'), 10); if (sg >= 0 && sg <= 2) gfx = sg; } catch (e) { }
+  quality = GFX[gfx].q; maxPx = GFX[gfx].px; pixelScale = GFX[gfx].sc;
   var warned = {};
   var models = new Map();           // Unit → Chars3D model (or fallback mesh)
   var PROFILE_KEY = 'ashen-crown-arena-profile-v1';
@@ -415,7 +418,7 @@
   function resize() {
     cssW = Math.max(320, window.innerWidth); cssH = Math.max(240, window.innerHeight);
     dpr = Math.min(window.devicePixelRatio || 1, 2);
-    var pr = dpr * pixelScale, maxPx = 3.2e6;
+    var pr = dpr * pixelScale;
     if (cssW * cssH * pr * pr > maxPx) pr = Math.sqrt(maxPx / (cssW * cssH));
     renderer.setPixelRatio(pr);
     renderer.setSize(cssW, cssH, false);
@@ -423,12 +426,21 @@
     overlay.width = Math.round(cssW * dpr); overlay.height = Math.round(cssH * dpr);
     graceT = 3;
   }
-  function lowerQuality() {
-    if (pixelScale > 0.8) pixelScale = 0.75;
-    else if (quality > 0) { quality--; safe('arena.quality', function () { G.Arena3D && G.Arena3D.setQuality(quality); }); }
-    else if (pixelScale > 0.55) pixelScale = 0.55;
-    else return;
+  function setGfx(level, save) {
+    gfx = G.clamp(level, 0, 2);
+    quality = GFX[gfx].q; maxPx = GFX[gfx].px; pixelScale = GFX[gfx].sc;
+    safe('arena.quality', function () { G.Arena3D && G.Arena3D.setQuality(quality); });
+    if (save) { try { localStorage.setItem('aca_gfx', String(gfx)); } catch (e) { } }
     resize();
+  }
+  function lowerQuality() { if (gfx > 0) setGfx(gfx - 1, false); }
+  function buildGfxButton() {
+    gfxBtn = document.createElement('button');
+    gfxBtn.type = 'button';
+    gfxBtn.style.cssText = 'position:fixed;left:8px;top:8px;z-index:65;pointer-events:auto;cursor:pointer;font:600 11px system-ui,sans-serif;color:#d8cdb4;background:rgba(18,15,22,.82);border:1px solid #6d5a2c;border-radius:4px;padding:5px 9px;opacity:.85';
+    gfxBtn.title = 'Click to change graphics quality';
+    gfxBtn.addEventListener('click', function () { setGfx((gfx + 1) % 3, true); slowT = 0; graceT = 6; gfxBtn.blur(); });
+    document.body.appendChild(gfxBtn);
   }
 
   /* ---------- main loop ---------- */
@@ -458,9 +470,11 @@
     // adaptive quality: if we cannot hold ~45 fps, step down resolution, then shadows/detail
     ema += (raw * 1000 - ema) * 0.05;
     if (graceT > 0) graceT -= raw;
-    else if (ema > 23) { slowT += raw; if (slowT > 2.5) { slowT = 0; lowerQuality(); } }
+    else if (ema > 21) { slowT += raw; if (slowT > 1.5) { slowT = 0; lowerQuality(); } }
     else slowT = 0;
     G.fps = 1000 / ema;
+    gfxT -= raw;
+    if (gfxBtn && gfxT <= 0) { gfxT = 0.5; gfxBtn.textContent = 'Graphics: ' + GFX[gfx].name + ' · ' + Math.round(G.fps) + ' fps'; }
   }
 
   function fallbackArena() {
@@ -492,6 +506,7 @@
     if (G.Arena3D) safe('arena.build', function () { G.Arena3D.build(scene, renderer, { quality: quality }); }); else fallbackArena();
     if (G.Vfx && G.Vfx.init) safe('vfx.init', function () { G.Vfx.init(scene, camera, renderer); });
     safe('preview', initPreview);
+    buildGfxButton();
     window.addEventListener('resize', resize);
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('keyup', onKeyUp);
