@@ -1000,94 +1000,158 @@
     moveTo(u, b.dest.x, b.dest.y, b.stop, S);
   };
 
-  /* ------------------------------------------------------------------ menu page (browser only) */
-  SP.buildPage = function (root, api) {
-    if (typeof document === 'undefined' || !root) return;
-    function el(tag, css, parent, text) { var e = document.createElement(tag); if (css) e.style.cssText = css; if (text != null) e.textContent = text; if (parent) parent.appendChild(e); return e; }
-    function fmtT(sec) { return Math.floor(sec / 60) + ':' + (sec % 60 < 10 ? '0' : '') + (sec % 60); }
-    var size = 1;
-    try { size = G.clamp(+window.localStorage.getItem('rb_spoils_size') || 1, 1, 4); } catch (e) { /* ignore */ }
-    root.textContent = '';
-    var wrap = el('div', 'max-width:1180px;margin:0 auto;padding:1.4em 1.2em 3em;display:grid;grid-template-columns:repeat(auto-fit,minmax(330px,1fr));gap:1.2em;align-items:start', root);
-    function card(title, tag) {
-      var c = el('div', 'background:rgba(14,12,18,.82);border:1px solid rgba(201,162,74,.45);border-radius:.35em;padding:1.2em 1.3em;box-shadow:0 .4em 1.6em rgba(0,0,0,.5)', wrap);
-      el('div', 'font-size:.78em;letter-spacing:.22em;color:#c9a24a;text-transform:uppercase;margin-bottom:.3em', c, tag);
-      el('div', 'font-family:Georgia,serif;font-size:1.7em;color:#fff1c2;letter-spacing:.05em;margin-bottom:.4em', c, title);
-      return c;
+  /* ------------------------------------------------------------------ menu page (browser only)
+     The PLAY page of the menu (50-ui.js) lays the mode out itself and asks for the pieces:
+       SP.buildTeam(el, api)   team-size control (Solo/Duos/Trios/Squads) + one line about it; returns { getSize }
+       SP.buildHow(el)         the short "how it works" list
+       SP.buildSetup(el, api)  team + how + DROP IN / PLAY WITH FRIENDS buttons (self-contained)
+       SP.buildGuide(el)       the loot guide: full rules, ability tiers with drop rates, chests
+       SP.buildPage(root, api, { part: 'team' | 'how' | 'setup' | 'guide' })   same thing by name; no part = setup + guide
+     api = { showPage(name), getCls(), getDifficulty(), onChange(size) }, every member optional. All numbers come from the tables above. */
+  var PG = { size: 0, paints: [] };
+  function pgEl(tag, css, parent, text, cls) { var e = document.createElement(tag); if (css) e.style.cssText = css; if (cls) e.className = cls; if (text != null) e.textContent = text; if (parent) parent.appendChild(e); return e; }
+  function pgT(sec) { return Math.floor(sec / 60) + ':' + (sec % 60 < 10 ? '0' : '') + (sec % 60); }
+  function pgPct(f) { return Math.round(f * 100) + '%'; }
+  function pgWaves() { return SP.CHEST_WAVES.map(function (w) { return SP.CHEST[w.kind].name + ' from ' + pgT(w.from); }).join(', '); }
+  SP.teamSize = function () {
+    if (!PG.size) {
+      PG.size = 1;
+      try { PG.size = G.clamp(Math.round(+window.localStorage.getItem('rb_spoils_size')) || 1, 1, SP.TEAM_SIZES.length); } catch (e) { PG.size = 1; }
     }
-    /* arenas */
-    var a = card('Arena', 'Game mode');
-    el('p', 'color:#d8cfb8;line-height:1.5;margin:0 0 1em', a, 'The classic. Pick a class with a full kit and fight 1v1, 2v2 or 3v3 in Kingsfall Colosseum or Emberfall Sanctum. Rated against bots, or play friends online.');
-    var ab = el('button', '', a, 'Go to arenas'); ab.className = 'ac-btn ac-prim'; ab.type = 'button';
-    ab.addEventListener('click', function () { api.showPage('play'); });
-
-    /* spoils of war */
-    var s = card(SP.NAME, 'Game mode \u00B7 new');
-    el('p', 'color:#d8cfb8;line-height:1.5;margin:0 0 .8em', s, 'Twelve fighters drop from the sky into The Shattered Reach, a wide wilderness. You land with nothing but a basic attack. Creatures wander their camps and leave you alone until you come close: hunt them, because they drop abilities from every class, in four rarities. Explore for chests, build your own kit, outlast the closing Ashstorm, and be the last team standing.');
-    var ul = el('ul', 'color:#bfb69f;line-height:1.55;margin:0 0 1em;padding-left:1.2em;font-size:.95em', s);
-    ['You start high above the map and glide down for about ' + Math.round(G.GLIDE.prep - 2) + ' seconds: steer with WASD to pick where you land. Nobody can be hit in the air.',
-      'Walk over a glowing orb to take the ability.',
-      'Damage abilities are the most common find: ' + SP.DMG_WEIGHT + ' times as likely as the others in their rarity, and for the first ' + fmtT(SP.STARTER_TIME) + ' minutes ' + Math.round(SP.STARTER_DMG * 100) + '% of what ordinary creatures and wooden chests give is forced to be one.',
-      'Seven slots (1 2 3 4 Q E F). When full, a better rarity replaces your weakest.',
-      'Abilities cost nothing here; only cooldowns limit you.',
-      'Only ' + SP.CHEST_START + ' wooden chests exist at the start, far apart. ' + SP.CHEST_WAVES.map(function (w) { return SP.CHEST[w.kind].name + ' chests appear from ' + fmtT(w.from); }).join(', ') + ', always inside the ring.',
-      'A second and third copy of an ability rank it up (+' + Math.round(SP.RANK_BONUS * 100) + '% each).',
-      'Creatures grow about 10% tougher each minute (up to +60%) and give more experience for it.',
-      'Creatures, chests and rivals give experience: each level (up to ' + SP.MAX_LEVEL + ') adds ' + Math.round(SP.LEVEL_HP * 100) + '% health and ' + Math.round(SP.LEVEL_DMG * 100) + '% damage.',
-      'Defeating a creature heals you. A fallen rival drops their best ability.',
-      'Out of combat for 6 seconds, you mend 3% health a second.',
-      'Outside the storm ring you burn. It starts closing after ' + SP.STORM.wait + ' seconds and leaves nowhere to hide after about ' + Math.round((SP.STORM.wait + SP.STORM.dur + SP.STORM.r1 / SP.STORM.collapse) / 60) + ' minutes.'].forEach(function (t) { el('li', '', ul, t); });
-    el('div', 'font-size:.78em;letter-spacing:.18em;color:#c9a24a;text-transform:uppercase;margin:.2em 0 .5em', s, 'Team size');
-    var row = el('div', 'display:grid;grid-template-columns:repeat(4,1fr);gap:.5em;margin-bottom:.5em', s), btns = [], note = el('div', 'color:#9d957f;font-size:.9em;min-height:1.3em;margin-bottom:1em', s);
+    return PG.size;
+  };
+  SP.setTeamSize = function (n) {
+    n = G.clamp(Math.round(+n) || 1, 1, SP.TEAM_SIZES.length);
+    PG.size = n;
+    try { window.localStorage.setItem('rb_spoils_size', '' + n); } catch (e) { /* ignore */ }
+    PG.paints = PG.paints.filter(function (p) { return p.el.isConnected !== false; });
+    PG.paints.forEach(function (p) { try { p.fn(); } catch (e2) { /* ignore */ } });
+    return n;
+  };
+  SP.start = function (api) {                     // solo drop-in with the menu's class and bot difficulty
+    api = api || {};
+    var cfg = { mode: 'spoils', teamSize: SP.teamSize() };
+    try { if (api.getCls) cfg.cls = api.getCls(); } catch (e) { /* ignore */ }
+    try { if (api.getDifficulty) cfg.difficulty = api.getDifficulty(); } catch (e2) { /* ignore */ }
+    return G.startMatch(cfg);
+  };
+  SP.buildTeam = function (root, api) {
+    if (typeof document === 'undefined' || !root) return null;
+    api = api || {};
+    var row = pgEl('div', 'display:grid;grid-template-columns:repeat(' + SP.TEAM_SIZES.length + ',1fr);gap:.4em', root, null, 'ac-seg'), btns = [];
+    var note = pgEl('div', 'min-height:1.3em', root, null, 'ac-note');
     function paint() {
-      btns.forEach(function (b, i) { var on = i + 1 === size; b.style.borderColor = on ? '#ffd98a' : 'rgba(201,162,74,.35)'; b.style.background = on ? 'rgba(201,162,74,.22)' : 'rgba(0,0,0,.3)'; b.style.color = on ? '#fff1c2' : '#cfc6ad'; });
-      note.textContent = SP.TEAM_SIZES[size - 1].sub + '. Here your team-mates and every rival are bots; to play with friends, make a room on the Online page and pick ' + SP.NAME + ' there.';
+      var size = SP.teamSize();
+      btns.forEach(function (b, i) { b.classList.toggle('ac-on', i + 1 === size); b.setAttribute('aria-pressed', i + 1 === size ? 'true' : 'false'); });
+      note.textContent = SP.TEAM_SIZES[size - 1].sub + '. Team-mates and rivals are bots here; bring real ones with \u201CPlay with friends online\u201D.';
     }
     SP.TEAM_SIZES.forEach(function (t, i) {
-      var b = el('button', 'padding:.7em .3em;border:1px solid;border-radius:.25em;font:inherit;font-weight:700;letter-spacing:.08em;cursor:pointer', row, t.name); b.type = 'button';
-      b.addEventListener('click', function () { size = i + 1; try { window.localStorage.setItem('rb_spoils_size', '' + size); } catch (e) { /* ignore */ } paint(); if (G.Audio) { try { G.Audio.play('click'); } catch (e2) { /* ignore */ } } });
+      var b = pgEl('button', '', row, t.name, 'ac-opt'); b.type = 'button';
+      b.addEventListener('click', function () {
+        SP.setTeamSize(i + 1);
+        if (G.Audio) { try { G.Audio.play('click'); } catch (e2) { /* ignore */ } }
+        try { if (api.onChange) api.onChange(i + 1); } catch (e3) { /* ignore */ }
+      });
       btns.push(b);
     });
+    PG.paints.push({ el: row, fn: paint });
     paint();
-    var go = el('button', 'width:100%;padding:1em;font-size:1.1em', s, 'DROP IN'); go.className = 'ac-btn ac-prim'; go.type = 'button';
+    return { getSize: SP.teamSize };
+  };
+  SP.howLines = function () {                     // the short version (the loot guide has the rest)
+    return [
+      'Glide in for about ' + Math.round(G.GLIDE.prep - 2) + ' seconds and steer with WASD to pick where you land. Nobody can be hit in the air.',
+      'You land with only a basic attack. Creatures and chests give abilities from every class in ' + SP.TIERS.length + ' rarities: walk over a glowing orb to take it.',
+      SP.SLOTS + ' slots to fill. Extra copies rank an ability up to rank ' + SP.MAX_RANK + ' (+' + pgPct(SP.RANK_BONUS) + ' each). Nothing costs a resource, only cooldowns.',
+      'Creatures, chests and rivals give experience: each level (up to ' + SP.MAX_LEVEL + ') adds ' + pgPct(SP.LEVEL_HP) + ' health and ' + pgPct(SP.LEVEL_DMG) + ' damage.',
+      'Better chests arrive as the match goes on: ' + pgWaves() + '.',
+      'The Ashstorm starts closing after ' + SP.STORM.wait + ' seconds and burns everything outside its ring. Last team standing wins.'
+    ];
+  };
+  SP.buildHow = function (root) {
+    if (typeof document === 'undefined' || !root) return;
+    var ul = pgEl('ul', 'margin:0;padding-left:1.25em;line-height:1.45;color:#cfc6b0;font-size:max(10.5px,.9em);display:flex;flex-direction:column;gap:.3em', root);
+    SP.howLines().forEach(function (t) { pgEl('li', '', ul, t); });
+  };
+  SP.buildSetup = function (root, api) {
+    if (typeof document === 'undefined' || !root) return null;
+    api = api || {};
+    pgEl('div', 'font-size:.78em;letter-spacing:.18em;color:#c9a24a;text-transform:uppercase;margin:.2em 0 .5em', root, 'Team size');
+    var tm = pgEl('div', 'display:flex;flex-direction:column;gap:.5em;margin-bottom:1em', root);
+    SP.buildTeam(tm, api);
+    pgEl('div', 'font-size:.78em;letter-spacing:.18em;color:#c9a24a;text-transform:uppercase;margin:.2em 0 .5em', root, 'How it works');
+    SP.buildHow(pgEl('div', 'margin-bottom:1em', root));
+    var go = pgEl('button', 'width:100%;padding:1em;font-size:1.1em', root, 'DROP IN', 'ac-btn ac-prim'); go.type = 'button';
+    go.addEventListener('click', function () { go.blur(); SP.start(api); });
     if (G.Net && G.Net.openLobby) {
-      var fr = el('button', 'width:100%;padding:.8em;margin-top:.5em', s, 'PLAY WITH FRIENDS ONLINE'); fr.className = 'ac-btn'; fr.type = 'button';
-      fr.addEventListener('click', function () { fr.blur(); try { G.Net.openLobby({ mode: 'spoils', teamSize: size }); } catch (e) { api.showPage('online'); } });
+      var fr = pgEl('button', 'width:100%;padding:.8em;margin-top:.5em', root, 'PLAY WITH FRIENDS ONLINE', 'ac-btn'); fr.type = 'button';
+      fr.addEventListener('click', function () { fr.blur(); try { G.Net.openLobby({ mode: 'spoils', teamSize: SP.teamSize() }); } catch (e) { if (api.showPage) api.showPage('online'); } });
       SP._friendsBtn = fr;
     }
-    go.addEventListener('click', function () { go.blur(); G.startMatch({ mode: 'spoils', teamSize: size, cls: api.getCls(), difficulty: api.getDifficulty() }); });
-    el('div', 'color:#9d957f;font-size:.88em;margin-top:.6em;text-align:center', s, 'Your look comes from the class picked on the Classes page; bot skill from the difficulty on the Play page.');
-
+    return { getSize: SP.teamSize, start: function () { return SP.start(api); } };
+  };
+  SP.buildGuide = function (root) {
+    if (typeof document === 'undefined' || !root) return;
+    var el = pgEl;
+    var wrap = el('div', 'display:grid;grid-template-columns:minmax(0,1fr);gap:1.1em;align-items:start', root);
+    function card(title, tag) {
+      var c = el('div', 'background:rgba(14,12,18,.82);border:1px solid rgba(201,162,74,.45);border-radius:.35em;padding:1.1em 1.3em;box-shadow:0 .4em 1.6em rgba(0,0,0,.5)', wrap);
+      el('div', 'font-size:max(10px,.78em);letter-spacing:.22em;color:#c9a24a;text-transform:uppercase;margin-bottom:.3em', c, tag);
+      el('div', 'font-family:Georgia,serif;font-size:1.5em;color:#fff1c2;letter-spacing:.05em;margin-bottom:.5em', c, title);
+      return c;
+    }
     /* tier list */
     var t = card('Ability tiers and drop rates', 'What the creatures carry');
-    t.style.gridColumn = '1 / -1';
-    var tb = el('div', 'display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:.9em', t);
+    var tb = el('div', 'display:grid;grid-template-columns:repeat(auto-fit,minmax(17em,1fr));gap:.9em', t);
     SP.TIERS.slice().reverse().forEach(function (ti) {
       var ix = TIER_IDX[ti.id], c = el('div', 'border:1px solid ' + ti.color + '66;border-top:3px solid ' + ti.color + ';border-radius:.25em;padding:.7em .8em;background:rgba(0,0,0,.28)', tb);
       el('div', 'font-weight:800;letter-spacing:.14em;text-transform:uppercase;color:' + ti.color, c, ti.name);
-      el('div', 'color:#9d957f;font-size:.86em;margin:.15em 0 .55em', c, 'Creatures ' + SP.DROP.creature.odds[ix] + '%  \u00B7  Elites ' + SP.DROP.elite.odds[ix] + '%');
+      el('div', 'color:#9d957f;font-size:max(10px,.86em);margin:.15em 0 .55em', c, 'Creatures ' + SP.DROP.creature.odds[ix] + '%  \u00B7  Elites ' + SP.DROP.elite.odds[ix] + '%');
       SP.LIST[ti.id].forEach(function (id) {
-        var r = el('div', 'display:flex;align-items:center;gap:.5em;padding:.14em 0;color:#e2d9c3;font-size:.95em', c), ic = el('i', 'width:1.5em;height:1.5em;flex:none;border-radius:.15em;background:#111 center/cover no-repeat;box-shadow:0 0 0 1px #000', r);
+        var r = el('div', 'display:flex;align-items:center;gap:.5em;padding:.14em 0;color:#e2d9c3;font-size:max(10.5px,.95em)', c), ic = el('i', 'width:1.5em;height:1.5em;flex:none;border-radius:.15em;background:#111 center/cover no-repeat;box-shadow:0 0 0 1px #000', r);
         try { if (G.Icons && G.Icons.url) ic.style.backgroundImage = 'url(' + G.Icons.url(id, 48) + ')'; } catch (e) { /* ignore */ }
         el('span', '', r, A[id].name);
         el('small', 'margin-left:auto;color:#8d8672', r, (G.CLASSES[A[id].cls] || {}).name || '');
         r.title = A[id].desc;
       });
     });
-    el('div', 'color:#9d957f;font-size:.9em;margin-top:.9em;line-height:1.5', t, 'An ordinary creature has a ' + Math.round(SP.DROP.creature.chance * 100) + '% chance to drop one ability. The ' + SP.ELITES + ' elites (Gravemaw Warlords and Hollow Seers: half of them close to the middle of the map, half farther out) always drop ' + SP.DROP.elite.count + '. A fallen rival drops the best ability they carried. Unbound (R) is always on your bar.');
+    el('div', 'color:#9d957f;font-size:max(10px,.9em);margin-top:.9em;line-height:1.5', t, 'An ordinary creature has a ' + pgPct(SP.DROP.creature.chance) + ' chance to drop one ability. The ' + SP.ELITES + ' elites (Gravemaw Warlords and Hollow Seers: half of them close to the middle of the map, half farther out) always drop ' + SP.DROP.elite.count + '. A fallen rival drops the best ability they carried. Unbound (R) is always on your bar.');
     /* chests */
     var cc = card('Chests', 'Wooden first, better ones later');
-    cc.style.gridColumn = '1 / -1';
-    var cb = el('div', 'display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:.9em', cc), CCOL = { wooden: '#b07a3c', iron: '#9fb0c0', gilded: '#ffd24a', radiant: '#b8f2ff' };
+    var cb = el('div', 'display:grid;grid-template-columns:repeat(auto-fit,minmax(17em,1fr));gap:.9em', cc), CCOL = { wooden: '#b07a3c', iron: '#9fb0c0', gilded: '#ffd24a', radiant: '#b8f2ff' };
     SP.CHEST_KINDS.forEach(function (kind) {
       var cd = SP.CHEST[kind], wv = null, col = CCOL[kind] || '#c9a24a';
       SP.CHEST_WAVES.forEach(function (w) { if (w.kind === kind) wv = w; });
       var c = el('div', 'border:1px solid ' + col + '66;border-top:3px solid ' + col + ';border-radius:.25em;padding:.7em .8em;background:rgba(0,0,0,.28)', cb);
       el('div', 'font-weight:800;letter-spacing:.14em;text-transform:uppercase;color:' + col, c, cd.name);
-      el('div', 'color:#e2d9c3;font-size:.95em;margin:.2em 0', c, cd.count + (cd.count > 1 ? ' abilities' : ' ability') + ' inside');
-      el('div', 'color:#bfb69f;font-size:.9em;line-height:1.5', c, SP.TIERS.map(function (ti, ix) { return cd.odds[ix] ? ti.name + ' ' + cd.odds[ix] + '%' : ''; }).filter(function (x) { return x; }).join('  \u00B7  '));
-      el('div', 'color:#9d957f;font-size:.86em;margin-top:.35em;line-height:1.45', c, wv ? 'From ' + fmtT(wv.from) + ': ' + wv.count + ' more every ' + wv.every + ' seconds (' + wv.waves + ' waves), inside the storm ring.' : SP.CHEST_START + ' on the map when you land, far apart. No more of them appear.');
+      el('div', 'color:#e2d9c3;font-size:max(10.5px,.95em);margin:.2em 0', c, cd.count + (cd.count > 1 ? ' abilities' : ' ability') + ' inside');
+      el('div', 'color:#bfb69f;font-size:max(10px,.9em);line-height:1.5', c, SP.TIERS.map(function (ti, ix) { return cd.odds[ix] ? ti.name + ' ' + cd.odds[ix] + '%' : ''; }).filter(function (x) { return x; }).join('  \u00B7  '));
+      el('div', 'color:#9d957f;font-size:max(10px,.86em);margin-top:.35em;line-height:1.45', c, wv ? 'From ' + pgT(wv.from) + ': ' + wv.count + ' more every ' + wv.every + ' seconds (' + wv.waves + ' waves), inside the storm ring.' : SP.CHEST_START + ' on the map when you land, far apart. No more of them appear.');
     });
-
+    /* the fine print */
+    var d = card('Good to know', 'The fine print');
+    var ul = el('ul', 'color:#bfb69f;line-height:1.55;margin:0;padding-left:1.2em;font-size:max(10.5px,.95em);columns:2 24em;column-gap:2.4em', d);
+    ['Damage abilities are the most common find: ' + SP.DMG_WEIGHT + ' times as likely as the others in their rarity, and for the first ' + pgT(SP.STARTER_TIME) + ' minutes ' + pgPct(SP.STARTER_DMG) + ' of what ordinary creatures and wooden chests give is forced to be one.',
+      'Creatures wander their camps and leave you alone until you come close.',
+      'Defeating a creature heals you. A fallen rival drops their best ability.',
+      'Creatures grow about 10% tougher each minute (up to +60%) and give more experience for it.',
+      'Out of combat for 6 seconds, you mend 3% health a second.',
+      'Only ' + SP.CHEST_START + ' wooden chests exist at the start, far apart. Later chests always appear inside the ring.',
+      'The storm leaves nowhere to hide after about ' + Math.round((SP.STORM.wait + SP.STORM.dur + SP.STORM.r1 / SP.STORM.collapse) / 60) + ' minutes.'].forEach(function (x) { el('li', 'break-inside:avoid;margin-bottom:.25em', ul, x); });
+  };
+  SP.buildPage = function (root, api, opts) {
+    if (typeof document === 'undefined' || !root) return null;
+    var part = opts && opts.part;
+    if (part === 'team') return SP.buildTeam(root, api);
+    if (part === 'how') return SP.buildHow(root);
+    if (part === 'setup') return SP.buildSetup(root, api);
+    if (part === 'guide') return SP.buildGuide(root);
+    root.textContent = '';                                    // the whole thing on one page (older callers)
+    var wrap = pgEl('div', 'max-width:1180px;margin:0 auto;padding:1.4em 1.2em 3em;display:flex;flex-direction:column;gap:1.2em', root);
+    var s = pgEl('div', 'background:rgba(14,12,18,.82);border:1px solid rgba(201,162,74,.45);border-radius:.35em;padding:1.2em 1.3em', wrap);
+    pgEl('div', 'font-family:Georgia,serif;font-size:1.7em;color:#fff1c2;letter-spacing:.05em;margin-bottom:.4em', s, SP.NAME);
+    var h = SP.buildSetup(s, api);
+    SP.buildGuide(wrap);
+    return h;
   };
 })();

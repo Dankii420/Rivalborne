@@ -259,9 +259,9 @@
     cinder_brand: { name: 'Cinder Brand', cls: 'blightcaller', school: 'fel', target: 'enemy', range: 640, cast: 0, cd: 0, cost: 4,
       anim: 'cast', fx: [{ t: 'dmg', amt: [140, 180] }, { t: 'aura', id: 'cinder_brand' }],
       desc: 'Sear a green-fire brand into an enemy that burns hard every second for 6 sec.' },
-    lifeleech: { name: 'Lifeleech', cls: 'blightcaller', school: 'shadow', target: 'enemy', range: 640, cast: 1.3, cd: 0, cost: 3,
-      anim: 'cast', proj: 'shadowbolt', projSpeed: 1100, fx: [{ t: 'dmg', amt: [650, 750], leech: 0.5 }],
-      desc: 'Hurl a bolt of draining shadow. You are healed for half the damage it deals. Must stand still to cast.' },
+    lifeleech: { name: 'Lifeleech', cls: 'blightcaller', school: 'shadow', target: 'enemy', range: 640, cast: 1.3, cd: 5, cost: 3,
+      anim: 'cast', proj: 'shadowbolt', projSpeed: 1100, fx: [{ t: 'dmg', amt: [650, 750], leech: 0.35 }],
+      desc: 'Hurl a bolt of draining shadow. You are healed for 35% of the damage it deals. Must stand still to cast. 5 sec cooldown.' },
     unravel: { name: 'Unravel', cls: 'blightcaller', school: 'shadow', target: 'enemy', range: 640, cast: 0, cd: 12, cost: 5,
       anim: 'cast', fx: [{ t: 'dmg', amt: [330, 390], perDot: 285 }],
       desc: 'Tear at an enemy\'s afflictions: instant damage, plus much more for each of your curses and brands on the target.' },
@@ -338,12 +338,12 @@
   G.CRIT = { chance: 0.14, mul: 1.5 };
   /* 1v1 duel tuning: damage multiplier for [attacker][defender], applied ONLY in the 1v1 bracket (2v2/3v3 untouched).
      Found by tools/duel.js, which searches for the value where bot-vs-bot duels come out even. */
-  G.DUEL = {vanguard:{arcanist:0.891,lightwarden:0.824,blightcaller:1.017,shade:0.909,ranger:1.129},
-    arcanist:{vanguard:1.122,lightwarden:0.823,blightcaller:0.978,shade:1.041,ranger:1.071},
-    lightwarden:{vanguard:1.214,arcanist:1.215,ranger:0.985,shade:1.179,blightcaller:1.327},
-    blightcaller:{vanguard:0.983,arcanist:1.022,ranger:0.904,shade:0.969,lightwarden:0.754},
-    shade:{ranger:1.215,vanguard:1.1,arcanist:0.961,lightwarden:0.848,blightcaller:1.033},
-    ranger:{shade:0.823,lightwarden:1.015,blightcaller:1.106,vanguard:0.886,arcanist:0.933}};
+  G.DUEL = {vanguard:{arcanist:0.897,lightwarden:0.819,blightcaller:0.984,shade:0.909,ranger:1.143},
+    arcanist:{vanguard:1.115,lightwarden:0.829,blightcaller:0.946,shade:1.035,ranger:1.067},
+    lightwarden:{vanguard:1.221,arcanist:1.207,ranger:0.988,shade:1.186,blightcaller:1.165},
+    blightcaller:{vanguard:1.016,arcanist:1.058,ranger:1.013,shade:0.98,lightwarden:0.858},
+    shade:{ranger:1.209,vanguard:1.1,arcanist:0.967,lightwarden:0.843,blightcaller:1.02},
+    ranger:{shade:0.827,lightwarden:1.012,blightcaller:0.987,vanguard:0.875,arcanist:0.937}};
   function fmt(n) { return String(Math.round(n / 5) * 5).replace(/\B(?=(\d{3})+(?!\d))/g, ','); }
   function rng(a) { return fmt(a[0] * G.DMG_MUL) + '–' + fmt(a[1] * G.DMG_MUL); }
   function numbersFor(list, out) {

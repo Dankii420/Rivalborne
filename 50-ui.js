@@ -17,10 +17,15 @@
   var CC_LABEL = { stun: 'STUNNED', incap: 'INCAPACITATED', fear: 'FEARED', root: 'ROOTED', silence: 'SILENCED' };
   var CC_PRIO = { stun: 5, incap: 4, fear: 3, silence: 2, root: 1 };
   var STORE_KEY = 'ashen_crown_ui_v1';
+  var MODE_SVG = '<svg viewBox="0 0 48 48" width="100%" height="100%" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">';
+  var MODES = [                                 // the two games; PLAY is set up for one of them at a time
+    { id: 'arena', sub: '1v1 \u00B7 2v2 \u00B7 3v3 with your class kit', svg: MODE_SVG + '<path d="M9 7l4 1 19 19-4 4L9 12z"/><path d="M39 7l-4 1-19 19 4 4L39 12z"/><path d="M11 30l7 7M37 30l-7 7M13 39l-4 3M35 39l4 3"/></svg>' },
+    { id: 'spoils', sub: '12 fighters \u00B7 loot abilities \u00B7 last team standing', svg: MODE_SVG + '<path d="M7 22v17h34V22"/><path d="M7 22c0-8 5-12 12-12h10c7 0 12 4 12 12z"/><path d="M20 22v6h8v-6M15 10v12M33 10v12"/></svg>' }
+  ];
 
   var root = null, inited = false;
-  var sel = { bracket: 2, cls: 'vanguard', difficulty: 'normal', allies: ['auto', 'auto'], muted: false, page: 'play', volume: null };
-  var PAGES = [['play', 'Play'], ['modes', 'Game Modes'], ['classes', 'Classes'], ['online', 'Online'], ['ranks', 'Leaderboards'], ['settings', 'Settings'], ['howto', 'How to Play']];
+  var sel = { bracket: 2, cls: 'vanguard', difficulty: 'normal', allies: ['auto', 'auto'], muted: false, page: 'play', volume: null, mode: 'arena' };   // mode: which game the PLAY page is set up for ('arena' | 'spoils')
+  var PAGES = [['play', 'Play'], ['classes', 'Classes'], ['online', 'Online'], ['ranks', 'Leaderboards'], ['settings', 'Settings'], ['howto', 'How to Play']];
   var page = 'play', pageAsked = false;
   var M = null;      // menu refs
   var H = null;      // hud refs (rebuilt per match)
@@ -175,6 +180,8 @@
       sel.muted = !!o.muted;
       if (typeof o.volume === 'number' && o.volume >= 0 && o.volume <= 1) sel.volume = o.volume;
       for (var pi = 0; pi < PAGES.length; pi++) if (PAGES[pi][0] === o.page) sel.page = o.page;
+      if (o.mode === 'spoils' || o.mode === 'arena') sel.mode = o.mode;
+      if (o.page === 'modes') { sel.page = 'play'; sel.mode = 'spoils'; }      // the old Game Modes tab now lives on PLAY
     } catch (e) { /* ignore */ }
   }
   function savePrefs() {
@@ -576,6 +583,48 @@
       '.ac-root .ac-btn.ac-prim{color:#1b1206;font-weight:700;border-color:#f1d58a;background:linear-gradient(180deg,#ffe9a6,#e6c574 40%,#b0842f);text-shadow:0 1px 0 rgba(255,240,190,.6)}',
       /* game modes page + Spoils of War hud */
       '.ac-modes-na{max-width:40em;margin:4em auto;text-align:center;color:#a79f8d;font-family:' + FONT_D + ';font-style:italic;font-size:1.2em}',
+      /* PLAY page: mode chooser + per-mode setup */
+      '.ac-pg-play{grid-template-rows:auto minmax(0,1fr)}',
+      '.ac-modes{grid-column:1/-1;display:grid;grid-template-columns:1fr 1fr;gap:1em}',
+      '.ac-mode{pointer-events:auto;cursor:pointer;position:relative;display:flex;align-items:center;gap:1.1em;text-align:left;padding:.6em 1.3em;border-radius:.2em;border:1px solid rgba(201,162,74,.32);background:linear-gradient(180deg,rgba(30,27,35,.9),rgba(13,12,17,.94));box-shadow:0 .3em 1em rgba(0,0,0,.5),inset 0 0 0 1px rgba(0,0,0,.6);transition:border-color .15s,box-shadow .15s,filter .15s,transform .1s}',
+      '.ac-mode:hover{border-color:rgba(230,197,116,.8);filter:brightness(1.12)}',
+      '.ac-mode:active{transform:translateY(1px)}',
+      '.ac-mode.ac-on{border-color:#e6c574;background:linear-gradient(180deg,rgba(201,162,74,.3),rgba(201,162,74,.07) 70%),linear-gradient(180deg,rgba(30,27,35,.94),rgba(13,12,17,.96));box-shadow:0 0 0 1px #e6c574,0 0 1.4em rgba(230,197,116,.35),inset 0 1px 0 rgba(255,236,180,.18)}',
+      '.ac-mode[disabled]{cursor:default;opacity:.45;filter:none}',
+      '.ac-mode-ico{flex:none;width:3.3em;height:3.3em;color:#a79f8d;transition:color .15s}',
+      '.ac-mode.ac-on .ac-mode-ico{color:#f3d98e}',
+      '.ac-mode-tx{flex:1;min-width:0}',
+      '.ac-mode-n{font-family:' + FONT_D + ';font-size:1.7em;line-height:1.1;letter-spacing:.2em;text-transform:uppercase;color:#cfc6b0}',
+      '.ac-mode.ac-on .ac-mode-n{color:#fff3cf;text-shadow:0 0 .6em rgba(230,197,116,.45)}',
+      '.ac-mode-s{margin-top:.3em;font-size:max(10.5px,.92em);letter-spacing:.08em;color:#a79f8d}',
+      '.ac-mode.ac-on .ac-mode-s{color:#e2d9c3}',
+      '.ac-mode-k{flex:none;font-family:' + FONT_D + ';font-size:max(10px,.8em);letter-spacing:.2em;text-transform:uppercase;color:#1b1206;background:linear-gradient(180deg,#ffe9a6,#c9a24a);padding:.25em .8em;border-radius:1em;visibility:hidden}',
+      '.ac-mode.ac-on .ac-mode-k{visibility:visible}',
+      '.ac-mpanel{flex:1}',
+      '.ac-look{position:absolute;left:1.2em;top:5.6em;z-index:1;max-width:60%;font-size:max(10.5px,.9em);color:#e2d9c3;font-style:italic;padding:.3em .8em;margin-left:-.2em;background:rgba(10,9,14,.78);border:1px solid rgba(201,162,74,.3);border-radius:1em}',
+      '.ac-seg4{grid-template-columns:repeat(4,1fr)}',
+      '.ac-pg-play .ac-btn.ac-alt{flex:none;font-family:' + FONT_D + ';font-size:max(11px,1em);letter-spacing:.2em;text-transform:uppercase;padding:.7em 1em}',
+      '.ac-root .ac-h .ac-btn.ac-hbtn{order:3;font-family:' + FONT_U + ';font-size:max(10px,.8em);letter-spacing:.08em;text-transform:none;padding:.3em .9em;color:#f3e2ae}',
+      '.ac-pg-play .ac-sec{padding:.75em 1em .85em;gap:.6em}',
+      '.ac-pg-play .ac-br{padding:.55em .8em}',
+      '.ac-pg-play .ac-col{gap:.75em}',
+      '.ac-root .ac-pg-play button.ac-go{height:2.5em}',
+      '.ac-guide{position:absolute;inset:0;z-index:6;pointer-events:auto;display:flex;flex-direction:column;background:#08070b;animation:ac-fade .2s ease-out}',
+      '.ac-guide-h{flex:none;display:flex;align-items:center;gap:1em;padding:.9em 1.8em;border-bottom:1px solid rgba(201,162,74,.4)}',
+      '.ac-guide-h .ac-h{flex:1;font-size:1.3em}',
+      '.ac-guide-b{flex:1;min-height:0;overflow:auto;padding:1.3em 1.8em 2em;scrollbar-width:thin;scrollbar-color:rgba(201,162,74,.5) transparent}',
+      '.ac-guide-b>div{max-width:110em;margin:0 auto}',
+      /* ONLINE intro + HOW TO PLAY sections */
+      '.ac-intro{flex:none;text-align:center;margin-bottom:1em}',
+      '.ac-intro h2{margin:0;font:400 1.9em ' + FONT_D + ';letter-spacing:.2em;text-transform:uppercase;color:#fff3cf}',
+      '.ac-intro p{margin:.5em auto 0;max-width:52em;font-size:max(11px,1em);line-height:1.45;color:#cfc6b0}',
+      '.ac-intro p b{color:#f3e2ae;font-weight:600}',
+      '.ac-how-r{min-width:0;display:flex;flex-direction:column;gap:.85em}',
+      '.ac-how-h{font-size:1.25em;margin-top:.2em}',
+      '.ac-how-h small{font-style:italic}',
+      '.ac-how-r .ac-rules{grid-template-columns:repeat(3,1fr)}',
+      '.ac-how-cta{display:flex;gap:.8em;justify-content:flex-end;flex-wrap:wrap}',
+      '@media (max-aspect-ratio:3/2){.ac-how-r .ac-rules{grid-template-columns:1fr 1fr}}',
       '.ac-pipset.ac-left{min-width:0;gap:.4em;align-items:baseline;white-space:nowrap}',
       '.ac-pipset.ac-left b{font-size:1.5em;font-weight:700;color:#ffb3a8;font-variant-numeric:tabular-nums;text-shadow:0 1px 2px #000}',
       '.ac-pipset.ac-left span{font-size:max(9.5px,.76em);letter-spacing:.16em;text-transform:uppercase;color:#cfc5ac}',
@@ -648,7 +697,7 @@
 
   function buildMenu() {
     menuEl = el('div', 'ac-layer ac-menu ac-hide', root);
-    M = { brBtns: [], brRate: [], brRec: [], cards: [], allyRows: [], allyOpts: [], diffBtns: [], stages: {}, tabs: {}, pages: {}, gfxBtns: [] };
+    M = { brBtns: [], brRate: [], brRec: [], cards: [], allyRows: [], allyOpts: [], diffBtns: [], stages: {}, tabs: {}, pages: {}, gfxBtns: [], modeBtns: {} };
 
     /* ---- navigation bar ---- */
     var nav = el('div', 'ac-nav', menuEl);
@@ -656,7 +705,7 @@
     el('div', 'ac-title', logo, 'RIVALBORNE');
     el('div', 'ac-tag', logo, 'Blood on the sand. Glory in the ash.');
     var tabs = el('div', 'ac-tabs', nav); tabs.setAttribute('role', 'tablist');
-    var pages = el('div', 'ac-pages', menuEl);
+    var pages = M.pagesEl = el('div', 'ac-pages', menuEl);
     PAGES.forEach(function (pg, i) {
       var t = el('button', 'ac-tab', tabs, pg[1]); t.type = 'button';
       t.setAttribute('role', 'tab'); t.id = 'ac-tab-' + pg[0];
@@ -673,17 +722,37 @@
       M.pages[pg[0]] = p;
     });
     M.badge = el('span', 'ac-badge', M.tabs.online, 'IN ROOM');
-    buildModes();
     var corner = el('div', 'ac-nav-r', nav);
     makeMuteBtn(corner);
 
-    /* ================= PLAY ================= */
+    /* ================= PLAY: mode chooser on top, the chosen mode's setup below ================= */
     var play = el('div', 'ac-pg ac-pg-play', M.pages.play);
+    var mrow = el('div', 'ac-modes', play); mrow.setAttribute('role', 'radiogroup'); mrow.setAttribute('aria-label', 'Game mode');
+    MODES.forEach(function (md, mi) {
+      var mb = el('button', 'ac-mode', mrow); mb.type = 'button'; mb.setAttribute('role', 'radio');
+      el('div', 'ac-mode-ico', mb).innerHTML = md.svg;
+      var mt = el('div', 'ac-mode-tx', mb);
+      el('div', 'ac-mode-n', mt, modeName(md.id));
+      el('div', 'ac-mode-s', mt, md.sub);
+      el('div', 'ac-mode-k', mb, 'Selected');
+      mb.addEventListener('click', function () { sfx('click'); setMode(md.id); });
+      mb.addEventListener('mouseenter', function () { sfx('hover'); });
+      mb.addEventListener('keydown', function (e) {
+        if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
+        var o = MODES[(mi + 1) % MODES.length].id;
+        e.preventDefault(); setMode(o); if (sel.mode === o) M.modeBtns[o].focus();
+      });
+      M.modeBtns[md.id] = mb;
+    });
     var pst = buildStage(play, 'play');
+    M.look = el('div', 'ac-look ac-hide', pst.el, 'Your class is only your look in this mode: every ability is looted on the map.');
     navBtn(el('div', 'ac-prev-act', pst.el), 'ac-btn', 'Change class', 'classes');
 
-    var right = el('div', 'ac-col ac-scroll', play);
-    var sb = el('div', 'ac-panel ac-sec', right);
+    var rcol = el('div', 'ac-col', play);
+    var right = el('div', 'ac-col ac-scroll ac-mpanel', rcol);
+    M.arenaTop = el('div', null, right); M.arenaTop.style.display = 'contents';
+    M.spoilsTop = el('div', null, right); M.spoilsTop.style.display = 'contents';
+    var sb = el('div', 'ac-panel ac-sec', M.arenaTop);
     var hb = el('div', 'ac-h', sb, 'Bracket');
     M.recAll = el('small', null, hb);
     BRACKETS.forEach(function (b, i) {
@@ -702,7 +771,7 @@
       M.brBtns[i] = bt;
     });
 
-    var sa = el('div', 'ac-panel ac-sec', right);
+    var sa = el('div', 'ac-panel ac-sec', M.arenaTop);
     M.allyHead = el('div', 'ac-h', sa, 'Your Allies');
     for (var s = 0; s < 2; s++) (function (slot) {
       var row = el('div', 'ac-ally', sa);
@@ -722,8 +791,8 @@
     })(s);
     M.allyNote = el('div', 'ac-note', sa);
 
-    var sd = el('div', 'ac-panel ac-sec', right);
-    el('div', 'ac-h', sd, 'Opposition');
+    var sd = el('div', 'ac-panel ac-sec', right);                  // one difficulty setting for both modes
+    M.diffHead = el('div', 'ac-h', sd, 'Opposition');
     var seg = el('div', 'ac-seg', sd);
     DIFFS.forEach(function (d, i) {
       var lab = (G.DIFFICULTY && G.DIFFICULTY[d] && G.DIFFICULTY[d].label) || d;
@@ -732,14 +801,20 @@
       M.diffBtns[i] = o;
     });
 
-    var mp = el('div', 'ac-panel ac-maps', right);
+    M.arenaBot = el('div', null, right); M.arenaBot.style.display = 'contents';
+    M.spoilsBot = el('div', null, right); M.spoilsBot.style.display = 'contents';
+    var mp = el('div', 'ac-panel ac-maps', M.arenaBot);
     el('i', null, mp, '?');
     M.mapNote = el('div', null, mp);
+    buildSpoilsSetup();
     el('div', 'ac-spacer', right);
-    M.sum = el('div', 'ac-sum', right);
-    var go = el('button', 'ac-go', right, 'ENTER THE ARENA'); go.type = 'button';
-    go.addEventListener('click', startMatch);
+    M.sum = el('div', 'ac-sum', rcol);
+    var go = M.go = el('button', 'ac-go', rcol, 'ENTER THE ARENA'); go.type = 'button';
+    go.addEventListener('click', startSelected);
     go.addEventListener('mouseenter', function () { sfx('hover'); });
+    var alt = M.alt = el('button', 'ac-btn ac-alt', rcol, 'Play with friends online'); alt.type = 'button';
+    alt.addEventListener('click', function () { alt.blur(); sfx('click'); playOnline(); });
+    alt.addEventListener('mouseenter', function () { sfx('hover'); });
 
     /* ================= CLASSES ================= */
     var cp = el('div', 'ac-pg ac-pg-cls', M.pages.classes);
@@ -772,6 +847,9 @@
 
     /* ================= ONLINE ================= */
     var op = el('div', 'ac-pg ac-pg-narrow', M.pages.online);
+    var oi = el('div', 'ac-intro', op);
+    el('h2', null, oi, 'Play with friends');
+    el('p', null, oi).innerHTML = 'Play <b>either mode</b> with friends: create a room, share the code, and the host picks <b>Arena</b> or <b>' + modeName('spoils') + '</b> on the Game row of the lobby. Your class comes from the Classes page.';
     M.onlineHost = el('div', 'ac-online', op);
     var fb = el('div', 'ac-panel ac-sec', M.onlineHost);            // shown only until the net module mounts its lobby here
     fb.style.cssText = 'align-items:center;padding:2.4em 2em;text-align:center';
@@ -783,24 +861,51 @@
 
     /* ================= HOW TO PLAY ================= */
     var hp = el('div', 'ac-pg ac-pg-how', M.pages.howto);
-    var sk = el('div', 'ac-panel ac-sec', hp);
+    var sk = el('div', 'ac-panel ac-sec', hp); sk.style.alignSelf = 'start';
     el('div', 'ac-h', sk, 'Controls');
     M.howKeys = el('div', 'ac-keys', sk);
     fillHowKeys();
-    el('div', 'ac-note', sk, 'Moving cancels a spell you are casting. Ground abilities are aimed with the mouse.' + (G.Binds ? ' Keys can be changed under Settings \u2192 Key bindings.' : ''));
-    var rules = el('div', 'ac-rules', hp);
-    [
+    el('div', 'ac-note', sk, 'The same controls work in both modes. Moving cancels a spell you are casting. Ground abilities are aimed with the mouse.' + (G.Binds ? ' Keys can be changed under Settings \u2192 Key bindings.' : ''));
+    var hr = el('div', 'ac-how-r', hp);
+    var howSec = function (title, sub, list) {
+      var h = el('div', 'ac-h ac-how-h', hr, title); el('small', null, h, sub);
+      var rules = el('div', 'ac-rules', hr);
+      list.forEach(function (r) {
+        var c = el('div', 'ac-panel ac-rule', rules);
+        el('h4', null, c, r[0]);
+        el('p', null, c).innerHTML = r[1];
+      });
+    };
+    howSec('Arena', '1v1 \u00B7 2v2 \u00B7 3v3 with your class kit', [
+      ['Winning', 'Defeat every fighter on the other team. In 2v2 and 3v3, focus one enemy together and <b>save your interrupt</b> for their healer. Wins raise your rating for that bracket.'],
       ['Crowd control', 'Stuns, incapacitates, fears, roots and silences take a fighter out of the fight. <b>Diminishing returns:</b> each repeat of the same kind lasts half as long (100% \u2192 50% \u2192 25% \u2192 immune) and resets 16 seconds after the last one.'],
       ['Line of sight', '<b>Pillars and raised ground block</b> ranged attacks and heals. Step behind one to stop a big spell \u2014 or step out to land yours. A projectile already in the air still finds its target.'],
       ['Dampening', 'The longer a match runs, the weaker <b>healing and shields</b> become. No fight lasts forever: sooner or later somebody falls.'],
       ['Out of combat', 'Take <b>no damage for 6 seconds</b> and you leave combat. A Vanguard then regenerates <b>2% health every second</b>; a Shade slips back into <b>stealth</b>.'],
-      ['Arenas', 'Every match is fought in an arena <b>picked at random</b>. Some are flat; others have stairs and raised terraces to fight over.'],
-      ['Winning', 'Defeat every fighter on the other team. In 2v2 and 3v3, focus one enemy together and <b>save your interrupt</b> for their healer. Wins raise your rating for that bracket.']
-    ].forEach(function (r) {
-      var c = el('div', 'ac-panel ac-rule', rules);
-      el('h4', null, c, r[0]);
-      el('p', null, c).innerHTML = r[1];
-    });
+      ['Arenas', 'Every match is fought in an arena <b>picked at random</b>. Some are flat; others have stairs and raised terraces to fight over.']
+    ]);
+    var spl = spoilsHow();
+    if (spl) howSec(modeName('spoils'), '12 fighters \u00B7 loot abilities \u00B7 last team standing', spl);
+    var cta = el('div', 'ac-how-cta', hr);
+    navBtn(cta, 'ac-btn ac-prim ac-big', 'Go to Play', 'play');
+  }
+
+  function spoilsHow() {                        // HOW TO PLAY cards for Spoils of War; numbers come from the mode's own tables
+    var SP = G.Spoils, pct = function (f) { return Math.round(f * 100) + '%'; };
+    var mm = function (sec) { return Math.floor(sec / 60) + ':' + (sec % 60 < 10 ? '0' : '') + (sec % 60); };
+    if (!SP) return null;
+    try {
+      var waves = (SP.CHEST_WAVES || []).map(function (w) { return SP.CHEST[w.kind].name + ' from ' + mm(w.from); }).join(', ');
+      var glide = G.GLIDE ? 'about <b>' + Math.round(G.GLIDE.prep - 2) + ' seconds</b>' : 'a few seconds';
+      return [
+        ['Drop in', 'Everyone starts high above the map and glides down for ' + glide + '. <b>Steer with W A S D</b> to pick where you land; nobody can be hit in the air. You land with only a basic attack.'],
+        ['Creatures', 'Creatures keep to their camps and <b>ignore you until you come close</b> or hit one. Once a camp is after you it <b>chases until one of you dies</b>. Each can drop an ability, and a kill heals you.'],
+        ['Chests', '<b>' + SP.CHEST_START + ' wooden chests</b> are on the map when you land. Better ones arrive in waves inside the storm ring: ' + waves + '. Walk up to a chest to open it.'],
+        ['Abilities, ranks, levels', 'Walk over a glowing orb to take the ability: <b>' + SP.SLOTS + ' slots</b>, no resource costs, only cooldowns. Extra copies rank it up to <b>rank ' + SP.MAX_RANK + '</b> (+' + pct(SP.RANK_BONUS) + ' each). Experience raises your level (up to ' + SP.MAX_LEVEL + '): +' + pct(SP.LEVEL_HP) + ' health and +' + pct(SP.LEVEL_DMG) + ' damage each.'],
+        ['Your bar', '<b>Drag</b> an ability to another slot to rearrange. To <b>drop</b> one you do not want, drag it off the bar, or <b>right-click it and press Delete</b>.'],
+        ['The storm', 'The Ashstorm starts closing after <b>' + SP.STORM.wait + ' seconds</b>. Outside the ring you burn, and in the end there is nowhere left to hide. The last team standing wins.']
+      ];
+    } catch (e) { return null; }
   }
 
   function fillHowKeys() {                      // the Controls list on How to Play; rebuilt whenever a key binding changes
@@ -1029,19 +1134,62 @@
     if (N && !N.onChange) N.onChange = refreshNet;
     if (M.playOnline) M.playOnline.textContent = N && N.inRoom ? 'Back to the room' : 'Take it online';
   }
-  function buildModes() {                      // GAME MODES page: filled by the Spoils module (it loads after this file)
-    if (!M || M.modesBuilt) return;
-    var pg = M.pages.modes, okm = false;
-    if (G.Spoils && G.Spoils.buildPage) {
-      try {
-        G.Spoils.buildPage(pg, { showPage: showPage, getCls: function () { return sel.cls; }, getDifficulty: function () { return sel.difficulty; } });
-        okm = true; M.modesBuilt = true;
-      } catch (e) { try { console.error('modes page', e); } catch (e2) { /* ignore */ } }
+  /* ---- game mode of the PLAY page ---- */
+  function spoilsOk() { return !!(G.Spoils && G.Spoils.buildTeam && G.Spoils.teamSize); }
+  function modeName(id) { return id === 'spoils' ? ((G.Spoils && G.Spoils.NAME) || 'Spoils of War') : 'Arena'; }
+  function spoilsApi() { return { showPage: showPage, getCls: function () { return sel.cls; }, getDifficulty: function () { return sel.difficulty; }, onChange: refreshMenu }; }
+  function buildSpoilsSetup() {                 // Spoils of War half of the PLAY page; the mode module supplies the pieces
+    if (!M || M.spoilsBuilt || !M.spoilsTop || !spoilsOk()) return;
+    try {
+      var st = el('div', 'ac-panel ac-sec', M.spoilsTop);
+      el('div', 'ac-h', st, 'Team size');
+      G.Spoils.buildTeam(st, spoilsApi());
+      var sh = el('div', 'ac-panel ac-sec', M.spoilsBot);
+      var hh = el('div', 'ac-h', sh, 'How it works');
+      if (G.Spoils.buildGuide) {                               // the long reference (ability tiers, drop rates, chests) opens on demand
+        var lk = el('button', 'ac-btn ac-hbtn', hh, 'Abilities & chests \u203A'); lk.type = 'button';
+        lk.title = 'Loot guide: every ability by rarity, drop rates, and when each chest appears';
+        lk.addEventListener('click', function () { lk.blur(); sfx('click'); openGuide(); });
+        lk.addEventListener('mouseenter', function () { sfx('hover'); });
+        M.guideBtn = lk;
+      }
+      G.Spoils.buildHow(sh);
+      M.spoilsBuilt = true;
+    } catch (e) { try { console.error('spoils setup', e); } catch (e2) { /* ignore */ } }
+  }
+  function setMode(m) {
+    m = m === 'spoils' && spoilsOk() ? 'spoils' : 'arena';
+    buildSpoilsSetup();
+    if (m === 'spoils' && M && !M.spoilsBuilt) m = 'arena';
+    if (sel.mode !== m) { sel.mode = m; savePrefs(); }
+    if (M) { refreshMenu(); if (menuOpen() && page === 'play') window.requestAnimationFrame(sizePreview); }
+  }
+  function openGuide() {
+    if (!M || !G.Spoils || !G.Spoils.buildGuide) return;
+    if (!M.guide) {
+      var g = el('div', 'ac-guide ac-hide', M.pagesEl); g.setAttribute('role', 'dialog'); g.setAttribute('aria-label', 'Loot guide');
+      var gh = el('div', 'ac-guide-h', g);
+      el('div', 'ac-h', gh, modeName('spoils') + ' \u00B7 Loot guide');
+      var cl = el('button', 'ac-btn', gh, 'Close'); cl.type = 'button';
+      cl.addEventListener('click', function () { sfx('click'); closeGuide(); });
+      var gb = el('div', 'ac-guide-b', g);
+      try { G.Spoils.buildGuide(gb); } catch (e) { try { console.error('loot guide', e); } catch (e2) { /* ignore */ } }
+      M.guide = g; M.guideBody = gb; M.guideClose = cl;
     }
-    if (!okm) { pg.textContent = ''; el('div', 'ac-modes-na', pg, 'Game modes are unavailable right now.'); }
+    M.guide.classList.remove('ac-hide'); M.guideBody.scrollTop = 0;
+    try { M.guideClose.focus({ preventScroll: true }); } catch (e3) { /* ignore */ }
+  }
+  function guideOpen() { return !!(M && M.guide && !M.guide.classList.contains('ac-hide')); }
+  function closeGuide() { if (guideOpen()) { M.guide.classList.add('ac-hide'); blurActive(); } }
+  function playOnline() {                       // "Play with friends online": the room lobby, already set to the mode picked here
+    var cfg = sel.mode === 'spoils' && spoilsOk() ? { mode: 'spoils', teamSize: G.Spoils.teamSize() } : null;
+    try { if (cfg && G.Net && G.Net.openLobby) { G.Net.openLobby(cfg); return; } } catch (e) { /* ignore */ }
+    showPage('online');
   }
   function showPage(name) {
     var ok = false, i;
+    if (name === 'modes') { name = 'play'; setMode('spoils'); }  // the old GAME MODES tab: PLAY with Spoils of War picked
+    closeGuide();
     for (i = 0; i < PAGES.length; i++) if (PAGES[i][0] === name) ok = true;
     if (!ok) name = 'play';
     var was = page; page = name;
@@ -1049,7 +1197,6 @@
     if (was !== name && M) { try { G.Audio && G.Audio.play('tab', { vol: 0.5 }); } catch (e) {} }
     if (sel.page !== name) { sel.page = name; savePrefs(); }
     if (!M) return;
-    if (name === 'modes') buildModes();
     if (name === 'ranks' && G.Ranks && G.Ranks.show) { try { G.Ranks.show(M.pages.ranks); } catch (e) { /* ignore */ } }
     for (i = 0; i < PAGES.length; i++) {
       var id = PAGES[i][0], on = id === name;
@@ -1109,13 +1256,33 @@
     for (i = 0; i < M.cards.length; i++) M.cards[i].el.classList.toggle('ac-on', M.cards[i].cls === sel.cls);
 
     var bq = BRACKETS[sel.bracket - 1] || BRACKETS[0], dl = (G.DIFFICULTY && G.DIFFICULTY[sel.difficulty] && G.DIFFICULTY[sel.difficulty].label) || sel.difficulty;
-    var sumKey = bq.tag + k.name + dl;
+    if (sel.mode === 'spoils' && !spoilsOk()) sel.mode = 'arena';
+    var spm = sel.mode === 'spoils', tsz = null;
+    if (spm) { try { tsz = G.Spoils.TEAM_SIZES[G.Spoils.teamSize() - 1]; } catch (eS) { tsz = null; } }
+    MODES.forEach(function (md) {
+      var mb = M.modeBtns[md.id], on = md.id === sel.mode;
+      mb.classList.toggle('ac-on', on); mb.setAttribute('aria-checked', on ? 'true' : 'false'); mb.tabIndex = on ? 0 : -1;
+      if (md.id === 'spoils') { mb.disabled = !spoilsOk(); mb.title = spoilsOk() ? '' : 'This mode is unavailable right now'; }
+    });
+    M.arenaTop.style.display = M.arenaBot.style.display = spm ? 'none' : 'contents';
+    M.spoilsTop.style.display = M.spoilsBot.style.display = spm ? 'contents' : 'none';
+    M.diffHead.firstChild.nodeValue = spm ? 'Bot difficulty' : 'Opposition';
+    M.look.classList.toggle('ac-hide', !spm);
+    var goTx = spm ? 'DROP IN' : 'ENTER THE ARENA';
+    if (M.go.textContent !== goTx) M.go.textContent = goTx;
+    var sumKey = sel.mode + bq.tag + k.name + dl + (tsz ? tsz.name : '');
     if (M.sumKey !== sumKey) {
       M.sumKey = sumKey; M.sum.textContent = '';
       var sb1 = el('b', null, M.sum, k.name); sb1.style.color = k.color;
-      el('span', null, M.sum, '  \u00B7  '); el('b', null, M.sum, bq.tag + ' ' + bq.name);
-      el('span', null, M.sum, '  \u00B7  vs '); el('b', null, M.sum, dl + ' AI');
-      el('small', null, M.sum, 'Press Enter or click below to start');
+      if (spm) {
+        el('span', null, M.sum, '  \u00B7  '); el('b', null, M.sum, modeName('spoils') + (tsz ? ' \u00B7 ' + tsz.name : ''));
+        el('span', null, M.sum, '  \u00B7  vs '); el('b', null, M.sum, dl + ' bots');
+        el('small', null, M.sum, 'Press Enter or click below to drop in');
+      } else {
+        el('span', null, M.sum, '  \u00B7  '); el('b', null, M.sum, bq.tag + ' ' + bq.name);
+        el('span', null, M.sum, '  \u00B7  vs '); el('b', null, M.sum, dl + ' AI');
+        el('small', null, M.sum, 'Press Enter or click below to start');
+      }
     }
     var names = (G.MAP_ORDER || []).map(function (id) { return G.MAPS && G.MAPS[id] && G.MAPS[id].name; }).filter(Boolean);
     var mk = names.join('|');
@@ -1142,7 +1309,7 @@
         var dot = el('i', null, c2); dot.style.background = k.resource.color; dot.style.color = k.resource.color;
         el('span', null, c2, 'Resource'); el('b', null, c2, k.resource.name);
       });
-      M.playThis.textContent = 'Play ' + k.name;
+      M.playThis.textContent = 'Play as ' + k.name;
       M.abHint.textContent = 'Six class abilities + Unbound';
       M.abList.textContent = '';
       abilitiesFor(sel.cls).forEach(function (id, idx) {
@@ -1194,6 +1361,18 @@
     savePrefs();
     var cfg = { bracket: sel.bracket, cls: sel.cls, difficulty: sel.difficulty, allies: resolveAllies(), enemies: null };
     if (G.startMatch) G.startMatch(cfg);
+  }
+  function startSpoils() {
+    blurActive();
+    try { if (G.Audio && G.Audio.init) G.Audio.init(); } catch (e) { /* ignore */ }
+    if (sel.muted) { try { if (G.Audio && G.Audio.setMuted) G.Audio.setMuted(true); } catch (e2) { /* ignore */ } }
+    sfx('start');
+    savePrefs();
+    if (G.Spoils.start) G.Spoils.start(spoilsApi());
+    else if (G.startMatch) G.startMatch({ mode: 'spoils', teamSize: G.Spoils.teamSize(), cls: sel.cls, difficulty: sel.difficulty });
+  }
+  function startSelected() {                    // the big button and Enter on PLAY: start whichever mode is picked
+    if (sel.mode === 'spoils' && spoilsOk()) startSpoils(); else startMatch();
   }
 
   /* ---- animated class preview ---- */
@@ -1485,7 +1664,7 @@
     if (!empty) setIcon(e, id, 64);
     if (ti) e.style.setProperty('--rc', ti.color);
     var s = { id: id, ab: a, base: e.className, el: e, state: node(e), empty: empty, tier: ti, rank: rank, tot: a.cd || 0 };
-    if (pl && pl.free && !(a.cast > 0) && s.tot < 3) s.tot = 3;   // the engine gives spammable instants a short cooldown when abilities are free
+    if (pl && pl.free) { var mcd = a.cast > 0 ? 4 : 3; if (s.tot < mcd) s.tot = mcd; }   // the engine gives every ability a minimum cooldown when abilities are free
     s.state.v = s.base;
     el('div', 'ac-slot-tint', e);
     var cd = el('div', 'ac-slot-cd', e);
@@ -2164,8 +2343,8 @@
       var spm = result.mode === 'spoils';
       var again = el('button', 'ac-btn ac-prim', btns, spm ? 'Drop in again' : 'Fight Again'); again.type = 'button';
       again.addEventListener('click', function () { again.blur(); sfx('click'); if (G.rematch) G.rematch(); });
-      var back = el('button', 'ac-btn', btns, spm ? 'Game modes' : 'Main menu'); back.type = 'button';
-      back.addEventListener('click', function () { back.blur(); sfx('click'); showPage(spm ? 'modes' : 'play'); if (G.toMenu) G.toMenu(); else showMenu(); });
+      var back = el('button', 'ac-btn', btns, 'Back to menu'); back.type = 'button';
+      back.addEventListener('click', function () { back.blur(); sfx('click'); setMode(spm ? 'spoils' : 'arena'); showPage('play'); if (G.toMenu) G.toMenu(); else showMenu(); });
     }
     hideTip();
   }
@@ -2182,6 +2361,7 @@
     if (!G.CLASSES || !G.CLASSES[sel.cls]) sel.cls = (G.CLASS_ORDER && G.CLASS_ORDER[0]) || 'vanguard';
     if (sel.muted) { try { if (G.Audio && G.Audio.setMuted) G.Audio.setMuted(true); } catch (e) { /* ignore */ } }
     if (sel.volume != null) { try { if (G.Audio && G.Audio.setVolume) G.Audio.setVolume(sel.volume); } catch (e3) { /* ignore */ } }
+    if (!spoilsOk()) sel.mode = 'arena';
     if (!pageAsked) page = sel.page === 'online' ? 'play' : sel.page;   // never open on an empty lobby; invite links ask for it explicitly
     hudEl = el('div', 'ac-layer ac-hud ac-hide', root);
     buildMenu();
@@ -2192,12 +2372,13 @@
     window.addEventListener('keyup', onKeyCapture, true);
     // Gameplay keys are owned by the integrator; the UI only binds Enter while the menu is open.
     window.addEventListener('keydown', function (e) {
-      if (e.repeat || e.key !== 'Enter' || !menuOpen() || page !== 'play') return;
+      if (e.key === 'Escape' && menuOpen() && guideOpen()) { e.preventDefault(); closeGuide(); return; }
+      if (e.repeat || e.key !== 'Enter' || !menuOpen() || page !== 'play' || guideOpen()) return;
       var ae = document.activeElement, tag = ae && ae.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
       var kb = false; try { kb = tag === 'BUTTON' && menuEl.contains(ae) && ae.matches(':focus-visible'); } catch (er) { /* ignore */ }
       if (kb && !ae.classList.contains('ac-go')) return;       // a button reached with the keyboard: Enter activates that button instead
-      e.preventDefault(); startMatch();
+      e.preventDefault(); startSelected();
     });
   }
   function showMenu() {
@@ -2219,6 +2400,11 @@
     blurActive();
     stopAuto();
     menuEl.classList.add('ac-hide');
+    closeGuide();
+    if (state && !state.demo) {                                // the menu comes back on the mode that was just played
+      var pm = state.mode === 'spoils' && spoilsOk() ? 'spoils' : 'arena';
+      if (sel.mode !== pm) { sel.mode = pm; savePrefs(); }
+    }
     syncFpsTimer();
     resultEl.classList.add('ac-hide');
     hudEl.classList.remove('ac-hide');
@@ -2245,9 +2431,10 @@
   G.UI = {
     init: init, showMenu: showMenu, showHud: showHud, update: update, drawWorld: drawWorld,
     announce: announce, error: error, showResult: showResult,
-    showPage: function (name) { pageAsked = true; showPage(name); },   // 'play'|'modes'|'classes'|'online'|'settings'|'howto'; works while the menu is hidden too
+    showPage: function (name) { pageAsked = true; showPage(name); },   // 'play'|'classes'|'online'|'ranks'|'settings'|'howto' ('modes' = PLAY with Spoils of War picked); works while the menu is hidden too
+    setMode: setMode, getMode: function () { return sel.mode; },       // game mode the PLAY page is set up for: 'arena' | 'spoils'
     getPage: function () { return page; },
-    getSel: function () { return { cls: sel.cls, bracket: sel.bracket, difficulty: sel.difficulty }; },
+    getSel: function () { return { cls: sel.cls, bracket: sel.bracket, difficulty: sel.difficulty, mode: sel.mode }; },
     setClass: setClass,                                                // shared class selection (solo + online)
     onlineEl: function () { if (M) M.netMounted = true; return M ? M.onlineHost : null; },  // container the net module renders its lobby into
     refreshNet: refreshNet

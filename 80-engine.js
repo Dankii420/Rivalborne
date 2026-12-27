@@ -214,7 +214,8 @@
   /* ---------- firing & effects ---------- */
   function fire(u, ab, t, point) {
     if (!u.free) u.res = Math.max(0, u.res - ab.cost);
-    var cdv = ab.cd; if (u.free && !(ab.cast > 0) && cdv < 3) cdv = 3;   // loot mode: nothing costs a resource, so spammable instants get a short cooldown
+    // loot mode: nothing costs a resource, so nothing may be spammed back to back — instants get at least 3 s and cast-time spells at least 4 s of cooldown
+    var cdv = ab.cd; if (u.free && !u.isMob) { var minCd = ab.cast > 0 ? 4 : 3; if (cdv < minCd) cdv = minCd; }
     if (cdv > 0) u.cds[ab.id] = cdv;
     if (!ab.offGcd && !(ab.cast > 0)) { u.gcd = u.gcdMax = 1; }
     var ctx = { stealth: u.stealth };
