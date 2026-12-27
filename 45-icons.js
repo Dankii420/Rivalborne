@@ -1363,6 +1363,14 @@
   derived('unshaken', 'aegis_of_dawn', '#ffb347', ringMark('#fff3cf'));
   derived('hunters_remedy', 'renewing_bloom', '#c9a227', crossMark('#eaffc2'));
   derived('grave_pact', 'umbral_ward', '#63c132', ringMark('#d6ff9a'));
+  // creature abilities (only ever seen as effects on you or on a creature's cast bar)
+  derived('brute_smash', 'skullcrack', '#8a5a2b', null); derived('raider_howl', 'wild_aspect', '#b0502a', null);
+  derived('mire_pounce', 'viper_strike', '#4f7a4a', null); derived('venom_spit', 'cinder_brand', '#6fa832', null);
+  derived('barbed_arrow', 'hobbling_shot', '#7a5a3a', null); derived('snare_net', 'frost_shackle', '#8a7a55', null);
+  derived('earthshaker', 'crippling_sweep', '#9a4a22', ringMark('#ffb07a')); derived('gore_charge', 'bull_rush', '#7a2e1e', null);
+  derived('warlord_fury', 'iron_resolve', '#b03020', ringMark('#ffb07a')); derived('wither_bolt', 'lifeleech', '#7fd0c0', null);
+  derived('soul_rot', 'withering_curse', '#5fb0a0', null); derived('hollow_gaze', 'terrify', '#9fe0d0', ringMark('#e0fff8'));
+  derived('bone_ward', 'umbral_ward', '#cfc8b0', null);
 
   GLYPH['cls:vanguard'] = function (c, col, acc) {
     crestBase(c, col, acc);

@@ -45,13 +45,13 @@
   (function () {
     var seed = 90210, obs = [], i, tries = 0;
     function rnd() { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; }
-    while (obs.length < 380 && tries++ < 20000) {
-      var x = (rnd() * 2 - 1) * 3880, y = (rnd() * 2 - 1) * 3880, k = rnd(), kind = k < 0.5 ? 'tree' : k < 0.86 ? 'rock' : 'pillar';
+    while (obs.length < 1500 && tries++ < 120000) {
+      var x = (rnd() * 2 - 1) * 7860, y = (rnd() * 2 - 1) * 7860, k = rnd(), kind = k < 0.5 ? 'tree' : k < 0.86 ? 'rock' : 'pillar';
       var r = kind === 'tree' ? 20 + rnd() * 8 : kind === 'rock' ? 46 + rnd() * 48 : 40, ok = Math.sqrt(x * x + y * y) > 240;
       for (i = 0; ok && i < obs.length; i++) { var dx = obs[i].x - x, dy = obs[i].y - y, m = obs[i].r + r + 110; if (dx * dx + dy * dy < m * m) ok = false; }
       if (ok) obs.push({ id: obs.length, x: Math.round(x), y: Math.round(y), r: Math.round(r), h: kind === 'tree' ? 260 + rnd() * 120 : kind === 'rock' ? r * (1.1 + rnd() * 0.9) : 250, kind: kind, rot: rnd() * 6.283, v: rnd() });
     }
-    G.MAPS.wilds = { id: 'wilds', name: 'The Shattered Reach', arena: { rx: 4000, ry: 4000, square: true }, obstacles: obs, spawnX: 3200, penX: 0, flat: true, big: true, height: function () { return 0; } };
+    G.MAPS.wilds = { id: 'wilds', name: 'The Shattered Reach', arena: { rx: 8000, ry: 8000, square: true }, obstacles: obs, spawnX: 6400, penX: 0, flat: true, big: true, height: function () { return 0; } };
   })();
   G.MAP_ORDER = ['crown', 'sanctum'];
   G.map = G.MAPS.crown;
@@ -59,8 +59,42 @@
   G.setMap = function (id) {
     var m = G.MAPS[id] || G.MAPS.crown;
     G.map = m; G.ARENA = m.arena; G.OBSTACLES = m.obstacles;
+    if (m.obstacles.length > 40 && !m.grid) buildGrid(m);
     return m;
   };
+  /* Big maps hold hundreds of rocks and trees, so collision and line-of-sight look obstacles up in a grid of cells
+     instead of scanning the whole list. Small arena maps (four pillars) keep using the plain list. */
+  var CELL = 400, NONE = [];
+  function buildGrid(m) {
+    var n = Math.ceil(m.arena.rx * 2 / CELL) + 2, g = { n: n, off: m.arena.rx + CELL, cells: [] }, i, o, cx, cy, x0, x1, y0, y1, pad = 120;
+    for (i = 0; i < n * n; i++) g.cells.push([]);
+    for (i = 0; i < m.obstacles.length; i++) {      // an obstacle is listed in every cell its padded footprint touches
+      o = m.obstacles[i];
+      x0 = Math.floor((o.x - o.r - pad + g.off) / CELL); x1 = Math.floor((o.x + o.r + pad + g.off) / CELL);
+      y0 = Math.floor((o.y - o.r - pad + g.off) / CELL); y1 = Math.floor((o.y + o.r + pad + g.off) / CELL);
+      for (cy = y0; cy <= y1; cy++) for (cx = x0; cx <= x1; cx++) if (cx >= 0 && cy >= 0 && cx < n && cy < n) g.cells[cy * n + cx].push(o);
+    }
+    m.grid = g;
+  }
+  // obstacles that could touch a unit standing at (x, y)
+  G.obsAt = function (x, y) {
+    var g = G.map.grid; if (!g) return G.OBSTACLES;
+    var cx = Math.floor((x + g.off) / CELL), cy = Math.floor((y + g.off) / CELL);
+    return cx >= 0 && cy >= 0 && cx < g.n && cy < g.n ? g.cells[cy * g.n + cx] : NONE;
+  };
+  // obstacles that could block the segment (x1,y1)-(x2,y2). Returns a shared scratch list: use it before calling again.
+  var segOut = [], segMark = 1;
+  G.obsSeg = function (x1, y1, x2, y2) {
+    var g = G.map.grid; if (!g) return G.OBSTACLES;
+    var ax = Math.floor((Math.min(x1, x2) + g.off) / CELL), bx = Math.floor((Math.max(x1, x2) + g.off) / CELL);
+    var ay = Math.floor((Math.min(y1, y2) + g.off) / CELL), by = Math.floor((Math.max(y1, y2) + g.off) / CELL), cx, cy, c, i, o;
+    if (ax < 0) ax = 0; if (ay < 0) ay = 0; if (bx >= g.n) bx = g.n - 1; if (by >= g.n) by = g.n - 1;
+    if ((bx - ax + 1) * (by - ay + 1) > 64) return G.OBSTACLES;        // a very long line: the plain list is simpler
+    segOut.length = 0; segMark++;
+    for (cy = ay; cy <= by; cy++) for (cx = ax; cx <= bx; cx++) { c = g.cells[cy * g.n + cx]; for (i = 0; i < c.length; i++) { o = c[i]; if (o._m !== segMark) { o._m = segMark; segOut.push(o); } } }
+    return segOut;
+  };
+  G.GLIDE = { height: 3000, rate: 170, prep: 14 };   // Spoils of War drop-in: start height, base descent, seconds before fighting starts
   /* The Spoils of War drop-in glide, shared by the rules engine and the online client's prediction so both agree:
      a fast dive from altitude that flares out near the ground, and steering with momentum (no instant direction changes). */
   G.glideRate = function (u) { var k = (u.jz || 0) / 1000; return (u.glide || 0) * (0.5 + 1.25 * (k < 0 ? 0 : k > 1 ? 1 : k)); };   // descent in units/s

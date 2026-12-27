@@ -616,6 +616,11 @@ wss.on('connection', ws => {
         if (m.tg) { const tg = room.G.state && room.G.state.units.find(x => x.id === (m.tg | 0)); if (tg && tg.alive && tg.team !== u.team && room.G.Combat.visible(u, tg)) u.target = tg; }
         room.G.Combat.startAttack(u); break;
       }
+      case 'swap': {   // Spoils of War: move an ability to another hotbar key. The loadout is always re-sent, so a refused swap puts the client right again.
+        const u = p.unit; if (!u || !room || !room.G || !room.G.Spoils || !room.G.state || room.G.state.mode !== 'spoils') break;
+        if (Number.isInteger(m.a) && Number.isInteger(m.b) && m.a >= 0 && m.a <= 6 && m.b >= 0 && m.b <= 6) room.G.Spoils.swap(u, m.a, m.b);
+        p.loadVerSent = -1; break;
+      }
       case 'jump': { const u = p.unit; if (u && room && room.G) room.G.Combat.jump(u); break; }
       case 'dodge': { /* the dodge roll was removed from the game; ignore the message */ break; }
       case 'test': { if (TEST_HOOKS) { try { testHook(p, m); } catch (e) { console.error('test hook error', e); } } break; }

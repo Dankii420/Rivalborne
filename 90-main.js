@@ -91,12 +91,41 @@
   function buildModels(S) {
     useMap(S.map || G.map.id);
     clearModels();
-    if (S.mode) return;                      // big-map modes build each model the first time it comes near the camera
+    if (S.mode) {                            // big-map modes build each model the first time it comes near the camera...
+      // ...so warm up every look that will appear (class × own team / everyone else) during the drop, one a frame,
+      // instead of paying for the first of each kind in the middle of a fight
+      var seen = {}; warmQ = []; warmLive = [];
+      S.units.forEach(function (u) { var k = (u.look || u.cls) + ':' + (u.team ? 1 : 0); if (!seen[k]) { seen[k] = 1; warmQ.push(u); } });
+      return;
+    }
     S.units.forEach(makeModel);
+  }
+  var warmQ = [], warmLive = [];
+  function warmStep() {
+    var i, m;
+    for (i = warmLive.length - 1; i >= 0; i--) {          // shown for two frames (enough to upload geometry and compile shaders), then freed
+      if (--warmLive[i].n > 0) continue;
+      m = warmLive[i].m; if (m.parent) m.parent.remove(m);
+      if (!m.userData.fallback && G.Chars3D) safe('chars.dispose', function () { G.Chars3D.dispose(m); });
+      warmLive.splice(i, 1);
+    }
+    if (!warmQ.length) return;
+    var u = warmQ.shift();
+    m = G.Chars3D ? safe('chars.create', function () { return G.Chars3D.create(u.look || u.cls, u.team); }) : null;
+    if (!m) return;
+    m.traverse(function (o) { o.frustumCulled = false; o.castShadow = false; });
+    m.position.set(focus.x, -2500, focus.z); m.scale.setScalar(0.01);
+    scene.add(m); warmLive.push({ m: m, n: 2 });
+  }
+  // characters far from the camera's subject stop casting shadows (their shadow is a few pixels; the draw calls are not)
+  function shadowLod(m, on) {
+    if (m.userData.shOn === on) return;
+    m.userData.shOn = on;
+    m.traverse(function (o) { if (!o.isMesh) return; if (o.userData.cs0 === undefined) o.userData.cs0 = o.castShadow; o.castShadow = on && o.userData.cs0; });
   }
   function makeModel(u) {
     var m = null;
-    if (G.Chars3D) m = safe('chars.create', function () { return G.Chars3D.create(u.cls, u.team); });
+    if (G.Chars3D) m = safe('chars.create', function () { return G.Chars3D.create(u.look || u.cls, u.team); });   // creatures have their own looks
     if (!m) m = fallbackModel(u);
     scene.add(m); models.set(u, m);
     return m;
@@ -107,11 +136,12 @@
   var charOpts = { alpha: 1, preview: false }, frameNo = 0;
   function syncModels(S, dt, t) {
     var us = S.units, p = S.player, lazyBuilt = false; frameNo++;
+    if (S.mode && (warmQ.length || warmLive.length)) { warmStep(); lazyBuilt = warmQ.length > 0; }   // one heavy job a frame
     for (var i = 0; i < us.length; i++) {
       var u = us[i], m = models.get(u);
       u.hidden = !!(p && !C.visible(p, u));
       if (S.mode) {                          // cull by distance from the camera's subject; build lazily (at most one new model a frame)
-        var cdx = u.x - focus.x, cdy = u.y - focus.z, cd2 = cdx * cdx + cdy * cdy, far = cd2 > (m ? 1500 * 1500 : 1380 * 1380);
+        var cdx = u.x - focus.x, cdy = u.y - focus.z, cd2 = cdx * cdx + cdy * cdy, far = cd2 > (m ? 1350 * 1350 : 1250 * 1250);
         if (u.isMob && !u.alive && u.deadT > 7) {          // creature corpses sink out of the way and free their model
           u.hidden = true;
           if (m) { if (m.parent) m.parent.remove(m); if (!m.userData.fallback && G.Chars3D) safe('chars.dispose', function () { G.Chars3D.dispose(m); }); models.delete(u); m = null; }
@@ -130,7 +160,7 @@
         charOpts.alpha = u.stealth ? 0.38 : 1;
         // big-map modes: animate distant characters every other frame (halves their cost; not noticeable at that range)
         var adt = dt;
-        if (S.mode && cd2 > 800 * 800) { if ((frameNo + i) & 1) continue; adt = dt * 2; }
+        if (S.mode) { shadowLod(m, cd2 < 650 * 650 && !u.stealth); if (cd2 > 650 * 650) { if ((frameNo + i) & 1) continue; adt = dt * 2; } }
         safe('chars.update', function () { G.Chars3D.update(m, u, adt, t, charOpts); });
         if (u.scale && u.scale !== 1) m.scale.setScalar(u.scale);
       }
@@ -232,6 +262,15 @@
       } else C.stopAttack(p);
       if (G.Net && G.Net.active) G.Net.send({ t: 'atk', on: on ? 1 : 0, tg: on && p.target ? p.target.id : 0 });
     },
+    // Spoils of War: move a looted ability to another key by swapping two of the seven loadout slots
+    swapSlots: function (a, b) {
+      var S = G.state, p = S && S.player;
+      if (!p || !p.loadout || !G.Spoils || !G.Spoils.swap || a === b || a < 0 || b < 0 || a > 6 || b > 6) return false;
+      if (p.queued) p.queued = null;
+      if (!G.Spoils.swap(p, a, b)) return false;
+      if (G.Net && G.Net.active) G.Net.send({ t: 'swap', a: a, b: b });
+      return true;
+    },
     useSlot: function (i, fromQueue) {
       var S = G.state, p = S && S.player;
       if (!p || !p.alive || S.phase === 'menu') return;
@@ -259,26 +298,85 @@
     }
   };
 
-  var SLOT_CODES = { Digit1: 0, Digit2: 1, Digit3: 2, Digit4: 3, KeyQ: 4, KeyE: 5, KeyF: 6, KeyR: 7 };
+  /* ---------- key bindings (rebindable in Settings; saved in this browser) ----------
+     Actions: slot0..slot6 = the seven ability keys, slot7 = Unbound, attack, jump, target (cycle enemies), ally1..ally3.
+     Movement (WASD / arrows), Esc and the mouse are fixed. */
+  var BIND_KEY = 'rivalborne-binds-v1';
+  var BIND_DEFS = [
+    { id: 'slot0', name: 'Ability 1', group: 'Abilities', def: 'Digit1' }, { id: 'slot1', name: 'Ability 2', group: 'Abilities', def: 'Digit2' },
+    { id: 'slot2', name: 'Ability 3', group: 'Abilities', def: 'Digit3' }, { id: 'slot3', name: 'Ability 4', group: 'Abilities', def: 'Digit4' },
+    { id: 'slot4', name: 'Ability 5', group: 'Abilities', def: 'KeyQ' }, { id: 'slot5', name: 'Ability 6', group: 'Abilities', def: 'KeyE' },
+    { id: 'slot6', name: 'Ability 7 (defensive)', group: 'Abilities', def: 'KeyF' }, { id: 'slot7', name: 'Unbound (break free)', group: 'Abilities', def: 'KeyR' },
+    { id: 'attack', name: 'Auto-attack on / off', group: 'Combat', def: 'KeyT' }, { id: 'target', name: 'Next enemy target', group: 'Combat', def: 'Tab' },
+    { id: 'jump', name: 'Jump', group: 'Combat', def: 'Space' },
+    { id: 'ally1', name: 'Target yourself', group: 'Team', def: 'F1' }, { id: 'ally2', name: 'Target ally 2', group: 'Team', def: 'F2' }, { id: 'ally3', name: 'Target ally 3', group: 'Team', def: 'F3' }
+  ];
+  var FIXED_CODES = { KeyW: 1, KeyA: 1, KeyS: 1, KeyD: 1, ArrowUp: 1, ArrowDown: 1, ArrowLeft: 1, ArrowRight: 1, Escape: 1, Enter: 1, MetaLeft: 1, MetaRight: 1, ContextMenu: 1 };
+  var binds = {}, codeToAct = {}, bindSubs = [];
+  function codeLabel(code) {
+    if (!code) return '\u2014';
+    if (code.indexOf('Key') === 0) return code.slice(3);
+    if (code.indexOf('Digit') === 0) return code.slice(5);
+    if (code.indexOf('Numpad') === 0) return 'Num' + code.slice(6);
+    var M = { Space: 'Space', Tab: 'Tab', ShiftLeft: 'Shift', ShiftRight: 'RShift', ControlLeft: 'Ctrl', ControlRight: 'RCtrl', AltLeft: 'Alt', AltRight: 'RAlt', Backquote: '`', Minus: '-', Equal: '=',
+      BracketLeft: '[', BracketRight: ']', Backslash: '\\', Semicolon: ';', Quote: "'", Comma: ',', Period: '.', Slash: '/', CapsLock: 'Caps', Backspace: 'Bksp', Mouse3: 'Mouse 4', Mouse4: 'Mouse 5', Mouse1: 'Middle' };
+    return M[code] || code;
+  }
+  function rebuildBinds() {
+    codeToAct = {};
+    BIND_DEFS.forEach(function (d) { if (binds[d.id]) codeToAct[binds[d.id]] = d.id; });
+    for (var i = 0; i < 8; i++) G.KEYS[i] = codeLabel(binds['slot' + i]);        // the labels drawn on the action bar
+    bindSubs.forEach(function (f) { try { f(); } catch (e) { } });
+  }
+  function saveBinds() { try { window.localStorage.setItem(BIND_KEY, JSON.stringify(binds)); } catch (e) { } }
+  (function loadBinds() {
+    var saved = null; try { saved = JSON.parse(window.localStorage.getItem(BIND_KEY) || 'null'); } catch (e) { }
+    BIND_DEFS.forEach(function (d) { binds[d.id] = saved && typeof saved[d.id] === 'string' && !FIXED_CODES[saved[d.id]] ? saved[d.id] : (saved && saved[d.id] === '' ? '' : d.def); });
+    rebuildBinds();
+  })();
+  G.Binds = {
+    list: BIND_DEFS,
+    get: function (id) { return binds[id] || ''; },
+    label: function (id) { return codeLabel(binds[id]); },
+    codeLabel: codeLabel,
+    canUse: function (code) { return !!code && !FIXED_CODES[code]; },
+    // bind `code` to an action. A key can only do one thing: whatever had it before is left unbound, and its id is returned.
+    set: function (id, code) {
+      if (!code || FIXED_CODES[code]) return false;
+      var taken = null;
+      BIND_DEFS.forEach(function (d) { if (d.id !== id && binds[d.id] === code) { binds[d.id] = ''; taken = d.id; } });
+      binds[id] = code; saveBinds(); rebuildBinds();
+      return taken || true;
+    },
+    clear: function (id) { binds[id] = ''; saveBinds(); rebuildBinds(); },
+    reset: function () { BIND_DEFS.forEach(function (d) { binds[d.id] = d.def; }); saveBinds(); rebuildBinds(); },
+    onChange: function (f) { bindSubs.push(f); }
+  };
+  function doAction(act, S, p) {
+    if (act.indexOf('slot') === 0) { G.Input.useSlot(+act.charAt(4)); return; }
+    if (act === 'attack') { G.Input.attack(); return; }
+    if (act === 'jump') { if (C.jump(p)) { if (G.Net && G.Net.active) G.Net.send({ t: 'jump' }); safe('audio', function () { G.Audio && G.Audio.play('jump', { vol: 0.5 }); }); airborne = true; } return; }
+    if (act === 'target') {
+      var es = C.enemies(p).sort(function (a, b) { return G.dist(p, a) - G.dist(p, b); });
+      if (es.length) { var k = es.indexOf(p.target); p.target = es[(k + 1) % es.length]; }
+      return;
+    }
+    if (act.indexOf('ally') === 0) {
+      var team = S.units.filter(function (u) { return u.team === p.team; }), u = team[+act.charAt(4) - 1];
+      if (u && u.alive) p.friend = u;
+    }
+  }
   function onKeyDown(e) {
     var S = G.state;
     if (!S || S.phase === 'menu') return;
     var code = e.code, p = S.player;
     if (e.ctrlKey || e.metaKey || e.altKey) return;
-    if (code === 'Tab' || code === 'F1' || code === 'F2' || code === 'F3' || code === 'Space' || code.indexOf('Arrow') === 0) e.preventDefault();
+    var act = codeToAct[code];
+    if (act || code === 'Tab' || code === 'Space' || code.indexOf('Arrow') === 0 || /^F[1-4]$/.test(code)) e.preventDefault();
     keys[code] = true;
     if (e.repeat || !p) return;
-    if (SLOT_CODES[code] != null) { G.Input.useSlot(SLOT_CODES[code]); return; }
-    if (code === 'KeyT') { G.Input.attack(); return; }
-    if (code === 'Space') { if (C.jump(p)) { if (G.Net && G.Net.active) G.Net.send({ t: 'jump' }); safe('audio', function () { G.Audio && G.Audio.play('jump', { vol: 0.5 }); }); airborne = true; } return; }
-    if (code === 'Tab') {
-      var es = C.enemies(p).sort(function (a, b) { return G.dist(p, a) - G.dist(p, b); });
-      if (es.length) { var k = es.indexOf(p.target); p.target = es[(k + 1) % es.length]; }
-    } else if (code === 'F1' || code === 'F2' || code === 'F3') {
-      var team = S.units.filter(function (u) { return u.team === p.team; });
-      var u = team[+code.charAt(1) - 1];
-      if (u && u.alive) p.friend = u;
-    } else if (code === 'Escape') {
+    if (act) { doAction(act, S, p); return; }
+    if (code === 'Escape') {
       if (p.cast) { C.stopCast(p); if (G.Net && G.Net.active) G.Net.send({ t: 'stop' }); } else { p.target = null; p.friend = null; G.Input.attack(false); }
     }
   }
@@ -416,7 +514,7 @@
       var cp = Math.cos(cam.pitch), sp = Math.sin(cam.pitch);
       lookX = p.x + rx * 14 + fx * 30; lookY = 92 + (p.z || 0); lookZ = p.y + rz * 14 + fz * 30;
       var d = cam.dist;
-      if (p.glide) d += 300 * Math.min(1, (p.jz || 0) / 800);     // dropping in: the camera hangs further back at altitude and closes in for the landing
+      if (p.glide) d += 340 * Math.min(1, (p.jz || 0) / 900);     // dropping in: the camera hangs further back at altitude and closes in for the landing
       // the camera may sit up to ~270 units outside the floor (the wall and stands are see-through from behind);
       // beyond that, shorten the boom
       for (var k = 0; k < 16; k++) {

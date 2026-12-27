@@ -1736,10 +1736,655 @@
     return finalize(D);
   }
 
-  var BUILD = { vanguard: buildVanguard, arcanist: buildArcanist, shade: buildShade, lightwarden: buildLightwarden, ranger: buildRanger, blightcaller: buildBlightcaller };
+
+  /* ═════════════════════════════ CREATURES (Spoils of War) ═════════════════════════════
+     Five monster looks.  Each one keeps the bone names / hierarchy / sockets of a player class (its animation family, see ANIM_AS)
+     so the whole pose pipeline drives it unchanged; only proportions (dims), rest hunch (bone.rot) and the geometry differ. */
+  // cone from a base point: tilted back by `el` from vertical, then yawed about y (el < 0 leans forward, el > π/2 points down-back)
+  function crSpike(b, x, y, z, yaw, el, len, r, col, o) {
+    o = o || NOOPT;
+    put(b, cone(r, len, o.n || 4), col, { p: [0, cos(el) * len / 2, -sin(el) * len / 2], r: [-el, 0, 0], par: o.par ? mat4([x, y, z], [0, yaw, 0]).premultiply(o.par) : mat4([x, y, z], [0, yaw, 0]), c2: o.c2, m: o.m, g: o.g, flat: true });
+  }
+  function crSkull(b, par, s, col, colD, eye, g) {
+    put(b, sph(3, 7, 5), col, { s: [s * 0.95, s * 1.05, s * 1.1], par: par, c2: colD });
+    put(b, box(3.3 * s, 2.2 * s, 2.8 * s), col, { p: [0, -2.7 * s, 1.0 * s], par: par, c2: colD });
+    for (var sx = -1; sx <= 1; sx += 2) put(b, sph(0.95 * s, 5, 3), eye === undefined ? 0x0b0908 : eye, { p: [sx * 1.25 * s, 0.1 * s, 2.75 * s], s: [1, 1, 0.5], par: par, g: g || 0 });
+  }
+  // bare clawed foot: heel, long instep, splayed toes.  gy = ground height (negative), w = half width, len = toe reach
+  function crFoot(f, col, colD, claw, gy, w, len, toes) {
+    var i, a;
+    put(f, sph(w, 8, 6), col, { p: [0, gy + w * 0.95, -0.6], s: [1, 0.95, 1.1], c2: colD });
+    put(f, sph(1, 8, 5), col, { p: [0, gy + w * 0.6, len * 0.42], s: [w * 1.12, w * 0.62, len * 0.6], c2: colD });
+    for (i = 0; i < toes; i++) {
+      a = (i - (toes - 1) / 2) * (0.9 / toes + 0.16);
+      put(f, sph(1, 6, 4), col, { p: [sin(a) * len * 0.85, gy + w * 0.42, len * 0.3 + cos(a) * len * 0.62], r: [0, a, 0], s: [w * 0.4, w * 0.4, w * 0.8] });
+      put(f, cone(w * 0.26, w * 1.25, 4), claw, { p: [sin(a) * len * 1.12, gy + w * 0.36, len * 0.3 + cos(a) * len * 0.9], r: [HP + 0.3, 0, -a], flat: true });
+    }
+  }
+  function crTuft(b, x, y, z, yaw, el, len, r, col, colD) { crSpike(b, x, y, z, yaw, el, len, r, col, { c2: colD }); }
+
+  /* ── Ashfang Raider: squat tusked brute ── */
+  function buildRaider() {
+    var SK = 0x8d8a72, SKD = 0x55523f, SKL = 0xa7a388, BEL = 0xa59e82, IR = 0x6b5a4e, IRD = 0x362d29, RU = 0x8a4a28, HI = 0x6d4b2d, HID = 0x3a2616, BN = 0xddd2b0, BND = 0x978a66,
+      EYE = 0xffb52e, BLK = 0x0d0b0a, WD = 0x5a3d24, WDD = 0x2e1e12, ROPE = 0x9a8457, WAR = 0x7a2a1c;
+    var D = newDef({ ul: 15, ll: 13.5, fh: 4.5, spine: 9, chest: 19, neck: 0, shW: 17, legX: 7.5, ua: 16.5, fa: 16 });
+    var B = skeleton(D), d = D.dims, i, j, sx, S, b, k, a;
+    D.sty = { stride: 0.72, knee: 1.15, lean: 0.2, bounce: 1.7, arm: 0.5, back: 11, run: 1, head: 1 };
+    B.spine.rot = [0.2, 0, 0]; B.head.rot = [-0.16, 0, 0];
+    b = B.hips;
+    put(b, pkLathe([0.01, -5, 9, -4.2, 11.2, -1, 12, 3, 11.4, 5.5], 12), SKD, { s: [1, 1, 0.84] });
+    put(b, cyl(12.4, 12.9, 5, 12), HI, { p: [0, 2.2, 0], s: [1, 1, 0.86], c2: HID });
+    put(b, ring(12.5, 1.0, 12, 4), ROPE, { p: [0, 4.6, 0], s: [1, 1, 0.86] });
+    crSkull(b, mat4([-7.5, 1.4, 9.6], [0.15, -0.5, 0.1]), 0.95, BN, BND);
+    put(b, box(1.2, 4, 1.2), ROPE, { p: [-7.5, 4.6, 9.4] });
+    for (sx = -1; sx <= 1; sx += 2) {
+      put(b, taper(10, 10.5, 1.4, 1.25, 1), HID, { p: [sx * 12.2, -4.2, 0], r: [0, HP, sx * 0.12], c2: HI });
+      crTuft(b, sx * 12.6, -9, 3, 0, PI, 3.6, 1.6, HI, HID); crTuft(b, sx * 12.6, -9, -3, 0, PI, 4.4, 1.6, HI, HID);
+    }
+    for (i = 0; i < 4; i++) put(b, cone(0.9, 3.6, 4), BN, { p: [4 + i * 2.4, 0.6, 10.2 - i * 0.7], r: [PI, 0, 0], c2: BND, flat: true });   // tooth string
+    var tb = chain(D, 'tab', 'hips', 0, 2.6, 10.4, [11, 10], 'front', { amp: 0.7 });
+    put(tb[0], panel(11.5, 10.5, 11.4, 3, 1, -0.9), HI, { c2: HID });
+    put(tb[1], panel(10.5, 7, 10, 4, 1, -0.9, 3.6), HID, { c2: 0x24170d });
+    put(tb[0], ext([0, -3, 2.6, 0, 0, 3, -2.6, 0], 0.4, 0), WAR, { p: [0, -6, 0.3] });
+    var fl = chain(D, 'flap', 'hips', 0, 2.6, -10.2, [11, 9], 'back', { rest: 0.08, stream: 0.5 });
+    put(fl[0], panel(13, 12, 11.4, 3, 1, 1.2), HID, { c2: HI });
+    put(fl[1], panel(12, 8, 9, 4, 1, 1.2, 3.6), HI, { c2: HID });
+    // belly + barrel chest + humped back
+    b = B.spine;
+    put(b, sph(1, 12, 8), BEL, { p: [0, 4.2, 2.2], s: [12.6, 8.6, 11.2], c2: SKD });
+    put(b, sph(1, 10, 6), SK, { p: [0, 4.5, -2.5], s: [12.2, 8, 9], c2: SKD });
+    put(b, ring(12.2, 0.9, 12, 4), HID, { p: [0, 7.6, 0.6], s: [1, 1, 0.9] });
+    put(b, sph(1.3, 6, 4), SKD, { p: [0, 2.6, 13.1], s: [1, 1, 0.5] });
+    b = B.chest;
+    put(b, sph(1, 14, 9), SK, { p: [0, 9.5, 0.3], s: [16.6, 12.6, 12.2], c2: SKD });
+    for (sx = -1; sx <= 1; sx += 2) {
+      put(b, sph(1, 8, 6), SKL, { p: [sx * 6.6, 9.5, 8.6], s: [6.6, 5.2, 4.4], c2: SK });                     // pecs
+      put(b, sph(1, 8, 6), SK, { p: [sx * 9.5, 17.2, -1.5], s: [7.5, 5.2, 7], c2: SKD });                     // traps
+      put(b, sph(0.9, 5, 3), SKD, { p: [sx * 6.8, 7.2, 12.3], s: [1, 1, 0.5] });
+    }
+    put(b, sph(1, 12, 7), SKD, { p: [0, 13.5, -7.5], s: [13.5, 9.5, 8], c2: 0x45422f });                      // hump
+    for (i = 0; i < 6; i++) crSpike(b, 0, 21.5 - i * 3.6, -13.6 - sin(i / 5 * PI) * 2.2 + i * 0.5, 0, 1.0 + i * 0.16, 4.6 - abs(i - 2) * 0.5, 1.5, BN, { c2: BND });   // bony spine ridge
+    for (sx = -1; sx <= 1; sx += 2) for (i = 0; i < 3; i++) put(b, sph(1, 5, 3), 0x48452f, { p: [sx * (5 + i * 2.6), 16 - i * 4, -12.8 + i * 1.2], s: [2.2, 1.6, 0.9] });   // warts / mottles
+    put(b, ring(15.2, 1.2, 14, 4), HI, { p: [0, 9.6, 0.2], r: [0, 0, 0.66], s: [1, 1, 0.8], c2: HID });       // harness strap
+    put(b, cyl(2.6, 2.6, 1.2, 8), IR, { p: [-3.4, 12.2, 11.4], r: [HP - 0.2, 0, 0], m: 0.8 });
+    crSpike(b, -3.4, 12.2, 12, 0, -HP, 3.2, 1.1, IRD, { m: 0.8 });
+    put(b, ext([-3, 0, 3, 0, 4.4, 5, 0, 7.5, -4.4, 5], 0.4, 0), WAR, { p: [5.5, 6.5, 11.9], r: [-0.1, 0.35, 0.2] });   // war-paint handprint
+    // head: small, bald, sunk between the shoulders; jutting jaw with tusks
+    b = B.head;
+    put(b, cyl(5.6, 7.2, 3.6, 10), SKD, { p: [0, 0.6, 0.6] });
+    put(b, sph(5.4, 12, 9), SK, { p: [0, 6.2, 0.8], s: [1.02, 0.95, 1.06], c2: SKD });
+    put(b, sph(1, 10, 6), SKL, { p: [0, 2.6, 4.2], s: [5.9, 3.4, 5.6], c2: SK });                             // jaw
+    put(b, box(7.6, 1.5, 2.2), SKD, { p: [0, 7.9, 5.4], r: [0.25, 0, 0] });                                    // brow
+    put(b, sph(1, 6, 4), SKD, { p: [0, 5.6, 6.2], s: [1.9, 1.5, 1.5] });                                       // snub nose
+    put(b, box(5.6, 0.8, 1), BLK, { p: [0, 3.7, 9.2] });
+    for (sx = -1; sx <= 1; sx += 2) {
+      put(b, sph(0.85, 6, 4), EYE, { p: [sx * 2.5, 6.9, 5.75], g: 1.6 });
+      put(b, horn([[sx * 3.5, 2.6, 8.4], [sx * 4.9, 4.6, 9.8], [sx * 5.2, 7.6, 10.4], [sx * 4.6, 10.2, 9.8]], 1.35, 0.15, 7, 6), BN, { c2: BND });   // tusks
+      put(b, cone(0.6, 1.6, 4), BN, { p: [sx * 1.4, 4.4, 9.3], flat: true });
+      put(b, ext([0, -2, 3, -1.6, 8.5, 3.2, 3, 2.6, 0, 2.2], 0.7, 0.15), SK, { p: [sx * 4.6, 6.4, -0.6], r: [0, sx > 0 ? 0.5 : PI - 0.5, sx > 0 ? 0.2 : -0.2] });   // pointed ears
+      put(b, tor(1.1, 0.3, 4, 8), IR, { p: [sx * 8.2, 5.2, -2.6], m: 1 });
+    }
+    for (i = 0; i < 3; i++) put(b, sph(1, 6, 3), SKD, { p: [0, 10.4 - i * 2.2, -3.2 - i * 0.9], s: [3.6 - i * 0.3, 1.0, 1.6] });   // neck folds
+    // scrap-iron shoulder plate (left); bare right shoulder
+    b = bone(D, 'padL', 'chest', d.shW, d.chest - 1.5, 0);
+    put(b, dome(9.4, 10, 4), IR, { p: [1.5, 0.6, 0], r: [0, 0, -0.35], s: [1.1, 0.8, 1.15], m: 0.7, c2: RU });
+    put(b, dome(7.4, 10, 3), IRD, { p: [6.4, -2.6, 0], r: [0, 0, -0.85], s: [1.05, 0.8, 1.1], m: 0.7 });
+    put(b, taper(7, 6, 0.8, 0.8, 1), RU, { p: [2, 6.2, 4], r: [-0.5, 0.2, -0.3], m: 0.5 });                    // riveted patch
+    pkRivets(b, 6, 8.8, 1.4, 1.15, 0.7, IRD, { m: 1, a0: 0.2, arc: 2.6 });
+    crSpike(b, 2.5, 6.5, 0, 0, 0, 7, 1.9, IRD, { m: 0.8 }); crSpike(b, 7.5, 3.2, 2, -HP, 0.9, 5.5, 1.6, IRD, { m: 0.8 });
+    put(b, ring(9.6, 0.7, 10, 4), HID, { p: [-3, -4, 0], r: [0, 0, 0.9], s: [0.6, 1, 1] });
+    bone(D, 'padR', 'chest', -d.shW, d.chest - 1.5, 0);
+    for (i = 0; i < 2; i++) {
+      S = i ? 'R' : 'L'; sx = i ? -1 : 1;
+      b = B['arm' + S];
+      put(b, sph(6.9, 10, 7), SK, { p: [0, -0.5, 0], c2: SKD });
+      put(b, pkLimb(d.ua, [5.8, 6.6, 5.6, 4.9], 10, 6), SK, { c2: SKD });
+      if (sx < 0) { put(b, ring(6.3, 0.8, 10, 4), HID, { p: [0, -6, 0] }); for (j = 0; j < 3; j++) put(b, cone(0.8, 2.6, 4), BN, { p: [-6.6, -7.6, -2 + j * 2], r: [PI, 0, 0], flat: true }); }
+      b = B['fore' + S];
+      put(b, sph(5.2, 8, 6), SKD, {});
+      put(b, pkLimb(d.fa, [5.2, 7.6, 7.2, 5.6], 12, 8), SKL, { c2: SK });                                     // huge forearms
+      put(b, pkLimb(6.5, [6.4, 6.6, 6.0], 10, 3), sx > 0 ? HI : IR, { p: [0, -8.6, 0], c2: sx > 0 ? HID : IRD, m: sx > 0 ? 0 : 0.7 });
+      for (j = 0; j < 2; j++) put(b, ring(6.5 - j * 0.4, 0.5, 10, 3), sx > 0 ? ROPE : RU, { p: [0, -9.6 - j * 3.6, 0], m: sx > 0 ? 0 : 0.6 });
+      if (sx < 0) for (j = 0; j < 3; j++) crSpike(b, -6.2, -9.5 - j * 2.2, 0, HP, HP, 3, 1.0, IRD, { m: 0.8 });
+      b = B['hand' + S];
+      pkGrip(b, sx, SK, SKD, { s: 1.6, gy: -3.6, gz: 0.4, cr: 4.4, k: SKL });
+      b = B['leg' + S];
+      put(b, pkLimb(d.ul, [7.4, 7.8, 6.4, 5.4], 10, 6), SK, { c2: SKD });
+      b = B['shin' + S];
+      put(b, sph(5.6, 8, 6), SKD, { p: [0, 0, 0.8] });
+      put(b, pkLimb(d.ll, [5.4, 6.2, 5.0, 4.4], 10, 6), SK, { c2: SKD });
+      put(b, pkLimb(5, [5.2, 5.6, 5.2], 10, 3), HI, { p: [0, -d.ll + 5.5, 0], c2: HID });
+      put(b, ring(5.5, 0.5, 10, 3), ROPE, { p: [0, -d.ll + 3.4, 0] });
+      crFoot(B['foot' + S], SK, SKD, BND, -5.0, 3.7, 8.5, 3);
+    }
+    // crude cleaver: notched rusted slab on a bound haft
+    b = bone(D, 'weapon', 'handR', 0, -3.6, 0.4); b.rot = [HP, 0, 0];
+    put(b, cyl(1.5, 1.8, 28, 7), WD, { p: [0, -3, 0], c2: WDD });
+    for (i = 0; i < 6; i++) put(b, ring(1.75, 0.4, 6, 3), i % 2 ? HID : ROPE, { p: [0, -11 + i * 2.6, 0], r: [0, 0, 0.3] });
+    put(b, sph(2.6, 6, 4), BN, { p: [0, -18, 0], c2: BND });
+    put(b, ext([-2.2, 0, 8, -1, 12.5, 4, 12, 15, 13.5, 17, 12, 20, 11.5, 30, 6, 36.5, -1, 38, -3.2, 31, -2.2, 22, -3.4, 18, -2.2, 14], 1.5, 0.4), IR, { p: [0, 9, 0], m: 0.75, c2: IRD });
+    put(b, ext([9.6, 3, 12.5, 4, 12, 15, 13.5, 17, 12, 20, 11.5, 30, 6, 36.5, 8.6, 29, 9.4, 18], 1.9, 0), 0xa9a096, { p: [0, 9, 0], m: 1 });   // ground edge
+    put(b, ext([-2, 3, 4, 2, 5, 9, 1, 12, -2.4, 8], 2.0, 0), RU, { p: [0, 12, 0], m: 0.4 });                   // rust bloom
+    put(b, cyl(1.2, 1.2, 2.2, 6), BLK, { p: [3.5, 38.5, 0], r: [HP, 0, 0] });
+    for (i = 0; i < 3; i++) put(b, ring(2.3, 0.6, 6, 3), ROPE, { p: [0, 9.6 + i * 1.6, 0] });
+    bone(D, 'grip2', 'weapon', 0, -9.5, 0);
+    D.ik = { side: 'L', target: 'grip2' };
+    D.drops.push({ bone: 'weapon', hand: 'handR', x: -26, z: 4, yaw: 0.45, y: 1.4 });
+    D.sprites.push({ bone: 'head', p: [0, 6.9, 7.2], s: 8, col: EYE, op: 0.4 });
+    D.sock = [0, 30, 0]; D.fxBase = 0xd9a05a;
+    return finalize(D);
+  }
+
+  /* ── Mire Stalker: lean swamp reptile-kin with a tail and a finned crest ── */
+  function buildStalker() {
+    var SK = 0x5f6e54, SKD = 0x333d2e, SKL = 0x7c8862, BEL = 0xb3ac80, BELD = 0x7c7652, FIN = 0x8a4a32, FIND = 0x4a2a22, BN = 0xd9d0b0, BND = 0x8c8060, EYE = 0xffd23a, BLK = 0x0b0d0a,
+      MUD = 0x4a3f2c, MUDD = 0x2a2318, MOT = 0x2d3829;
+    var D = newDef({ ul: 19, ll: 17.5, fh: 6.5, spine: 9, chest: 13, neck: 2.5, shW: 7.8, legX: 4.4, ua: 15, fa: 14.5 });
+    var B = skeleton(D), d = D.dims, i, j, sx, S, b, k, a, r0, r1;
+    D.sty = { stride: 0.92, knee: 1.35, lean: 0.42, bounce: 1.0, arm: 0.2, back: 7, run: 1, head: 1 };
+    B.spine.rot = [0.34, 0, 0]; B.head.rot = [-0.36, 0, 0];
+    function fin(bn, y, z, w, h, o) { put(bn, ext([-w, 0, w, 0, w * 0.9, h * 0.55, w * 0.2, h, -w * 0.6, h * 0.5], 0.5, 0.1), FIN, { p: [0, y, z], r: [o || 0, HP, 0], c2: FIND }); }
+    b = B.hips;
+    put(b, pkLathe([0.01, -5.4, 5, -4.4, 6.9, -2, 7.3, 1, 6.4, 4], 12), SK, { s: [1, 1, 0.95], c2: SKD });
+    put(b, sph(1, 8, 5), BEL, { p: [0, -0.5, 4.6], s: [5, 4.4, 2.6], c2: BELD });
+    put(b, ring(7.4, 0.7, 12, 4), MUD, { p: [0, 2.4, 0], s: [1, 1, 0.95] });
+    for (i = 0; i < 5; i++) put(b, cone(0.7, 3.4 + (i % 2), 4), BN, { p: [-5 + i * 2.5, 0.4, 6.6 - abs(i - 2) * 0.5], r: [PI, 0, 0], c2: BND, flat: true });
+    put(b, taper(6, 7.5, 0.8, 1.3, 1), MUDD, { p: [0, -3, 6.6], r: [-0.1, 0, 0], c2: MUD });
+    // tail (cloth chain swaying behind): thick root → whip tip, dorsal fins on top
+    var tr = [4.9, 4.0, 3.0, 2.1, 1.2, 0.25], tlen = [11, 10.5, 10, 9, 8];
+    var tl = chain(D, 'tail', 'hips', 0, -0.5, -4.6, tlen, 'back', { rest: 1.0, stream: 0.35, amp: 0.8 });
+    for (i = 0; i < 5; i++) {
+      put(tl[i], pkLimb(tlen[i], [tr[i], (tr[i] + tr[i + 1]) / 2, tr[i + 1]], 9, 0), SK, { c2: SKD, s: [0.9, 1, 1.1] });
+      put(tl[i], sph(tr[i] * 0.98, 8, 5), SK, { s: [0.9, 1, 1.1] });
+      put(tl[i], sph(1, 6, 4), BEL, { p: [0, -tlen[i] / 2, tr[i] * 0.55], s: [tr[i] * 0.6, tlen[i] * 0.5, tr[i] * 0.6], c2: BELD });
+      if (i < 4) put(tl[i], ext([0, 0, 0, -tlen[i], 3.6 - i * 0.5, -tlen[i] * 0.45], 0.4, 0.1), FIN, { p: [0, 0, -tr[i] * 0.95], r: [0, HP, 0], c2: FIND });
+      put(tl[i], sph(1, 5, 3), MOT, { p: [(i % 2 ? 1 : -1) * tr[i] * 0.7, -tlen[i] * 0.4, -tr[i] * 0.5], s: [tr[i] * 0.45, tlen[i] * 0.22, tr[i] * 0.45] });
+    }
+    put(tl[4], ext([0, 0, 3.2, -4, 0, -11, -3.2, -4], 0.4, 0.1), FIN, { p: [0, -3, 0], r: [0, HP, 0], c2: FIND });   // tail fluke
+    b = B.spine;
+    put(b, pkLathe([6.4, -0.6, 5.6, 3, 5.6, 6, 6.6, 9.4], 12, 6), SK, { s: [1, 1, 0.95], c2: SKD });
+    put(b, sph(1, 8, 6), BEL, { p: [0, 4.4, 3.4], s: [4.4, 5.6, 2.8], c2: BELD });
+    for (i = 0; i < 3; i++) put(b, box(6.4, 0.4, 0.6), BELD, { p: [0, 1.6 + i * 2.6, 5.9] });
+    fin(b, 1.5, -5.4, 2.6, 5.5, 0);
+    b = B.chest;
+    put(b, pkLathe([6.4, 0, 8, 3.5, 8.6, 8, 7.6, 11, 5, 13.4, 3.4, 15, 3.0, 16.5], 12, 10), SK, { s: [1, 1, 1.02], c2: SKD });
+    put(b, sph(1, 10, 6), BEL, { p: [0, 6.6, 5.2], s: [5.8, 6, 3.6], c2: BELD });                              // keel chest
+    for (i = 0; i < 3; i++) put(b, box(8.4 - i, 0.4, 0.6), BELD, { p: [0, 3.2 + i * 2.6, 8.5 - i * 0.2] });
+    for (i = 0; i < 3; i++) fin(b, 1.5 + i * 5, -8.6 + i * 0.6 + (i === 2 ? 2.2 : 0), 2.8, 8.5 - i * 1.2, -i * 0.12);   // dorsal sail
+    for (sx = -1; sx <= 1; sx += 2) {
+      for (i = 0; i < 4; i++) put(b, sph(1, 5, 3), MOT, { p: [sx * (3 + (i % 2) * 3), 3 + i * 3.1, -7.6 + (i % 2) * 1.4], s: [1.9, 1.5, 0.8] });
+      put(b, sph(3.9, 8, 6), SK, { p: [sx * d.shW, d.chest - 2.6, 0], c2: SKD });
+      put(b, ext([0, 0, 5, 1, 7.5, 5, 2, 3.4], 0.4, 0.1), FIN, { p: [sx * 3, 13.8, -1], r: [0, sx > 0 ? 0.5 : PI - 0.5, 0], c2: FIND });   // gill frills
+    }
+    // head: long snout, finned crest, lamp eyes
+    b = B.head;
+    put(b, cyl(2.7, 3.2, 4.6, 8), SK, { p: [0, 0.4, 0.2], c2: SKD });
+    put(b, sph(1, 10, 7), SK, { p: [0, 5.2, 0.5], s: [4.1, 3.8, 5.2], c2: SKD });
+    put(b, horn([[0, 5.2, 2.5], [0, 4.7, 8], [0, 4.0, 13], [0, 3.7, 15.5]], 3.7, 1.7, 7, 8), SK, { s: [1.05, 0.72, 1], p: [0, 1.8, 0], c2: SKL });   // upper jaw
+    put(b, horn([[0, 2.2, 2], [0, 1.9, 8], [0, 2.0, 14]], 3.0, 1.2, 6, 8), BEL, { s: [1, 0.5, 1], p: [0, 1.3, 0], c2: BELD });                          // lower jaw
+    put(b, box(3.4, 0.5, 9), BLK, { p: [0, 3.1, 8.8] });
+    for (sx = -1; sx <= 1; sx += 2) {
+      put(b, sph(1.25, 7, 5), EYE, { p: [sx * 3.2, 6.6, 3.9], g: 1.7 });
+      put(b, box(0.5, 2.0, 0.6), BLK, { p: [sx * 3.95, 6.6, 4.3], r: [0, sx * 0.5, 0] });
+      put(b, box(1.0, 1.1, 4.4), SKD, { p: [sx * 3.2, 8.0, 3.6], r: [0.15, sx * 0.25, sx * 0.3] });           // brow ridge
+      for (i = 0; i < 4; i++) put(b, cone(0.42, 1.7, 4), BN, { p: [sx * (2.7 - i * 0.42), 3.3, 6 + i * 2.3], r: [PI, 0, 0], flat: true });
+      put(b, sph(0.5, 4, 3), BLK, { p: [sx * 0.9, 5.9, 15.2] });
+      put(b, ext([0, -1, 5, -3.5, 8.5, 1, 6, 5, 0, 3], 0.4, 0.1), FIN, { p: [sx * 3.3, 4, -1.2], r: [0, sx > 0 ? 0.75 : PI - 0.75, 0], c2: FIND });    // cheek frills
+    }
+    put(b, ext([-5, 0, 6, 0, 12, 4.5, 8.5, 6, 9.5, 10, 4.5, 9, 3, 13, -1, 8.5, -3.5, 4], 0.5, 0.1), FIN, { p: [0, 8.2, 0.4], r: [0, HP, 0], c2: FIND });   // head crest
+    for (i = 0; i < 3; i++) put(b, sph(1, 5, 3), MOT, { p: [(i - 1) * 2.4, 8.2 - abs(i - 1) * 0.6, -2.5], s: [1.2, 0.8, 1.6] });
+    for (i = 0; i < 2; i++) {
+      S = i ? 'R' : 'L'; sx = i ? -1 : 1;
+      b = B['arm' + S];
+      put(b, pkLimb(d.ua, [3.3, 3.7, 2.9, 2.4], 9, 6), SK, { c2: SKD });
+      put(b, sph(1, 5, 3), MOT, { p: [sx * 2.4, -5, -1], s: [1.2, 2.6, 1.6] });
+      b = B['fore' + S];
+      put(b, sph(2.7, 7, 5), SKD, {});
+      put(b, ext([0, 0, 0, -9, 5, -3], 0.4, 0.1), FIN, { p: [0, -1, -2], r: [0, HP, 0], c2: FIND });           // elbow fin
+      put(b, pkLimb(d.fa, [2.7, 3.2, 2.5, 2.0], 9, 6), SKL, { c2: SK });
+      for (j = 0; j < 3; j++) put(b, ring(2.6 - j * 0.15, 0.4, 8, 3), j % 2 ? MUDD : MUD, { p: [0, -8.5 - j * 1.6, 0], r: [0, 0, j % 2 ? 0.2 : -0.2] });
+      b = B['hand' + S];
+      pkGrip(b, sx, SKD, MOT, { s: 1.05, k: BN });
+      b = B['leg' + S];
+      put(b, pkLimb(d.ul, [5.4, 5.9, 4.6, 3.2], 10, 6), SK, { s: [0.9, 1, 1.25], c2: SKD });                   // haunch
+      put(b, sph(1, 5, 3), MOT, { p: [sx * 3.6, -5, -1.5], s: [1.4, 3.2, 2.4] }); put(b, sph(1, 5, 3), MOT, { p: [sx * 3.2, -11, 1], s: [1.2, 2.2, 1.8] });
+      b = B['shin' + S];
+      put(b, sph(3.3, 7, 5), SKD, { p: [0, 0, 1.0] });
+      put(b, horn([[0, 0.5, 0], [0, -6, -3.6], [0, -12, -3.0], [0, -d.ll, 0]], 3.1, 1.9, 8, 8), SKL, { c2: SK });   // back-bowed shank (reads digitigrade)
+      crSpike(b, 0, -6.5, -5.2, 0, 2.0, 4.6, 1.2, BN, { c2: BND });                                            // hock spur
+      for (j = 0; j < 2; j++) put(b, ring(2.3, 0.4, 8, 3), MUD, { p: [0, -d.ll + 2 + j * 1.6, 0] });
+      b = B['foot' + S];
+      crFoot(b, SK, SKD, BN, -7.0, 2.5, 10, 3);
+      crSpike(b, 0, -4.6, -2, 0, 2.2, 4.5, 1.0, BN, { c2: BND });
+      put(b, ext([-4, 0, 4, 0, 5.4, 6, -5.4, 6], 0.3, 0), FIND, { p: [0, -6.2, 3.5], r: [HP, 0, 0] });         // toe webbing
+    }
+    // bone hook-claws (right: forward grip · left: reverse grip, like the Shade's daggers)
+    function claw(name, hand, flip) {
+      var w = bone(D, name, hand, 0, -2.8, 0.3), q; w.rot = flip ? [-HP, PI, 0] : [HP, 0, 0];
+      put(w, cyl(0.95, 0.9, 5.6, 6), MUDD, { p: [0, -0.4, 0] });
+      for (q = 0; q < 3; q++) put(w, ring(1.0, 0.3, 6, 3), MUD, { p: [0, -2 + q * 1.5, 0], r: [0, 0, 0.3] });
+      put(w, sph(1.5, 6, 4), BN, { p: [0, -3.8, 0], c2: BND });
+      put(w, ext([-1.6, 0, 2.2, 0, 3.4, 5, 5.2, 10.5, 8.2, 16, 9.6, 18.5, 5.4, 15.5, 4.4, 12.6, 2.6, 11.6, 1.4, 8, -0.2, 7, -1.0, 3.5], 1.0, 0.35), BN, { p: [0, 2.6, 0], r: [0, HP, 0], c2: BND });
+      put(w, ext([2.4, 4, 4.4, 10, 7.2, 15.4, 4.6, 11.4, 2.6, 6.6], 1.9, 0), 0x7fae3a, { p: [0, 2.6, 0], r: [0, HP, 0], g: 0.35 });   // venom groove
+      for (q = 0; q < 3; q++) put(w, cone(0.5, 3.6, 4), BN, { p: [0, 1.6, (q - 1) * 1.3], r: [0.5 * (q - 1), 0, HP * 0.75], flat: true });   // knuckle talons
+      return w;
+    }
+    claw('weapon', 'handR', false); claw('weapon2', 'handL', true);
+    D.drops.push({ bone: 'weapon', hand: 'handR', x: -17, z: 10, yaw: 0.9, y: 0.8 });
+    D.drops.push({ bone: 'weapon2', hand: 'handL', x: 19, z: -2, yaw: -1.9, y: 0.8 });
+    D.sprites.push({ bone: 'head', p: [0, 6.6, 5.6], s: 11, col: EYE, op: 0.3 });
+    D.sock = [0, 13, 0]; D.fxBase = 0xa6d24a;
+    return finalize(D);
+  }
+
+  /* ── Thornback Poacher: wiry big-eared goblin with a quilled hump and a crude short bow ── */
+  function buildPoacher() {
+    var SK = 0xa79a5c, SKD = 0x6b6238, SKL = 0xc4b874, LE = 0x7a4f2c, LED = 0x40260f, P1 = 0x94703f, P2 = 0x57422d, P3 = 0xa58a5e, QL = 0x2e231a, QLT = 0xe0d2a8, BN = 0xd9d0b0, BND = 0x8c8060,
+      WD = 0x6a4a2a, WDD = 0x35230f, EYE = 0xff7a2a, BLK = 0x0c0a08, FUR = 0x4a392a, FURD = 0x241a12, ROPE = 0x9a8457, ST = 0xe6dcc0;
+    var D = newDef({ ul: 14, ll: 13, fh: 3.5, spine: 7, chest: 12.5, neck: 0.5, shW: 8.4, legX: 4.2, ua: 13, fa: 12.5 });
+    var B = skeleton(D), d = D.dims, i, j, sx, S, b, k, a, el, yw, PT = [P1, P2, P3, LE];
+    D.sty = { stride: 0.88, knee: 1.25, lean: 0.3, bounce: 1.2, arm: 0.6, back: 8, run: 1, head: 1.3 };
+    B.spine.rot = [0.24, 0, 0]; B.head.rot = [-0.2, 0, 0];
+    function patch(bn, x, y, z, w, h, ry, col, rz) {
+      put(bn, box(w, h, 0.7), col, { p: [x, y, z], r: [0, ry, rz || 0] });
+      put(bn, box(w + 0.5, 0.25, 0.9), ST, { p: [x, y + h / 2, z], r: [0, ry, rz || 0] });
+    }
+    b = B.hips;
+    put(b, pkLathe([0.01, -4.6, 5, -3.8, 6.6, -1.6, 7, 1, 6.6, 3.4], 10), P2, { s: [1, 1, 0.85], c2: LED });
+    put(b, cyl(7.2, 7.3, 2.2, 10), LE, { p: [0, 2.6, 0], s: [1, 1, 0.86], c2: LED });
+    put(b, box(3, 3, 1), BN, { p: [0, 2.6, 6.2], c2: BND });
+    patch(b, 4.4, -1, 5.0, 3.6, 3, 0.6, P3); patch(b, -4.6, -0.4, -4.6, 4, 3.4, PI + 0.6, P1);
+    put(b, box(3.4, 4.4, 2.6), P1, { p: [-6.8, 0, 2], r: [0, -1.2, 0], c2: P2 }); put(b, box(3.8, 1.6, 3), LED, { p: [-6.8, 1.8, 2], r: [0, -1.2, 0] });   // pouch
+    for (i = 0; i < 4; i++) crSpike(b, 6.6 + (i % 2) * 0.8, -1 + i * 0.3, -3 + i * 1.2, 0, 0.5 + i * 0.06, 13 + (i % 2) * 2, 0.45, QLT, { c2: QL });   // spare quill arrows at the hip
+    put(b, cyl(2.2, 1.8, 8, 7), LE, { p: [7, -1.5, -1.5], r: [-0.5, 0, 0], c2: LED });
+    crSkull(b, mat4([5.6, -2.6, 4.6], [0.2, 0.7, 0]), 0.55, BN, BND);                                          // little trophy skull
+    var sa = chain(D, 'sash', 'hips', 0, 1.6, 6.3, [8.5, 7.5], 'front', { amp: 1.0 });
+    put(sa[0], panel(8, 7.5, 8.9, 3, 1, -0.6), P1, { c2: P2 }); put(sa[1], panel(7.5, 5, 7.5, 4, 1, -0.6, 2.6), P2, { c2: LED });
+    put(sa[0], box(3.4, 3, 0.4), P3, { p: [1.2, -4.6, 0.25], r: [0, 0, 0.2] });
+    var bf = chain(D, 'cape', 'hips', 0, 1.6, -6.2, [8.5, 7], 'back', { rest: 0.1, stream: 0.6 });
+    put(bf[0], panel(9, 9, 8.9, 3, 1, 0.9), FUR, { c2: FURD }); put(bf[1], panel(9, 6, 7, 4, 1, 0.9, 2.8), FURD, { c2: 0x150f0a });
+    b = B.spine;
+    put(b, pkLathe([6.4, -0.6, 5.9, 2.5, 6.0, 5, 6.8, 8.2], 10, 5), SK, { s: [1, 1, 0.86], c2: SKD });
+    put(b, sph(1, 8, 5), SKL, { p: [0, 3, 3.6], s: [4.8, 3.6, 2.6], c2: SK });                                 // pot belly
+    put(b, ring(6.3, 0.6, 10, 3), ROPE, { p: [0, 5.2, 0], r: [0, 0, 0.12], s: [1, 1, 0.86] });
+    b = B.chest;
+    put(b, pkLathe([6.6, 0, 7.8, 3, 8.5, 7, 7.9, 10, 5.4, 12.4, 3.2, 13.8], 12, 10), LE, { s: [1, 1, 0.86], c2: LED });
+    patch(b, -3.6, 7.6, 6.9, 5, 4.4, -0.3, P3, 0.1); patch(b, 3.4, 4.2, 6.9, 4.6, 3.6, 0.3, P1, -0.15); patch(b, 3.8, 9.6, 6.3, 3.6, 3, 0.35, P2, 0.2);
+    patch(b, 7.4, 6, 0.5, 5, 4, HP, P1, 0.1); patch(b, -7.5, 5, -0.5, 5.4, 4.6, -HP, P3, 0);
+    for (i = 0; i < 4; i++) put(b, box(1.6, 0.3, 0.4), ST, { p: [0, 3 + i * 2.2, 7.5 - (i > 2 ? 0.8 : 0)], r: [0, 0, i % 2 ? 0.6 : -0.6] });
+    put(b, ring(8.4, 0.7, 12, 3), LED, { p: [0, 6.6, 0], r: [0, 0, -0.7], s: [1, 1, 0.86] });                  // bandolier
+    for (i = 0; i < 3; i++) put(b, cone(0.7, 2.8, 4), BN, { p: [-3.6 + i * 2.6, 9.2 - i * 2.1, 7.6], r: [PI, 0, 0], c2: BND, flat: true });
+    put(b, sph(1, 10, 7), FUR, { p: [0, 9.5, -5.4], s: [8.2, 8.2, 6.2], c2: FURD });                            // quilled hump
+    for (i = 0; i < 44; i++) {
+      j = i % 7; k = (i - j) / 7; yw = (j - 3) / 3 * 1.15 + (k % 2 ? 0.18 : 0); el = 0.15 + k * 0.33 + (j % 2) * 0.1;
+      a = 9.5 + ((i * 7) % 5) * 1.5 + (k < 3 ? 3.5 : 0);
+      crSpike(b, -sin(el) * sin(yw) * 6.2, 9.5 + cos(el) * 7.4, -5.4 - sin(el) * cos(yw) * 5.4, yw, el + 0.25, a, 0.62, QLT, { c2: QL });
+    }
+    for (sx = -1; sx <= 1; sx += 2) { put(b, sph(3.9, 8, 6), SK, { p: [sx * d.shW, d.chest - 2.6, 0], c2: SKD }); put(b, dome(4.4, 8, 3), sx > 0 ? P1 : P3, { p: [sx * (d.shW + 0.3), d.chest - 2.2, 0], r: [0, 0, -sx * 0.4], s: [1.1, 0.8, 1.15] }); }
+    // head: big, wide, bat ears, hooked nose, stitched leather cap
+    b = B.head;
+    put(b, cyl(2.3, 2.8, 2.6, 7), SKD, { p: [0, 0.4, 0] });
+    put(b, sph(5.0, 12, 9), SK, { p: [0, 5.4, 0.8], s: [1.12, 0.92, 1.02], c2: SKD });
+    put(b, sph(5.15, 10, 4, 0, TAU, 0, 1.25), LE, { p: [0, 5.6, 0.4], r: [-0.3, 0, 0], s: [1.13, 0.95, 1.04], c2: LED });   // cap
+    put(b, box(0.5, 0.5, 9), ST, { p: [0, 10.4, -0.6], r: [0.1, 0, 0] });
+    patch(b, -3.4, 8.8, 2.6, 3.4, 2.6, -0.4, P3, 0.3);
+    put(b, horn([[0, 5.6, 4.6], [0, 5.0, 8.4], [0, 2.6, 10.6]], 1.6, 0.45, 6, 6), SKD, { c2: SK });            // hooked nose
+    put(b, box(6.4, 0.9, 1.2), BLK, { p: [0, 2.3, 4.7] });                                                     // wide mouth
+    put(b, sph(1, 8, 5), SK, { p: [0, 1.4, 3.4], s: [3.6, 1.6, 2.6], c2: SKD });
+    for (i = 0; i < 5; i++) put(b, cone(0.45, 1.4 + (i % 2) * 0.6, 4), ST, { p: [-2.4 + i * 1.2, 2.2 + (i % 2 ? 0.5 : -0.1), 5.25], r: [i % 2 ? 0 : PI, 0, 0], flat: true });
+    for (sx = -1; sx <= 1; sx += 2) {
+      put(b, sph(1.45, 7, 5), EYE, { p: [sx * 2.6, 6.2, 4.75], s: [1, 1, 0.6], g: 1.6 });
+      put(b, sph(0.55, 5, 3), BLK, { p: [sx * 2.5, 6.2, 5.65], s: [0.6, 1.3, 0.5] });
+      put(b, box(3.0, 0.8, 1.2), LED, { p: [sx * 2.7, 7.8, 4.7], r: [0, 0, -sx * 0.4] });
+      put(b, ext([0, -2.4, 3.5, -2.8, 14.5, 4.2, 11, 4.6, 6, 3.4, 0, 2.6], 0.6, 0.15), SK, { p: [sx * 4.6, 5.4, -0.2], r: [0, sx > 0 ? 0.5 : PI - 0.5, sx > 0 ? 0.3 : -0.3], c2: SKD });   // huge ears
+      put(b, ext([1, -1.4, 3.5, -1.8, 11.6, 3.6, 6, 2.2, 1, 1.6], 0.2, 0), 0xb0705a, { p: [sx * 4.7, 5.4, 0.25], r: [0, sx > 0 ? 0.5 : PI - 0.5, sx > 0 ? 0.3 : -0.3] });
+      put(b, tor(0.9, 0.26, 4, 7), BN, { p: [sx * 11, 6.2, -3.6], r: [0, HP, 0] });
+    }
+    for (i = 0; i < 7; i++) crSpike(b, (i % 3 - 1) * 2.2, 9.2 - (i > 3 ? 2.4 : 0), -2.4 - (i > 3 ? 2 : 0), (i % 3 - 1) * 0.5, 0.75 + (i > 3 ? 0.5 : 0), 7 + (i % 2) * 2.5, 0.5, QLT, { c2: QL });   // quill mohawk
+    for (i = 0; i < 2; i++) {
+      S = i ? 'R' : 'L'; sx = i ? -1 : 1;
+      b = B['arm' + S];
+      put(b, pkLimb(d.ua, [3.0, 3.3, 2.6, 2.2], 8, 5), SK, { c2: SKD });
+      put(b, ring(3.1, 0.4, 8, 3), ROPE, { p: [0, -5, 0] });
+      b = B['fore' + S];
+      put(b, sph(2.5, 6, 4), SKD, {});
+      put(b, pkLimb(d.fa, [2.5, 2.9, 2.3, 1.9], 8, 5), SKL, { c2: SK });
+      put(b, pkLimb(6, [3.0, 3.2, 2.8], 8, 3), sx > 0 ? P2 : P1, { p: [0, -3.5, 0], c2: LED });
+      for (j = 0; j < 3; j++) put(b, box(0.3, 1.0, 0.4), ST, { p: [-sx * 1.2, -4.6 - j * 1.6, 2.9], r: [0, 0, j % 2 ? 0.6 : -0.6] });
+      b = B['hand' + S];
+      pkGrip(b, sx, SK, SKD, { s: 1.0, k: SKL });
+      b = B['leg' + S];
+      put(b, pkLimb(d.ul, [4.3, 4.6, 3.8, 3.2], 8, 5), sx > 0 ? P2 : LE, { c2: LED });
+      patch(b, sx * 1.5, -6, 4.2, 3.6, 3.4, sx * 0.3, sx > 0 ? P3 : P1, 0.15);
+      b = B['shin' + S];
+      put(b, sph(3.3, 6, 4), P1, { p: [0, 0, 0.8] });
+      put(b, pkLimb(d.ll, [2.9, 3.2, 2.5, 2.1], 8, 5), SK, { c2: SKD });
+      put(b, pkLimb(5, [2.8, 3.0, 2.6], 8, 3), FUR, { p: [0, -d.ll + 5.6, 0], c2: FURD });
+      put(b, ring(2.8, 0.36, 8, 3), ROPE, { p: [0, -d.ll + 3.2, 0], r: [0, 0, 0.2] });
+      crFoot(B['foot' + S], SK, SKD, BND, -4.0, 2.5, 7.5, 3);
+    }
+    // crude short bow: crooked branch limbs, sinew wrap, bone tips; the arrow is one of its own quills
+    b = bone(D, 'bow', 'handL', 0, -2.7, 0.3); b.rot = [HP, 0, 0];
+    put(b, cyl(1.4, 1.4, 6.6, 7), LE, { c2: LED });
+    for (i = 0; i < 4; i++) put(b, ring(1.46, 0.3, 6, 3), i % 2 ? LED : ROPE, { p: [0, -2.4 + i * 1.6, 0], r: [0, 0, 0.25] });
+    for (sx = -1; sx <= 1; sx += 2) {
+      put(b, horn([[0, sx * 2.8, 0.3], [sx * 0.6, sx * 9, 2.6], [-sx * 0.5, sx * 16, 1.0], [0, sx * 22, -3.4], [0, sx * 24, -5.2]], 1.45, 0.6, 10, 6), WD, { c2: sx > 0 ? WDD : undefined, s: [1.2, 1, 1] });
+      put(b, sph(1.3, 5, 4), WDD, { p: [sx * 0.6, sx * 9, 2.7] });                                             // knot
+      put(b, ring(1.2, 0.4, 6, 3), ROPE, { p: [0, sx * 15, 1.3] });
+      put(b, cone(0.8, 3.4, 5), BN, { p: [0, sx * 25.6, -4.6], r: [sx > 0 ? 0.6 : PI - 0.6, 0, 0], c2: BND });
+    }
+    put(b, cone(0.5, 3.4, 4), BN, { p: [0.4, 12, 1.2], r: [PI, 0, 0.3], flat: true }); put(b, box(0.3, 4.6, 1.3), 0x7a2a1c, { p: [-0.6, 12.6, 1.0], r: [0.6, 0, -0.2] });
+    b = bone(D, 'strT', 'bow', 0, 24, -5.2); b.shadow = false; put(b, cyl(0.26, 0.26, 1, 4), 0xe6dcc0, { p: [0, -0.5, 0], g: 0.2 });
+    b = bone(D, 'strB', 'bow', 0, -24, -5.2); b.shadow = false; put(b, cyl(0.26, 0.26, 1, 4), 0xe6dcc0, { p: [0, 0.5, 0], g: 0.2 });
+    b = bone(D, 'arrow', 'bow', 0.9, 0.4, -5.2, 2); b.shadow = false;
+    put(b, cone(0.5, 25, 5), QL, { p: [0, 0, 12.5], r: [-HP, 0, 0], c2: QLT }); put(b, cone(0.55, 6, 5), QLT, { p: [0, 0, 23], r: [HP, 0, 0], g: 0.25 });
+    for (j = 0; j < 2; j++) put(b, ext([0, -2.2, 1.1, -1.6, 1.1, 1.4, 0, 2.2], 0.14, 0), 0x7a2a1c, { p: [0, 0, 3.2], r: [HP, j * HP + 0.4, 0], g: 0.2 });
+    bone(D, 'nock', 'bow', 0, 0, -5.2);
+    D.ik = { side: 'R', target: 'nock' };
+    D.bow = { tipY: 24, z: -5.2, pull: 15 };
+    D.drops.push({ bone: 'bow', hand: 'handL', x: 18, z: 4, yaw: 1.2, y: 1.2, flat: 1 });
+    D.sprites.push({ bone: 'head', p: [0, 6.2, 6.4], s: 9, col: EYE, op: 0.3 });
+    D.sock = [0.9, 0.4, 20]; D.fxBase = 0xd9c7a3;
+    return finalize(D);
+  }
+
+  /* ── Gravemaw Warlord (elite): towering horned beast-lord in rusted plate over fur ── */
+  function buildWarlord() {
+    var IR = 0x5c524c, IRD = 0x2c2624, IRL = 0x8a8078, RU = 0x74432a, RUD = 0x3e2416, FUR = 0x3d2b1d, FURD = 0x1a110b, FURL = 0x5e452b, HIDE = 0x5c4638, BN = 0xddd3b0, BND = 0x8e8262,
+      HN = 0x2a2420, HNL = 0xb9aa88, EM = 0xff6a1e, EMH = 0xffb347, BLK = 0x0a0908, LE = 0x3c2a1c, LED = 0x1e140c, WD = 0x3a281a, RED = 0x5e1a12;
+    var D = newDef({ ul: 20, ll: 18.5, fh: 6, spine: 10, chest: 22, neck: 1, shW: 18.5, legX: 8, ua: 17, fa: 16 });
+    var B = skeleton(D), d = D.dims, i, j, sx, S, b, k, a, par;
+    D.sty = { stride: 0.72, knee: 1.15, lean: 0.2, bounce: 1.9, arm: 0.5, back: 12, run: 1, head: 1.12 };
+    B.spine.rot = [0.12, 0, 0]; B.head.rot = [-0.04, 0, 0];
+    function tufts(bn, n, R, y, zs, len, o) { for (var q = 0; q < n; q++) { var an = (q + 0.5) / n * TAU; crTuft(bn, sin(an) * R, y, cos(an) * R * zs, an + PI, PI - 0.25, len + (q % 3), 2.6, q % 2 ? FUR : FURL, FURD); } }
+    b = B.hips;
+    put(b, pkLathe([0.01, -5.5, 9.5, -4.6, 11.4, -1.5, 12.2, 3, 11.8, 5.5], 12), FUR, { s: [1, 1, 0.82], c2: FURD });
+    tufts(b, 14, 12.4, 0, 0.82, 7);
+    put(b, cyl(12.8, 12.8, 3.6, 14), LE, { p: [0, 4.6, 0], s: [1, 1, 0.84], c2: LED });
+    pkRivets(b, 12, 13, 4.6, 0.84, 0.9, IRD, { m: 1 });
+    crSkull(b, mat4([0, 3.6, 11.4], [0.1, 0, 0]), 1.25, BN, BND, EM, 1.2);                                      // skull buckle
+    for (sx = -1; sx <= 1; sx += 2) {
+      put(b, taper(3, 13, 10, 1, 1.25), RU, { p: [sx * 12.6, -3.6, 0], r: [0, 0, sx * 0.2], m: 0.6, c2: RUD }); // rust tassets
+      put(b, taper(3.2, 2, 10.6, 1, 1), IRD, { p: [sx * 13.6, -9.6, 0], r: [0, 0, sx * 0.2], m: 0.8 });
+      for (j = -1; j <= 1; j++) crSpike(b, sx * 14.2, -4 + j * 3.6, j * 3, -sx * HP, HP, 3.6, 1.2, IRD, { m: 0.9 });
+      crSkull(b, mat4([sx * 9.5, -2.5, 8.6 - (sx > 0 ? 0 : 1)], [0.2, sx * 0.6, sx * 0.15]), 0.95, BN, BND);   // hip trophies
+      put(b, box(0.7, 5, 0.7), LED, { p: [sx * 9.3, 2.2, 8.9] });
+    }
+    crSkull(b, mat4([5, -7.5, 9.6], [0.3, 0.3, -0.2]), 0.8, BND, 0x6a6048);
+    var tb = chain(D, 'tab', 'hips', 0, 3.4, 10.6, [13, 13], 'front', { amp: 0.7 });
+    put(tb[0], panel(10, 10.5, 13.4, 3, 1, -0.8), HIDE, { c2: LE }); put(tb[1], panel(10.5, 7.5, 13, 4, 1, -0.8, 4.4), LE, { c2: LED });
+    put(tb[0], ext([0, -4, 3, -1, 2, 3.4, -2, 3.4, -3, -1], 0.5, 0), RED, { p: [0, -7, 0.3] });
+    for (sx = -1; sx <= 1; sx += 2) put(tb[1], cone(0.9, 3.6, 4), BN, { p: [sx * 3, -8.6, 0.4], r: [PI, 0, 0], flat: true });
+    b = B.spine;
+    put(b, cyl(10.6, 11.4, 6, 14), FUR, { p: [0, 3, 0], s: [1, 1, 0.82], c2: FURD });
+    put(b, cyl(11.6, 10.8, 5, 14), RU, { p: [0, 7.6, 0.4], s: [1, 1, 0.84], m: 0.6, c2: RUD });
+    put(b, ring(11.5, 0.6, 14, 4), IRD, { p: [0, 5.2, 0.4], s: [1, 1, 0.84], m: 0.9 });
+    tufts(b, 10, 11.2, 2.5, 0.82, 5);
+    for (i = 0; i < 3; i++) put(b, taper(6, 3, 1.4, 0.8, 1), i % 2 ? IRD : IR, { p: [0, 1.6 + i * 3, -9.2], m: 0.8 });
+    // chest: fur bulk, rusted breastplate, crossed spiked harness with skull trophies, mane
+    b = B.chest;
+    put(b, sph(1, 16, 10), FUR, { p: [0, 10.5, -0.4], s: [17.4, 13, 13], c2: FURD });
+    put(b, sph(1, 14, 8, 0, PI), RU, { p: [0, 10.2, 1.4], s: [14.6, 11.4, 13.8], m: 0.65, c2: RUD });     // breastplate (front half)
+    put(b, taper(1.8, 13, 1.6, 0.5, 1), IRD, { p: [0, 9.6, 13.6], r: [0.1, 0, 0], m: 0.9 });
+    for (sx = -1; sx <= 1; sx += 2) {
+      put(b, ring(16.2, 1.3, 16, 4), LE, { p: [0, 10.5, 0.4], r: [0, 0, sx * 0.72], s: [1, 1, 0.84], c2: LED });
+      for (i = 0; i < 4; i++) { a = -0.5 + i * 0.34; crSpike(b, sx * (4 + i * 3.2) * (1), 18.6 - i * 3.6 + 0.6, 12.6 - i * 0.5, 0, -HP + 0.2, 3.6, 1.2, IRD, { m: 0.9 }); }
+      put(b, ext([0, 0, 3.4, 2, 2.6, 7, 0, 5], 0.5, 0), RUD, { p: [sx * 6, 3.4, 13.1], r: [0, sx > 0 ? 0 : PI, 0], m: 0.5 });   // plate gashes / rust
+      crSkull(b, mat4([sx * 9.6, 10.6, 11.2], [0.1, sx * 0.55, sx * 0.2]), 0.85, BN, BND);
+      for (i = 0; i < 5; i++) {   // mane over the shoulders and down the back
+        k = sx * (2.6 + i * 3.4);
+        put(b, sph(4.8, 6, 4), i % 2 ? FUR : FURL, { p: [k, 21 - i * 1.0, -6.4 + i * 1.2], s: [1, 0.85, 1], c2: FURD, flat: true });
+        crTuft(b, k, 18 - i * 0.8, -11 + i * 1.3, sx * i * 0.2, 2.3, 8, 2.8, FURL, FURD);
+        crTuft(b, k * 0.9, 11 - i * 0.5, -12.6 + i * 1.2, sx * i * 0.2, 2.6, 7, 2.6, FUR, FURD);
+        crTuft(b, k, 23.4 - i * 1.2, -4 + i, sx * i * 0.25, 0.9, 6, 2.2, FURL, FUR);
+      }
+    }
+    crSkull(b, mat4([0, 15.6, 13.4], [0.05, 0, 0]), 1.15, BN, BND, EM, 1.0);
+    put(b, cyl(8, 11.5, 3.4, 12), IRD, { p: [0, 20.6, 0.6], m: 0.8 });                                          // gorget
+    for (i = 0; i < 5; i++) crSpike(b, 0, 20 - i * 4, -13 - sin(i / 4 * PI) * 1.5, 0, 1.1 + i * 0.12, 7.5 - i * 0.6, 1.7, BN, { c2: BND });   // bone spines through the mane
+    // spiked rusted pauldrons
+    for (i = 0; i < 2; i++) {
+      S = i ? 'R' : 'L'; sx = i ? -1 : 1;
+      b = bone(D, 'pad' + S, 'chest', sx * d.shW, d.chest - 1.5, 0);
+      put(b, dome(10.6, 12, 4), RU, { p: [sx * 1.5, 1, 0], r: [0, 0, -sx * 0.32], s: [1.12, 0.86, 1.2], m: 0.65, c2: RUD });
+      put(b, dome(8.6, 12, 3), IR, { p: [sx * 7, -2.6, 0], r: [0, 0, -sx * 0.85], s: [1.05, 0.8, 1.12], m: 0.8, c2: IRD });
+      put(b, tor(10.4, 0.8, 4, 10, PI), IRD, { p: [sx * 1.5, 1, 0], r: [0, HP, -sx * 0.32], s: [1.0, 0.9, 1.14], m: 0.9 });
+      crSpike(b, sx * 1.5, 8.6, 0, 0, 0, 11, 2.6, IRD, { m: 0.9, n: 5, c2: IR }); crSpike(b, sx * 7, 6.4, 0, -sx * HP, 0.7, 9, 2.2, IRD, { m: 0.9, n: 5 });
+      crSpike(b, sx * 3, 6.4, 6, 0, -0.5, 6.5, 1.8, IRD, { m: 0.9 }); crSpike(b, sx * 3, 6.4, -6, 0, 0.5, 6.5, 1.8, IRD, { m: 0.9 });
+      pkRivets(b, 5, 9.6, 2, 1.15, 0.8, IRL, { m: 1, a0: sx > 0 ? 0.3 : PI + 0.3, arc: 2.5 });
+      tufts(b, 5, 8.6, -3, 1, 5);
+    }
+    // head: horned beast skull-face
+    b = B.head;
+    put(b, cyl(6, 8, 4, 10), FURD, { p: [0, 0.6, -0.4] });
+    put(b, sph(6.2, 12, 9), FUR, { p: [0, 7.4, -0.4], s: [1.05, 1, 1.1], c2: FURD });
+    put(b, sph(1, 12, 8), BN, { p: [0, 8.4, 2.6], s: [5.6, 4.9, 5.2], c2: BND });                               // bone face-plate
+    put(b, horn([[0, 7.8, 3], [0, 6.2, 9], [0, 4.6, 13], [0, 4.2, 14.6]], 4.5, 2.5, 7, 8), BN, { s: [1, 0.82, 1], p: [0, 1.2, 0], c2: BND });   // long bone muzzle
+    put(b, horn([[0, 3.2, 1], [0, 1.6, 7.5], [0, 1.4, 12.4]], 3.6, 1.9, 6, 8), FURD, { s: [1, 0.62, 1], p: [0, 0.8, 0] });                       // lower jaw
+    put(b, box(8.6, 1.8, 2.4), BND, { p: [0, 10.2, 6.6], r: [0.3, 0, 0] });                                     // heavy brow
+    for (sx = -1; sx <= 1; sx += 2) put(b, sph(0.8, 5, 3), BLK, { p: [sx * 1.1, 5.6, 14.2], s: [1, 0.8, 0.8] });
+    for (sx = -1; sx <= 1; sx += 2) {
+      put(b, sph(1.8, 6, 4), BLK, { p: [sx * 2.9, 8.6, 6.9], s: [1.1, 0.9, 0.6] });
+      put(b, sph(1.05, 6, 4), EM, { p: [sx * 2.9, 8.6, 7.45], g: 2.2 });
+      put(b, horn([[sx * 4.6, 11, -0.5], [sx * 12.5, 12.5, -1.5], [sx * 18.5, 17, 1.5], [sx * 19, 24.5, 7], [sx * 15.5, 29.5, 11]], 3.7, 0.3, 12, 8), HN, { c2: HNL });   // great horns
+      for (j = 0; j < 3; j++) put(b, ring(3.4 - j * 0.45, 0.5, 8, 3), IRD, { p: [sx * (7 + j * 3.2), 11.6 + j * 0.5, -0.8 - j * 0.3], r: [0, 0, HP - sx * 0.2], m: 0.9 });
+      put(b, horn([[sx * 4.6, 4, 3], [sx * 7.5, 2.6, 6], [sx * 8, 3.6, 10]], 1.6, 0.2, 6, 6), BN, { c2: BND });                                                           // cheek tusks
+      for (j = 0; j < 3; j++) put(b, cone(0.6, 2.2, 4), BN, { p: [sx * (1.5 + j * 0.7), 3.4 + j * 0.5, 12.6 - j * 2.4], r: [PI, 0, 0], flat: true });                      // fangs
+      put(b, ext([0, -1.6, 2, -2, 7, 1.6, 2, 2], 0.6, 0.1), FUR, { p: [sx * 5.6, 8, -2.6], r: [0, sx > 0 ? 0.7 : PI - 0.7, sx > 0 ? -0.2 : 0.2], c2: FURD });
+      for (j = 0; j < 4; j++) crTuft(b, sx * (2 + j * 1.4), 10 - j * 2.6, -5.4, sx * 0.3, 2.2, 7, 2.4, j % 2 ? FUR : FURL, FURD);
+    }
+    for (j = 0; j < 4; j++) crTuft(b, 0, 13 - j * 1.6, -2 - j * 1.6, 0, 0.7 + j * 0.3, 6, 2.4, FURL, FURD);
+    for (i = 0; i < 2; i++) {
+      S = i ? 'R' : 'L'; sx = i ? -1 : 1;
+      b = B['arm' + S];
+      put(b, pkLimb(d.ua, [6.4, 7.2, 6.2, 5.4], 10, 6), FUR, { c2: FURD });
+      tufts(b, 6, 6.4, -8, 1, 4);
+      put(b, ring(6.6, 0.9, 10, 4), IRD, { p: [0, -6, 0], m: 0.9 });
+      b = B['fore' + S];
+      put(b, sph(5.6, 8, 6), IR, { m: 0.8, c2: IRD });
+      crSpike(b, 0, 0.5, -4.6, 0, HP + 0.3, 6.5, 2, IRD, { m: 0.9 });
+      put(b, pkLimb(d.fa, [5.6, 6.8, 6.2, 5.0], 12, 6), RU, { m: 0.6, c2: RUD });
+      put(b, ring(6.7, 0.6, 12, 3), IRD, { p: [0, -3.4, 0], m: 0.9 }); put(b, ring(5.4, 0.6, 12, 3), IRD, { p: [0, -d.fa + 2.4, 0], m: 0.9 });
+      for (j = 0; j < 3; j++) crSpike(b, sx * 6, -4.5 - j * 3.2, 0, -sx * HP, HP, 4.4, 1.3, IRD, { m: 0.9 });
+      b = B['hand' + S];
+      pkGrip(b, sx, IR, IRD, { s: 1.6, m: 0.9, gy: -3.6, gz: 0.4, cr: 4.4, k: RU });
+      b = B['leg' + S];
+      put(b, pkLimb(d.ul, [7.6, 8.2, 6.8, 5.6], 10, 6), FUR, { c2: FURD });
+      tufts(b, 6, 7.2, -9, 1, 5);
+      put(b, taper(7.6, 11, 2, 1.2, 1), RU, { p: [0, -7, 6.6], r: [-0.08, 0, 0], m: 0.6, c2: RUD });
+      crSpike(b, 0, -5, 7.8, 0, -HP, 3.4, 1.2, IRD, { m: 0.9 });
+      b = B['shin' + S];
+      put(b, sph(6, 8, 6), IR, { p: [0, 0, 1], m: 0.8, c2: IRD });
+      crSpike(b, 0, 1, 6, 0, -1.0, 5.5, 1.8, IRD, { m: 0.9 });
+      put(b, pkLimb(d.ll - 3, [5.6, 6.4, 5.4, 4.6], 12, 5), RU, { p: [0, -1, 0], m: 0.6, c2: RUD });
+      put(b, ring(6.3, 0.6, 12, 3), IRD, { p: [0, -4, 0], m: 0.9 });
+      tufts(b, 7, 4.8, -d.ll + 4.5, 1, 5);
+      // cloven hoof
+      b = B['foot' + S];
+      put(b, cyl(4.4, 5.2, 3, 8), FUR, { p: [0, -0.4, 0], c2: FURD });
+      for (j = -1; j <= 1; j += 2) { put(b, sph(1, 8, 5), 0x16110e, { p: [j * 2.0, -4.6, 2.6], s: [2.3, 2.6, 4.8] }); put(b, cone(2.2, 3.6, 5), 0x16110e, { p: [j * 2.0, -5.4, 7.4], r: [HP, 0, 0], s: [1, 1, 0.8] }); }
+      put(b, sph(1, 6, 4), 0x16110e, { p: [0, -4.4, -2.4], s: [3.2, 2.4, 2.6] });
+    }
+    // ragged pelt cape
+    var cw = [30, 34, 36, 30], cp = chain(D, 'cape', 'chest', 0, 17.6, -12.6, [17, 17, 15], 'back', { rest: 0.1, stream: 0.7 });
+    for (i = 0; i < 3; i++) {
+      put(cp[i], panel(cw[i], cw[i + 1], i === 2 ? 15 : 17.4, 8, 2, 5 + i * 0.6, i === 2 ? 8 : 0), i % 2 ? FURD : FUR, { c2: i === 2 ? 0x0e0906 : (i % 2 ? FUR : FURD) });
+      for (j = 0; j < 5; j++) crTuft(cp[i], (j - 2) * cw[i] * 0.2, -4 - (j % 2) * 5, 2.5 - abs(j - 2) * 0.2, 0, PI - 0.5, 7, 2.6, FURL, FURD);
+    }
+    put(cp[1], ext([0, -7, 6, -1, 4, 6, 0, 3, -4, 6, -6, -1], 0.3, 0), RED, { p: [0, -8, -0.4] });               // blood-daubed claw mark
+    // jagged double-bit greataxe
+    b = bone(D, 'weapon', 'handR', 0, -3.6, 0.4); b.rot = [HP, 0, 0];
+    put(b, cyl(1.7, 1.9, 74, 8), WD, { p: [0, 15, 0], c2: 0x1e140c });
+    for (i = 0; i < 8; i++) put(b, ring(1.95, 0.42, 6, 3), i % 2 ? LED : LE, { p: [0, -14 + i * 2.5, 0], r: [0, 0, 0.3] });
+    put(b, cone(2.2, 6, 6), IRD, { p: [0, -25, 0], r: [PI, 0, 0], m: 0.9 });
+    put(b, cyl(2.6, 2.6, 16, 8), IRD, { p: [0, 42, 0], m: 0.9 });
+    var AX = [2, -9, 10, -13, 17, -18, 23, -11, 20, -7, 24.5, -2, 21, 1, 24, 6, 19, 9, 22, 15, 14, 14, 9, 10, 2, 8];
+    put(b, ext(AX, 1.6, 0.5), IR, { p: [0, 42, 0], m: 0.85, c2: IRD });
+    put(b, ext(AX, 1.4, 0.4), IR, { p: [0, 42, 0], r: [0, PI, 0], s: [0.78, 0.9, 1], m: 0.85, c2: IRD });
+    put(b, ext([17, -18, 23, -11, 20, -7, 24.5, -2, 21, 1, 24, 6, 19, 9, 22, 15, 18.6, 8, 20.6, 0, 18.4, -9], 2.0, 0), IRL, { p: [0, 42, 0], m: 1 });   // bright chipped edge
+    put(b, ext([4, -6, 12, -8, 14, 0, 10, 6, 4, 4], 2.0, 0), RU, { p: [0, 42, 0], m: 0.4 });
+    put(b, ext([4, -6, 12, -8, 14, 0, 10, 6, 4, 4], 1.8, 0), RU, { p: [0, 42, 0], r: [0, PI, 0], s: [0.78, 0.9, 1], m: 0.4 });
+    for (i = 0; i < 3; i++) put(b, box(1.3, 1.3, 2.4), EM, { p: [5 + i * 3.6, 42 + (i % 2 ? 2 : -2), 0], r: [0, 0, PI / 4], g: 1.3 });   // ember runes
+    put(b, cone(2.6, 12, 6), IRD, { p: [0, 57, 0], m: 0.9 });
+    crSkull(b, mat4([0, 30.5, 2.6], [0, 0, 0]), 0.9, BN, BND);
+    for (i = 0; i < 3; i++) put(b, ring(2.3, 0.6, 6, 3), LE, { p: [0, 32 + i * 1.5, 0] });
+    bone(D, 'grip2', 'weapon', 0, -9.5, 0);
+    D.ik = { side: 'L', target: 'grip2' };
+    D.drops.push({ bone: 'weapon', hand: 'handR', x: -34, z: 4, yaw: 0.45, y: 1.8 });
+    D.sprites.push({ bone: 'head', p: [0, 8.7, 8], s: 15, col: EM, op: 0.55 });
+    D.sprites.push({ bone: 'chest', p: [0, 9, 0], s: 150, col: 0xff4a12, op: 0.11 });                           // elite aura
+    D.sock = [0, 44, 0]; D.fxBase = 0xff7a2a;
+    return finalize(D);
+  }
+
+  /* ── Hollow Seer (elite): gaunt antlered wraith-shaman ── */
+  function buildSeer() {
+    var BN = 0xd8d0b4, BND = 0x8e8465, BNK = 0x5a5340, MO = 0x4d5a36, MOD = 0x262f1c, MOL = 0x748248, BK = 0x4a392a, BKD = 0x21180f, RB = 0x37322a, RBD = 0x15120e, VOID = 0x060706,
+      GH = 0xc4f2e4, GHD = 0x6fb8a8, ROPE = 0x8a7a55, RST = 0x8a3b22, SKN = 0x6f6c5a, SKND = 0x3c3a30, FE = 0x2a2622;
+    var D = newDef({ ul: 22, ll: 20, fh: 4, spine: 9, chest: 15, neck: 3, shW: 8.6, legX: 3.2, ua: 16, fa: 15 });
+    var B = skeleton(D), d = D.dims, i, j, sx, S, b, k, a, ro, pm;
+    D.sty = { stride: 0.5, knee: 0.9, lean: 0.2, bounce: 0.8, arm: 0.3, back: 8, run: 1, robe: 1, head: 1.1 };
+    B.spine.rot = [0.14, 0, 0]; B.head.rot = [0.06, 0, 0];
+    function charm(bn, x, y, z, len, kind) {   // hanging cord with a bone / feather / tooth
+      put(bn, cyl(0.16, 0.16, len, 3), ROPE, { p: [x, y - len / 2, z] });
+      if (kind === 0) put(bn, cyl(0.5, 0.5, 3.2, 5), BN, { p: [x, y - len - 1, z], r: [0, 0, 0.5], c2: BND });
+      else if (kind === 1) put(bn, ext([0, 0, 1.1, -1.6, 0.6, -5.4, 0, -6.4, -0.6, -5.4, -1.1, -1.6], 0.15, 0), FE, { p: [x, y - len, z], r: [0, 0.6, 0] });
+      else put(bn, cone(0.7, 2.6, 4), BN, { p: [x, y - len - 1, z], r: [PI, 0, 0], flat: true });
+    }
+    b = B.hips;
+    put(b, pkLathe([0.01, -4, 5.4, -3.4, 7.2, -1, 7.5, 2, 6.6, 4], 12), RB, { s: [1, 1, 0.86], c2: RBD });
+    put(b, ring(7.7, 0.7, 12, 4), ROPE, { p: [0, 2.6, 0], r: [0, 0, 0.08], s: [1, 1, 0.88] });
+    for (i = 0; i < 9; i++) { a = (i / 9) * TAU + 0.35; charm(b, sin(a) * 8, 2.4, cos(a) * 7, 3 + (i % 3) * 2, i % 3); }
+    crSkull(b, mat4([-6.6, -1.2, 5.2], [0.2, -0.8, 0]), 0.6, BN, BND);
+    // ragged robe skirt: bark outer, moss streaks, split at the front, torn hem
+    var sk = chain(D, 'sk', 'hips', 0, 1.2, 0, [14.5, 14.5, 14], 'skirt');
+    var sr = [7.4, 9.6, 11.8, 13.6], sc = [RB, 0x2e2a23, 0x24201a, RBD], fa = [0, 0.05, 0.1, 0.16], SL = 0.42;
+    for (i = 0; i < 3; i++) {
+      ro = { a0: fa[i], a1: fa[i + 1], F: 5, n: 30, ny: 2, t0: SL, tl: TAU - SL * 2, ph: 0.9, hem: i === 2 ? 6.5 : 0 };
+      put(sk[i], robe(sr[i], sr[i + 1], 14.7, ro), sc[i], { c2: sc[i + 1], s: [1, 1, 0.9] });
+      put(sk[i], robe(sr[i], sr[i + 1], 14.7, { a0: fa[i], a1: fa[i + 1], F: 5, ph: 0.9, n: 5, ny: 2, t0: 1.9, tl: 0.7, off: 0.2, hem: i === 2 ? 5 : 0 }), MO, { c2: MOD, s: [1, 1, 0.9] });
+      put(sk[i], robe(sr[i], sr[i + 1], 14.7, { a0: fa[i], a1: fa[i + 1], F: 5, ph: 0.9, n: 4, ny: 2, t0: 3.9, tl: 0.5, off: 0.2, hem: i === 2 ? 7 : 0 }), BK, { c2: BKD, s: [1, 1, 0.9] });
+      put(sk[i], robe(sr[i] - 0.8, sr[i + 1] - 1.2, 14.7, { a0: 0.02, a1: 0.04, F: 9, n: 8, ny: 1, t0: -SL - 0.1, tl: SL * 2 + 0.2 }), VOID, { s: [1, 1, 0.9] });   // black hollow behind the split
+    }
+    for (i = 0; i < 6; i++) { a = 0.9 + i * 0.85; charm(sk[1], sin(a) * 11.2, -1 - (i % 2) * 4, cos(a) * 10.2, 4 + (i % 3), i % 3); }
+    // spine: bare vertebrae in a hollow, rag wraps
+    b = B.spine;
+    put(b, cyl(3.4, 4.6, 9.4, 8), VOID, { p: [0, 4.4, -0.4] });
+    for (i = 0; i < 4; i++) { put(b, cyl(1.7, 1.7, 1.6, 6), BN, { p: [0, 1 + i * 2.5, -2.6], c2: BND }); crSpike(b, 0, 1 + i * 2.5, -3.6, 0, HP, 2.6, 0.7, BND); }
+    put(b, robe(5.4, 7.2, 8.6, { a0: 0.03, a1: 0.1, F: 5, n: 14, ny: 1, t0: 0.9, tl: TAU - 1.8, hem: 2.4 }), BK, { p: [0, 9.4, 0], s: [1, 1, 0.82], c2: BKD });
+    put(b, ring(5.6, 0.5, 10, 3), ROPE, { p: [0, 6.8, 0], r: [0.1, 0, 0.1], s: [1, 1, 0.84] });
+    // chest: exposed ribcage round a dark hollow with a faint ghost-light inside; moss mantle over the shoulders
+    b = B.chest;
+    put(b, sph(1, 10, 7), VOID, { p: [0, 6.6, 0], s: [6.2, 7.4, 4.6] });
+    put(b, sph(1.9, 7, 5), GH, { p: [0, 7, 1.0], g: 1.3 });
+    put(b, cyl(1.5, 1.5, 15, 6), BN, { p: [0, 7, -4.6], c2: BND });
+    put(b, taper(2.0, 9, 1.1, 1.5, 1), BN, { p: [0, 8.4, 5.6], r: [0.12, 0, 0], c2: BND });                     // sternum
+    for (i = 0; i < 5; i++) for (sx = -1; sx <= 1; sx += 2) {
+      k = 7.4 - abs(i - 1.6) * 0.75;
+      put(b, arcRing(k, 0.62, 9, sx > 0 ? -HP : HP + 0.22, PI - 0.22), BN, { p: [0, 2.6 + i * 2.5, 0], r: [sx * 0.0, 0, sx * 0.12], s: [1, 1, 0.76], c2: BND });
+    }
+    put(b, robe(9.6, 12.6, 9, { a0: 0.04, a1: 0.14, F: 6, n: 26, ny: 2, t0: 0.8, tl: TAU - 1.6, hem: 5.5 }), MO, { p: [0, 15.6, -0.6], s: [1.12, 1, 0.9], c2: MOD });   // mantle
+    put(b, robe(6.2, 9.8, 3.2, { a0: 0.02, a1: 0.06, F: 6, n: 20, ny: 1 }), MOL, { p: [0, 17.4, -0.4], s: [1.1, 1, 0.9], c2: MO });
+    for (i = 0; i < 9; i++) { a = 1.0 + i * 0.54; crTuft(b, sin(a) * 12.6, 9.6 - (i % 3), cos(a) * 10 - 0.6, 0, PI, 4 + (i % 3) * 2.2, 0.9, MOL, MOD); }   // hanging lichen
+    for (sx = -1; sx <= 1; sx += 2) { charm(b, sx * 6.4, 13.6, 6.4, 5, sx > 0 ? 0 : 2); put(b, sph(1, 6, 4), MOL, { p: [sx * 8.6, 16, -1.5], s: [3.6, 1.8, 4], c2: MO, flat: true }); }
+    put(b, tor(4.6, 0.3, 3, 10, PI), ROPE, { p: [0, 14.8, 6.2], r: [0.5, 0, PI] });
+    for (i = 0; i < 3; i++) put(b, cone(0.7, 2.6, 4), BN, { p: [(i - 1) * 2.6, 10.6 + abs(i - 1) * 1.3, 8.0], r: [PI - 0.3, 0, 0], flat: true });
+    // back cloak strips
+    for (i = 0; i < 2; i++) {
+      S = i ? 'R' : 'L'; sx = i ? -1 : 1;
+      var ct = chain(D, 'ct' + S, 'chest', sx * 4.6, 10.6, -7.6, [20, 19], 'back', { rest: 0.2, amp: 1.3, stream: 0.42 });
+      put(ct[0], panel(8.6, 9.6, 20.4, 3, 2, 1.2), sx > 0 ? BK : RB, { c2: sx > 0 ? BKD : RBD });
+      put(ct[1], panel(9.6, 6, 19, 5, 2, 1.2, 7), sx > 0 ? BKD : RBD, { c2: VOID });
+      put(ct[0], panel(3, 3.6, 14, 1, 1, 0.3, 0), MO, { p: [sx * 1.6, -3, -0.4], c2: MOD });
+    }
+    // deer-skull mask, hood rags behind, great antlers
+    b = B.head;
+    put(b, cyl(1.3, 1.6, 5.6, 6), BN, { p: [0, -0.6, -0.6], c2: BND });
+    put(b, sph(5.6, 12, 7, HP + 1.0, TAU - 2.0), RB, { p: [0, 6.4, -1.0], s: [1, 1.1, 1.12], c2: RBD });        // ragged cowl
+    put(b, sph(4.6, 8, 6), VOID, { p: [0, 6.4, -1.4], s: [1, 1.1, 0.95] });
+    put(b, robe(5.6, 7.6, 7, { a0: 0.03, a1: 0.12, F: 5, n: 14, ny: 1, t0: 1.3, tl: TAU - 2.6, hem: 4 }), RB, { p: [0, 4.2, -1.0], c2: RBD });
+    put(b, sph(1, 10, 7), BN, { p: [0, 7.2, 1.6], s: [3.9, 3.9, 4.6], c2: BND });                               // cranium
+    put(b, horn([[0, 6.6, 3.6], [0, 4.4, 9], [0, 2.2, 13.6], [0, 1.4, 15.6]], 3.3, 1.35, 8, 8), BN, { s: [1, 1, 1], c2: BND });   // long snout
+    put(b, box(1.0, 0.6, 4.6), VOID, { p: [0, 3.0, 13.4], r: [0.42, 0, 0] });                                   // nasal cavity
+    put(b, horn([[0, 2.2, 2.6], [0, 0.4, 8], [0, -0.9, 12.4]], 1.9, 0.9, 5, 6), BND, { s: [1, 0.6, 1], p: [0, 0.6, 0], c2: BNK });   // jaw
+    for (sx = -1; sx <= 1; sx += 2) {
+      put(b, sph(1.9, 8, 6), VOID, { p: [sx * 2.65, 7.4, 4.6], s: [0.8, 1.05, 1] });                            // hollow sockets
+      put(b, sph(0.55, 5, 4), GH, { p: [sx * 2.7, 7.4, 5.2], g: 2.4 });
+      put(b, box(0.5, 0.4, 7), BNK, { p: [sx * 1.9, 3.2, 10.5], r: [0.42, sx * 0.12, 0] });
+      for (j = 0; j < 4; j++) put(b, cone(0.4, 1.3, 4), BN, { p: [sx * (2.0 - j * 0.3), 1.5 - j * 0.5, 9 + j * 1.5], r: [PI, 0, 0], flat: true });
+      put(b, horn([[sx * 2.4, 10, 0], [sx * 6.6, 15.5, -2.6], [sx * 11.6, 22, -2.6], [sx * 14, 29.5, 0], [sx * 13.5, 35, 2.6]], 1.6, 0.4, 12, 6), BN, { c2: BNK });   // main beam
+      put(b, horn([[sx * 3.4, 11.4, -0.4], [sx * 5.2, 13, 4], [sx * 5.4, 16.6, 7.6]], 1.0, 0.25, 6, 5), BN, { c2: BND });                                              // brow tine
+      put(b, horn([[sx * 6.2, 15, -2.4], [sx * 7.6, 20, 1], [sx * 7.2, 25, 3.6]], 1.0, 0.25, 6, 5), BN, { c2: BND });
+      put(b, horn([[sx * 10.6, 20.6, -2.6], [sx * 13.6, 24.5, -6.4], [sx * 14.4, 30, -8]], 1.0, 0.25, 6, 5), BN, { c2: BND });
+      put(b, horn([[sx * 12.6, 24.4, -2], [sx * 17.4, 27, -0.6], [sx * 21, 31.6, 0.6]], 1.0, 0.25, 6, 5), BN, { c2: BND });
+      put(b, horn([[sx * 14, 29.5, 0], [sx * 16.6, 33, 3], [sx * 16.6, 37.5, 5]], 0.8, 0.2, 5, 5), BN, { c2: BND });
+      put(b, sph(1, 6, 4), MOL, { p: [sx * 9, 19, -2.6], s: [2.2, 1.6, 2], c2: MO, flat: true });               // moss on the beam
+      charm(b, sx * 12.2, 22.4, -2.6, 6, sx > 0 ? 1 : 0); charm(b, sx * 18.6, 28.6, 0, 5, 2); charm(b, sx * 7, 22, 2.2, 4, sx > 0 ? 2 : 1);
+    }
+    for (i = 0; i < 2; i++) {
+      S = i ? 'R' : 'L'; sx = i ? -1 : 1;
+      b = B['arm' + S];
+      put(b, sph(2.6, 6, 4), BN, { c2: BND });
+      put(b, pkLimb(d.ua, [1.9, 2.1, 1.6, 1.5], 7, 4), SKN, { c2: SKND });
+      put(b, robe(3.2, 5.4, 11, { a0: 0.04, a1: 0.14, F: 4, n: 12, ny: 1, hem: 5 }), sx > 0 ? BK : RB, { p: [0, 0.6, 0], c2: sx > 0 ? BKD : RBD });   // torn sleeve
+      b = B['fore' + S];
+      put(b, sph(1.9, 6, 4), BN, { c2: BND });
+      put(b, pkLimb(d.fa, [1.6, 1.8, 1.4, 1.2], 7, 4), SKN, { c2: SKND });
+      for (j = 0; j < 4; j++) put(b, ring(1.7 - j * 0.1, 0.36, 6, 3), j % 2 ? ROPE : BK, { p: [0, -6 - j * 1.9, 0], r: [0, 0, j % 2 ? 0.3 : -0.3] });
+      charm(b, sx * 1.6, -11, 0, 4, i);
+      b = B['hand' + S];
+      if (sx < 0) pkGrip(b, sx, BN, BND, { s: 0.95, k: BNK });
+      else {   // open claw: long bone fingers
+        put(b, sph(1.7, 6, 4), BN, { p: [0, -1.6, 0], s: [1.2, 1.2, 0.7], c2: BND });
+        for (j = 0; j < 4; j++) { put(b, cone(0.5, 5.6, 4), BN, { p: [(j - 1.5) * 1.15, -5.4, 0.9], r: [PI - 0.3, 0, (j - 1.5) * 0.14], c2: BND, flat: true }); }
+        put(b, cone(0.5, 4, 4), BN, { p: [-2.2, -2.6, 1.2], r: [PI - 0.6, 0, -0.9], flat: true });
+      }
+      b = B['leg' + S];
+      put(b, pkLimb(d.ul, [2.6, 2.6, 2.0, 1.8], 6, 3), SKND, {});
+      b = B['shin' + S];
+      put(b, sph(2.1, 5, 4), BND, {});
+      put(b, pkLimb(d.ll, [1.8, 2.0, 1.5, 1.3], 6, 3), SKN, { c2: SKND });
+      for (j = 0; j < 3; j++) put(b, ring(1.6, 0.36, 6, 3), BK, { p: [0, -11 - j * 2.2, 0], r: [0, 0, 0.3] });
+      crFoot(B['foot' + S], SKN, SKND, BN, -4.5, 1.9, 7.5, 3);
+    }
+    // bone staff: a long spine topped by a rib-cage lantern holding a pale flame
+    b = bone(D, 'weapon', 'handR', 0, -2.7, 0.4); b.rot = [HP, 0, 0];
+    put(b, horn([[0.6, -36, 0.2], [-0.6, -18, 0.6], [0.2, 0, 0], [1.0, 16, -0.6], [-0.8, 32, 0.6], [0, 46, 0]], 1.25, 1.0, 16, 6), BN, { c2: BNK });
+    for (i = 0; i < 11; i++) put(b, sph(1.7, 6, 3), i % 2 ? BN : BND, { p: [0.2 * sin(i * 1.3), -30 + i * 7.2, 0.2 * cos(i * 1.7)], s: [1, 0.5, 1] });
+    put(b, cyl(1.5, 1.5, 7, 6), BK, { p: [0.2, 0, 0], c2: BKD });
+    for (i = 0; i < 4; i++) put(b, ring(1.6, 0.26, 6, 3), ROPE, { p: [0.2, -2.4 + i * 1.6, 0], r: [0, 0, 0.2] });
+    for (i = 0; i < 6; i++) {
+      a = i / 6 * TAU; k = sin(a); j = cos(a);
+      put(b, horn([[k * 1.2, 45.5, j * 1.2], [k * 5.4, 49, j * 5.4], [k * 5.8, 56, j * 5.8], [k * 2.4, 62.5, j * 2.4]], 0.7, 0.3, 7, 4), BN, { c2: BND });
+    }
+    put(b, ring(1.9, 0.6, 8, 3), BND, { p: [0, 46, 0] });
+    pm = mat4([0, 65.4, 0.6], [0.15, 0, 0]);
+    crSkull(b, pm, 0.75, BN, BND, GH, 1.6);
+    for (sx = -1; sx <= 1; sx += 2) put(b, horn([[sx * 1.6, 66.6, 0], [sx * 4.6, 70, -1], [sx * 6.6, 75, 0.6]], 0.6, 0.15, 5, 4), BN, { c2: BND });
+    charm(b, 1.6, 44, 1.6, 7, 1); charm(b, -1.8, 44, -0.6, 5, 0); charm(b, 0.2, 43, -1.9, 9, 2);
+    b = bone(D, 'flame', 'weapon', 0, 54, 0, 2); b.shadow = false;
+    put(b, sph(2.7, 10, 7), GH, { p: [0, -0.9, 0], s: [1, 1.15, 1], g: 1.0 });
+    put(b, horn([[0, 0.4, 0], [0.5, 3.0, 0.2], [-0.3, 5.4, -0.2], [0.4, 7.6, 0.1]], 2.3, 0.15, 6, 8), GHD, { g: 0.9 });
+    put(b, octa(0.8), 0xf2fff8, { p: [2.6, 2.2, 0.8], s: [0.7, 1.6, 0.7], g: 1.4 }); put(b, octa(0.7), 0xf2fff8, { p: [-2.2, 3.6, -1.4], s: [0.7, 1.6, 0.7], g: 1.4 });
+    put(b, octa(0.5), 0xf2fff8, { p: [1.4, -2.6, -1.6], s: [0.7, 1.6, 0.7], g: 1.4 });
+    D.drops.push({ bone: 'weapon', hand: 'handR', x: -22, z: -6, yaw: -0.5, y: 1.6 });
+    D.sprites.push({ bone: 'flame', p: [0, 0.6, 0], s: 30, col: 0xaef0dc, op: 0.5, fx: 1 });
+    D.sprites.push({ bone: 'handL', p: [0, -4, 0.6], s: 12, col: 0xaef0dc, op: 0.28, fx: 1 });
+    D.sprites.push({ bone: 'chest', p: [0, 7, 2], s: 140, col: 0x7fd8c0, op: 0.1 });                            // ghostly elite aura
+    D.sprites.push({ bone: 'head', p: [0, 7.4, 6.2], s: 12, col: 0xc4f2e4, op: 0.5 });
+    D.sock = [0, 54, 0]; D.fxBase = 0xbfeee0;
+    return finalize(D);
+  }
+
+  var BUILD = { vanguard: buildVanguard, arcanist: buildArcanist, shade: buildShade, lightwarden: buildLightwarden, ranger: buildRanger, blightcaller: buildBlightcaller,
+    mob_raider: buildRaider, mob_stalker: buildStalker, mob_poacher: buildPoacher, elite_warlord: buildWarlord, elite_seer: buildSeer };
+  // creature looks → the player class whose rig and pose code animates them (geometry / def caching stays keyed on the look id)
+  var ANIM_AS = { mob_raider: 'vanguard', mob_stalker: 'shade', mob_poacher: 'ranger', elite_warlord: 'vanguard', elite_seer: 'blightcaller' };
+  var LOOKS = ['mob_raider', 'mob_stalker', 'mob_poacher', 'elite_warlord', 'elite_seer'];
   var DEFS = {};
   function getDef(cls, team) {
     if (!BUILD[cls]) cls = 'vanguard';
+    if (ANIM_AS[cls]) team = 0;   // creatures carry no team colours: one def per look
     var key = cls + (team ? 1 : 0);
     if (!DEFS[key]) { DEFS[key] = BUILD[cls](team ? 1 : 0); DEFS[key].cls = cls; }
     return DEFS[key];
@@ -2218,6 +2863,166 @@
   }
   var MOVES = { vanguard: mvVanguard, shade: mvShade, ranger: mvRanger, arcanist: mvArcanist, lightwarden: mvLightwarden, blightcaller: mvBlightcaller };
 
+  /* ───────────────────────────── creature motions (Spoils of War) ─────────────────────────────
+     Looks listed in ANIM_AS are posed by their family's idle / run / stun code, then get their own posture, walk, auto-attack,
+     ability moves, cast wind-ups and death here.  Unknown abilities fall through to the family's move table. */
+  var CR_DEATH = { mob_raider: 'arcanist', mob_stalker: 'shade', mob_poacher: 'vanguard', elite_warlord: 'vanguard', elite_seer: 'blightcaller' };
+  var CR_DEATH_RATE = { mob_raider: 0.9, mob_stalker: 1, mob_poacher: 1.2, elite_warlord: 0.62, elite_seer: 0.75 };
+  var CR_HOLD = { gore_charge: 0.2, mire_pounce: 0.2 };   // dash moves: hold the travel pose while the charge lasts
+  // idle character + slow walk (creatures stroll at 70–90 u/s: wk = walk weight, fades out as they break into a run)
+  function crPosture(look, A, t, ud, runW, amp, speed) {
+    var sd = ud.seed, st = 1 - runW, wk = runW * sat((165 - speed) / 60), br = sin(t * 1.7 + sd), sl = sin(t * 0.6 + sd * 2), ph = ud.phase, s1 = sin(ph), c2 = cos(2 * ph);
+    switch (look) {
+      case 'mob_raider':      // slouched, knuckles low; shifts its weight and peers about · walk: rolling waddle
+        A[SPINE] += 0.08 * st + 0.04 * br * st; A[HEAD + 1] += 0.3 * sin(t * 0.43 + sd) * st; A[HEAD] += 0.07 * sl * st; A[ROOT + 2] += 0.045 * sl * st; A[ROOTP] += 1.4 * sl * st;
+        A[ARML + 2] += 0.14 * st; A[CHEST] += 0.03 * br; A[FORER] -= 0.45 * st; A[ARMR] -= 0.15 * st;
+        if (wk > 0) { A[ROOT + 2] += 0.1 * s1 * wk; A[ROOTP + 1] -= 1.3 * (0.5 + 0.5 * c2) * wk; A[ROOT] -= 0.07 * wk; A[CHEST + 1] += 0.16 * s1 * wk; A[HEAD + 1] -= 0.14 * s1 * wk; A[SPINE] += 0.06 * wk; }
+        break;
+      case 'mob_stalker':     // low prowl: knees bent, claws held forward, head weaving and tasting the air · walk: hip-swinging stalk
+        crouch(A, 0.16 * st + 0.1 * wk); A[HEAD + 1] += 0.42 * sin(t * 0.9 + sd) * st; A[HEAD + 2] += 0.14 * sin(t * 1.9 + sd) * st; A[HEAD] -= 0.06 + 0.05 * sin(t * 3.1 + sd) * st;
+        A[ARML] -= 0.42 * st + 0.3 * wk; A[ARMR] -= 0.42 * st + 0.3 * wk; A[FOREL] -= 0.55 * st; A[FORER] -= 0.55 * st; A[ARML + 2] += 0.12; A[ARMR + 2] -= 0.12; A[SPINE] += 0.05 * br * st;
+        if (wk > 0) { A[HIPS + 1] += 0.16 * s1 * wk; A[SPINE + 1] -= 0.1 * s1 * wk; A[HEAD + 1] += 0.22 * sin(ph * 0.5) * wk; A[ROOT] -= 0.16 * wk; A[ROOTP + 1] -= 1.0 * wk; }
+        break;
+      case 'mob_poacher':     // twitchy: darting glances, bouncing knees, ear-scratching shrug · walk: tip-toe sneak
+        A[HEAD + 1] += 0.4 * clamp(sin(t * 1.1 + sd) * 4, -1, 1) * st; A[HEAD + 2] += 0.1 * clamp(sin(t * 1.7 + sd * 2) * 3, -1, 1) * st; A[ROOTP + 1] += 0.6 * sin(t * 3.6 + sd) * st;
+        crouch(A, 0.1 * st + 0.2 * wk); A[SPINE] += 0.05 * st; A[ARMR + 2] -= 0.1 * st; A[FORER] -= 0.3 * st + 0.1 * sin(t * 2.3 + sd) * st;
+        if (wk > 0) { A[SPINE] += 0.16 * wk; A[HEAD] -= 0.2 * wk; A[HEAD + 1] += 0.3 * sin(ph * 0.5) * wk; A[FOOTL] += 0.25 * wk; A[FOOTR] += 0.25 * wk; A[ROOTP + 1] += 0.8 * c2 * wk; A[ROOT] -= 0.1 * wk; }
+        break;
+      case 'elite_warlord':   // heaving breath, shoulders rolling, head lowered like a bull · walk: earth-shaking stomp
+        A[CHEST] += 0.05 * br; A[SPINE] += 0.03 * br; A[ROOTP + 1] += 0.7 * br * st; A[HEAD] += 0.14 * st - 0.05 * br; A[HEAD + 1] += 0.16 * sin(t * 0.33 + sd) * st;
+        A[CHEST + 2] += 0.03 * sl * st; A[LEGL + 2] += 0.06 * st; A[LEGR + 2] -= 0.06 * st;
+        if (wk > 0) { A[ROOTP + 1] -= 2.0 * (0.5 + 0.5 * c2) * wk; A[ROOT + 2] += 0.07 * s1 * wk; A[CHEST + 1] += 0.2 * s1 * wk; A[HEAD + 1] -= 0.18 * s1 * wk; A[ROOT] -= 0.05 * wk; A[HEAD] += 0.12 * wk; }
+        break;
+      case 'elite_seer':      // sways as if hung from a thread; head lolls to one side, claw hand twitching · walk: drifting glide
+        A[ROOTP + 1] += 0.9 * sin(t * 1.05 + sd); A[SPINE + 2] += 0.06 * sin(t * 0.7 + sd) * st; A[ROOT + 2] += 0.03 * sin(t * 0.7 + sd + 1) * st;
+        A[HEAD + 2] += 0.26 * sin(t * 0.45 + sd) * st + 0.1; A[HEAD + 1] += 0.1 * sin(t * 0.31 + sd * 2); A[HEAD] += 0.08;
+        A[ARML] -= 0.3; A[FOREL] -= 0.6 + 0.08 * sin(t * 2.3 + sd); A[HANDL] += 0.25 * sin(t * 6.1 + sd) * (0.5 + 0.5 * sin(t * 0.9));
+        if (wk > 0) { A[LEGL] *= 1 - 0.4 * wk; A[LEGR] *= 1 - 0.4 * wk; A[ROOT] += 0.06 * wk; A[ARMR] *= 1 - 0.6 * wk; A[HEAD + 2] += 0.18 * sin(ph * 0.5) * wk; A[ROOTP + 1] += 0.8 * wk; }
+        break;
+    }
+  }
+  function crSmashUp(K, legW, hi) {   // weapon hauled straight overhead in both hands
+    aR(K, -3.0, -0.1, hi ? -0.45 : -0.9, hi ? -0.9 : -0.6); torso(K, hi ? -0.4 : -0.3, 0, -0.28); K[ROOT] -= 0.1; K[ROOTP + 1] += hi ? 3.2 : 2.2; shift(K, -4, 0, legW); K[EX + 2] = 1;
+    K[LEGL + 2] += 0.12 * legW; K[LEGR + 2] -= 0.12 * legW;
+  }
+  function crSpitRear(K, legW) { torso(K, -0.34, 0, -0.5); K[ROOT] -= 0.1; aR(K, 0.55, -0.55, -0.7, 0); aL(K, 0.55, 0.55, -0.7, 0); shift(K, -4, 0, legW); }
+  function crNetUp(K, t) {
+    K[EX + 2] = 0; K[EX] = 0; aR(K, -2.7 + 0.38 * cos(t * 15), -0.35 + 0.5 * sin(t * 15), -0.75, 0.3 * sin(t * 15));
+    torso(K, -0.1, -0.35, -0.1); K[CHEST + 1] += 0.12 * sin(t * 15); aL(K, 0.2, 0.4, -0.5, 0);
+  }
+  function crWitherHold(K, t, k, legW) {   // staff upright before the mask in both hands, head bowed over the growing flame
+    aR(K, -1.3, 0.32, -1.35, 0.2); aL(K, -1.3, -0.55, -1.45, -0.2); torso(K, 0.24, 0, 0.26); crouch(K, 0.1, legW);
+    K[ARMR + 2] += 0.02 * sin(t * 31) * k; K[HEAD + 2] = 0.08 * sin(t * 2.1); K[EX + 1] = 0.3 + 0.7 * k; K[EX2] = 0.8;
+  }
+  function crGazeHold(K, t, k, legW) {     // rises, cranes the long neck forward, head tilting side to side, arms hanging open
+    torso(K, 0.3 + 0.2 * k, 0, -0.42 - 0.2 * k); K[HEAD + 2] = 0.5 * sin(t * 1.7) * (0.4 + 0.6 * k); K[HEAD + 1] = 0;
+    aL(K, 0.15, 0.55 + 0.3 * k, -0.25, -0.5); aR(K, -0.85, -0.5, -0.9, 0.3); K[ROOTP + 1] += 2.5 * k; shift(K, 5 * k, 0, legW); K[EX + 1] = 0.2 + 0.8 * k; K[EX2] = k;
+  }
+  function mvCreature(look, fam, A, kind, ab, s, legW, ud) {
+    var x;
+    KA.set(A); KB.set(A);
+    switch (ab) {
+      case 'brute_smash':     // (after the overhead wind-up of the cast) the cleaver is dropped through the target with the whole body
+        crSmashUp(KA, legW, 0);
+        aR(KB, -0.6, 0.1, -0.1, 1.45); torso(KB, 0.7, 0.1, -0.4); KB[ROOT] += 0.14; crouch(KB, 0.45, legW); shift(KB, 8, 0, legW); KB[LEGL] -= 0.25 * legW; KB[LEGR] += 0.22 * legW; KB[EX + 2] = 1;
+        strike(A, s, 0.03, 0.13, 0.44, 0.8, 0.16); return 0.84;
+      case 'raider_howl':     // arms flung wide, chest out, head thrown back and shaking
+        aR(KA, -0.45, -1.15, -0.8, 0); aL(KA, -0.45, 1.15, -0.8, 0); torso(KA, -0.36, 0, -0.62); KA[HEAD + 2] = 0.07 * sin(s * 44); KA[CHEST + 2] = 0.03 * sin(s * 44);
+        KA[EX + 2] = 0; crouch(KA, 0.22, legW); KA[LEGL + 2] += 0.14 * legW; KA[LEGR + 2] -= 0.14 * legW;
+        gest(A, s, 0.14, 0.62, 0.9); return 0.92;
+      case 'mire_pounce':     // stretched flat in the air, both claws reaching → raked down and apart on landing
+        torso(KA, 0.45, 0, -0.62); KA[ROOT] += 0.55; aR(KA, -2.5, -0.25, -0.25, 0); aL(KA, -2.5, 0.25, -0.25, 0); KA[ROOTP + 1] += 7;
+        KA[LEGL] += 0.6; KA[LEGR] += 0.85; KA[SHINL] += 0.7; KA[SHINR] += 0.3; KA[FOOTL] += 0.5; KA[FOOTR] += 0.5;
+        aR(KB, -0.6, 0.7, -0.35, 0.7); aL(KB, -0.6, -0.7, -0.35, 0); torso(KB, 0.62, 0, -0.3); crouch(KB, 0.42, legW); shift(KB, 6, 0, legW);
+        strike(A, s, 0.16, 0.36, 0.5, 0.8, 0.16); return 0.84;
+      case 'venom_spit':      // (after rearing back) the whole neck whips forward
+        crSpitRear(KA, legW);
+        torso(KB, 0.6, 0, -0.52); KB[ROOT] += 0.12; aR(KB, 0.9, -0.5, -0.3, 0); aL(KB, 0.9, 0.5, -0.3, 0); shift(KB, 7, 0, legW); crouch(KB, 0.2, legW);
+        strike(A, s, 0.03, 0.11, 0.3, 0.6, 0.22); return 0.64;
+      case 'barbed_arrow':    // (after the crouched aim) heavy loose, the little body kicked back by its own bow
+        x = eOut(s / 0.1) * (1 - seg(s, 0.14, 0.42));
+        rangerAim(KA, legW, 0); rangerLoose(KA, s, 0.34); crouch(KA, 0.3 * (1 - x * 0.5), legW); KA[SPINE + 2] = 0.16;
+        KA[ROOT] -= 0.16 * x; KA[CHEST + 1] -= 0.18 * x; KA[OFF] = 0.35 * x; shift(KA, -5 * x, 0, legW); KA[ROOTP + 1] += 2.5 * sin(PI * sat(s / 0.26));
+        mix(A, KA, 1 - seg(s, 0.36, 0.74)); return 0.76;
+      case 'snare_net':       // (after whirling it overhead) overarm cast, body thrown after it
+        crNetUp(KA, 0);
+        aR(KB, -1.15, 0.35, -0.12, 0.4); torso(KB, 0.42, 0.6, -0.3); aL(KB, 0.5, 0.5, -0.4, 0); KB[EX + 2] = 0; KB[EX] = 0; crouch(KB, 0.2, legW); shift(KB, 6, 0, legW); KB[LEGR] += 0.3 * legW;
+        strike(A, s, 0.03, 0.12, 0.3, 0.6, 0.16); return 0.64;
+      case 'earthshaker':     // (after the long raise) the axe is buried in the ground in a deep kneeling slam
+        crSmashUp(KA, legW, 1);
+        aR(KB, -0.42, 0.05, -0.05, 1.62); torso(KB, 0.86, 0, -0.32); KB[ROOT] += 0.2; crouch(KB, 0.72, legW); shift(KB, 7, 0, legW); KB[LEGL] -= 0.3 * legW; KB[LEGR] += 0.3 * legW; KB[EX + 2] = 1;
+        strike(A, s, 0.02, 0.12, 0.56, 1.0, 0.1);
+        x = s - 0.12; if (x > 0) A[ROOTP + 1] -= 1.6 * sin(x * 38) * Math.exp(-x * 9);   // impact judder
+        return 1.05;
+      case 'gore_charge':     // head down, horns forward, axe trailing → horns ripped upward on impact
+        KA[EX + 2] = 0; torso(KA, 0.72, 0, 0.3); KA[ROOT] += 0.36; aR(KA, 0.65, -0.4, -0.55, 0.45); aL(KA, 0.5, 0.45, -0.9, 0);
+        KB[EX + 2] = 0; torso(KB, -0.05, 0, -0.7); KB[ROOT] -= 0.08; aR(KB, 0.3, -0.5, -0.5, 0.3); aL(KB, -0.2, 0.6, -0.9, 0); KB[ROOTP + 1] += 2;
+        strike(A, s, 0.14, 0.34, 0.5, 0.82, 0.22); return 0.86;
+      case 'warlord_fury':    // axe shaken at the sky in one fist, the other beating the breastplate, roaring
+        aR(KA, -2.8 + 0.08 * sin(s * 30), -0.5, -0.2, 0.5); aL(KA, -0.95, -0.5, -2.0 + 0.45 * max(0, sin(s * 21)), 0); torso(KA, -0.3, 0, -0.55); KA[HEAD + 2] = 0.06 * sin(s * 40);
+        KA[EX + 2] = 0; crouch(KA, 0.18, legW); KA[LEGL + 2] += 0.16 * legW; KA[LEGR + 2] -= 0.16 * legW;
+        gest(A, s, 0.16, 0.78, 1.06); return 1.08;
+      case 'wither_bolt':     // (after gathering the flame) staff lunged forward two-handed
+        crWitherHold(KA, 0, 1, legW);
+        casterThrust('arcanist', KB, 0); KB[SPINE] = 0.36; KB[HEAD] = -0.3; KB[HANDR] = 0.85; aL(KB, -1.2, -0.3, -0.5, -0.4); crouch(KB, 0.16, legW); shift(KB, 8, 0, legW); KB[LEGL] -= 0.22 * legW; KB[LEGR] += 0.22 * legW;
+        strike(A, s, 0.03, 0.13, 0.34, 0.64, 0.14); return 0.68;
+      case 'soul_rot':        // claw dipped low, then drawn slowly upward palm-up as if lifting rot out of the ground
+        aL(KA, 0.35, 0.4, -0.5, -0.3); torso(KA, 0.42, 0.25, -0.2); crouch(KA, 0.22, legW);
+        aL(KB, -1.75, -0.15, -0.5, -1.0); torso(KB, -0.1, -0.2, -0.3); KB[HEAD + 2] = 0.3; KB[ROOTP + 1] += 1.5; KB[EX + 1] = 1; KB[EX2] = 1;
+        strike(A, s, 0.12, 0.3, 0.5, 0.8, 0.08); return 0.84;
+      case 'hollow_gaze':     // (after the stare) the mask snaps forward, arms thrown open
+        crGazeHold(KA, 0, 1, legW); KA[HEAD + 2] = 0;
+        torso(KB, 0.62, 0, -0.75); aL(KB, -1.0, 1.3, -0.4, -0.9); aR(KB, -1.0, -1.3, -0.4, 0.4); shift(KB, 9, 0, legW); KB[ROOTP + 1] += 2; KB[EX + 1] = 1; KB[EX2] = 1;
+        strike(A, s, 0.02, 0.1, 0.42, 0.76, 0.22); return 0.8;
+      case 'bone_ward':       // staff planted upright, the free claw sweeping a circle round the body
+        aR(KA, -1.35, 0.35, -1.2, 0.25); aL(KA, -1.6 + 0.6 * sin(s * 9), 0.9 * cos(s * 9), -0.3, -0.5); torso(KA, 0.1, 0.25 * sin(s * 9), 0.05); crouch(KA, 0.2, legW);
+        KA[EX + 1] = 0.8; KA[EX2] = 1;
+        gest(A, s, 0.12, 0.62, 0.9); return 0.92;
+    }
+    if (kind !== 'attack' || (ab && ab !== 'auto' && G.ABILITIES && G.ABILITIES[ab] && !G.ABILITIES[ab].mob)) return (MOVES[fam] || mvVanguard)(A, kind, ab, s, legW, ud);
+    switch (look) {             // auto-attacks
+      case 'mob_raider':        // flat backhand swat with the cleaver, body spun through it
+        aR(KA, -1.35, -1.3, -1.05, 0.2); torso(KA, 0.12, -0.85, 0.05); KA[EX + 2] = 1; shift(KA, -2, 2, legW);
+        aR(KB, -1.3, 0.95, -0.15, 0.95); torso(KB, 0.32, 0.85, -0.2); KB[EX + 2] = 0.3; crouch(KB, 0.26, legW); shift(KB, 6, -2, legW); KB[LEGL] -= 0.2 * legW; KB[LEGR] += 0.2 * legW;
+        strike(A, s, 0.13, 0.24, 0.4, 0.68, 0.14); return 0.72;
+      case 'mob_stalker':       // two quick raking swipes: right claw, then left
+        aR(KA, -2.4, -0.55, -0.9, 0); torso(KA, 0.1, -0.5, -0.1);
+        aR(KB, -0.55, 0.65, -0.3, 0.6); torso(KB, 0.45, 0.55, -0.3); shift(KB, 5, 0, legW);
+        strike(A, s, 0.07, 0.14, 0.22, 0.34, 0.1);
+        KA.set(A); KB.set(A);
+        aL(KA, -2.4, 0.55, -0.9, 0); torso(KA, 0.2, 0.5, -0.15);
+        aL(KB, -0.55, -0.65, -0.3, -0.6); torso(KB, 0.5, -0.55, -0.3); crouch(KB, 0.2, legW); shift(KB, 7, 0, legW);
+        strike(A, s - 0.2, 0.08, 0.15, 0.26, 0.5, 0.12); return 0.72;
+      case 'elite_warlord':     // ponderous two-handed cleave from the far shoulder, a step driven through it
+        aR(KA, -2.6, 0.75, -1.4, -0.3); torso(KA, -0.2, 0.8, 0.05); KA[EX + 2] = 1; KA[ROOT] -= 0.12; KA[ROOTP + 1] += 1.6; shift(KA, -5, -2, legW);
+        aR(KB, -0.75, -0.75, -0.1, 1.3); torso(KB, 0.5, -0.8, -0.4); KB[EX + 2] = 1; KB[ROOT] += 0.18; crouch(KB, 0.4, legW); shift(KB, 9, 2, legW); KB[LEGL] += 0.28 * legW; KB[LEGR] -= 0.3 * legW;
+        strike(A, s, 0.15, 0.27, 0.48, 0.82, 0.16); return 0.86;
+      case 'elite_seer':        // long claw raked down across the victim
+        aL(KA, -2.3, 0.6, -1.0, -0.5); torso(KA, -0.05, 0.4, -0.1); KA[ROOTP + 1] += 1.5;
+        aL(KB, -0.55, -0.55, -0.3, -0.9); torso(KB, 0.42, -0.45, -0.3); shift(KB, 6, 0, legW); crouch(KB, 0.14, legW); KB[EX + 1] = 0.6;
+        strike(A, s, 0.1, 0.19, 0.34, 0.62, 0.14); return 0.66;
+    }
+    x = (MOVES[fam] || mvVanguard)(A, kind, ab, s, legW, ud);          // poacher: the ranger's snap shot with a startled hop
+    A[ROOTP + 1] += 2.2 * sin(PI * sat(s / 0.3)); return x;
+  }
+  // telegraphed wind-ups; returns false for anything it does not know (→ family cast pose)
+  function crCastHold(look, A, ab, k, ct, legW, t, ud) {
+    var up = smooth(ct / 0.3), tr = sin(t * 27) * 0.012;
+    KA.set(A);
+    switch (ab) {
+      case 'brute_smash': up = smooth(ct / 0.5); crSmashUp(KA, legW, 0); KA[ARMR] += tr * 2 * k; KA[ROOTP + 1] += 0.8 * k; KA[SPINE] -= 0.08 * k; break;
+      case 'earthshaker': up = smooth(ct / 0.75); crSmashUp(KA, legW, 1); KA[ARMR + 2] += tr * 5 * k; KA[CHEST + 2] = tr * 2 * k; KA[ROOTP + 1] += 1.6 * k; KA[ROOT] -= 0.08 * k; KA[HEAD] -= 0.1 * k; break;
+      case 'venom_spit': up = smooth(ct / 0.4); crSpitRear(KA, legW); KA[HEAD] += 0.1 * sin(t * 21) * k; KA[SPINE] -= 0.08 * k; KA[CHEST] += 0.05 * sin(t * 21) * k; break;
+      case 'barbed_arrow': rangerAim(KA, legW, 0.25 * eOut(ct / 0.3) + 0.75 * smooth(k * 1.08)); crouch(KA, 0.3, legW); KA[SPINE + 2] = 0.16; KA[HEAD + 2] -= 0.1;
+        KA[ARML + 2] += tr * (0.4 + k); KA[EX] += tr * 1.5 * k; KA[EX + 1] = k; ud.arrowOn = true; break;
+      case 'snare_net': crNetUp(KA, t); crouch(KA, 0.14, legW); break;
+      case 'wither_bolt': crWitherHold(KA, t, k, legW); KA[ROOT] *= 0.4; break;
+      case 'hollow_gaze': up = smooth(ct / 0.5); crGazeHold(KA, t, k, legW); KA[ROOT] *= 0.4; break;
+      default: return false;
+    }
+    mix(A, KA, up); return true;
+  }
+
   function actCastHold(cls, A, ab, k, ct, legW, t, ud) {   // k = cast progress 0..1, ct = seconds into the cast; the last ~15 % winds up for the release move
     var up = smooth(ct / 0.3), tr = sin(t * 27) * 0.012, wd = smooth((k - 0.84) / 0.16);
     KA.set(A);
@@ -2467,7 +3272,7 @@
 
   function create(cls, team) {
     var def = getDef(cls, team), model = new THREE.Group(), root = new THREE.Group(), i, j, b, o, s, sm;
-    cls = def.cls; model.name = 'char:' + cls; model.add(root);
+    var look = def.cls; cls = ANIM_AS[look] || look; model.name = 'char:' + look; model.add(root);   // cls = animation family from here on
     var uFlash = { value: 0 };
     var mats = [makeMat(uFlash, THREE.FrontSide), makeMat(uFlash, THREE.DoubleSide), makeMat(uFlash, THREE.FrontSide)];
     var n = { root: root }, meshes = [];
@@ -2503,10 +3308,10 @@
     var sk = {}, so;
     function sock(name, parent, x, y, z) { so = new THREE.Object3D(); so.name = 'socket:' + name; so.position.set(x, y, z); parent.add(so); sk[name] = so; }
     sock('head', n.head, 0, 7, 0); sock('chest', n.chest, 0, def.dims.chest * 0.5, 0); sock('handR', n.handR, 0, -2.8, 0); sock('handL', n.handL, 0, -2.8, 0);
-    sock('weapon', n.weapon || n.bow, SOCK[cls][0], SOCK[cls][1], SOCK[cls][2]);
+    so = def.sock || SOCK[cls]; sock('weapon', n.weapon || n.bow, so[0], so[1], so[2]);
     model.userData.sockets = sk;
     model.userData.c3d = {
-      def: def, cls: cls, team: team ? 1 : 0, n: n, jn: jn, jb: jb, mats: mats, meshes: meshes, sprites: sprites, uFlash: uFlash,
+      def: def, cls: cls, look: look, cr: look !== cls, team: team ? 1 : 0, n: n, jn: jn, jb: jb, mats: mats, meshes: meshes, sprites: sprites, uFlash: uFlash,
       chainNodes: chainNodes, chainHip: chainHip, cloth: new Float32Array(def.chains.length * 6),
       from: new Float32Array(NCH), last: new Float32Array(NCH), bt: 1, bd: 0.12, act: 'none', actT: 0, lastAnimT: 0,
       raw: 'none', ab: null, mvDur: 0.6, hitOn: false, svx: 0, svy: 0, pjz: 0, vzE: 0, air: 0, wasAir: false, land: 0, rise: 0.5, fax: 1, faz: 0, flipH: 1, flipOn: false, flipF: 0, flipA: 0,
@@ -2514,7 +3319,7 @@
       yaw: 0, init: false, runW: 0, amp: 1, phase: 0, mf: 1, ms: 0, tw: 0, seed: (seedN++ * 2.399) % TAU, spin: 0, glow: 0, deadK: 0,
       fxCol: new THREE.Color(def.fxBase || 0xffffff).convertSRGBToLinear(), alpha: 1, transp: false, arrowOn: false, tint: new THREE.Color(def.fxBase || 0xffffff).convertSRGBToLinear(), dropped: false
     };
-    model.userData.cls = cls; model.userData.height = def.dims.hipH + 3 + def.dims.spine + def.dims.chest + def.dims.neck + 14;
+    model.userData.cls = look; model.userData.family = cls; model.userData.height = def.dims.hipH + 3 + def.dims.spine + def.dims.chest + def.dims.neck + 14;
     return model;
   }
 
@@ -2547,7 +3352,8 @@
     } else if (raw === 'none' && ud.act !== 'none' && ud.actT >= ud.mvDur) setAct(ud, 'none', ab);
     var act = ud.act;
     ud.lastAnimT = animT; ud.actT += dt;
-    if (dashing && act === 'attack' && ud.ab === 'bull_rush' && ud.actT > 0.25) ud.actT = 0.25;     // hold the shoulder-charge for as long as the rush lasts
+    if (dashing && act === 'attack' && ud.ab === 'bull_rush' && ud.actT > 0.25) ud.actT = 0.25;
+    else if (ud.cr && dashing && act === 'attack' && CR_HOLD[ud.ab] && ud.actT > CR_HOLD[ud.ab]) ud.actT = CR_HOLD[ud.ab];     // hold the shoulder-charge for as long as the rush lasts
     var acting = raw === 'attack' || raw === 'cast' || raw === 'casti';
 
     // ── facing (sim angle; model.rotation.y = π/2 − yaw)
@@ -2633,14 +3439,16 @@
     // ── pose
     poseIdle(cls, P, t, ud);
     if (runW > 0) { poseRun(cls, R, ud.phase, ud.mf, ud.ms, amp, ud.tw); mix(P, R, runW); }
+    if (ud.cr) crPosture(ud.look, P, t, ud, runW, amp, speed);
     if (ud.fear > 0) poseFear(P, smooth(ud.fear), t, ud.seed);
     if (ud.vic > 0 && act === 'none') poseVictory(cls, P, smooth(ud.vic) * legW, t, ud.seed);
     MVYAW = 0;
     switch (act) {
-      case 'attack': case 'casti': ud.mvDur = (MOVES[cls] || mvVanguard)(P, act, ud.ab, ud.actT, legW, ud); break;
-      case 'cast': actCastHold(cls, P, u.cast ? u.cast.ab : ud.ab, u.cast && u.cast.dur > 0 ? sat(u.cast.t / u.cast.dur) : 1, u.cast ? u.cast.t || 0 : 1, legW, t, ud); break;
+      case 'attack': case 'casti': ud.mvDur = ud.cr ? mvCreature(ud.look, cls, P, act, ud.ab, ud.actT, legW, ud) : (MOVES[cls] || mvVanguard)(P, act, ud.ab, ud.actT, legW, ud); break;
+      case 'cast': if (ud.cr && crCastHold(ud.look, P, u.cast ? u.cast.ab : ud.ab, u.cast && u.cast.dur > 0 ? sat(u.cast.t / u.cast.dur) : 1, u.cast ? u.cast.t || 0 : 1, legW, t, ud)) break;
+        actCastHold(cls, P, u.cast ? u.cast.ab : ud.ab, u.cast && u.cast.dur > 0 ? sat(u.cast.t / u.cast.dur) : 1, u.cast ? u.cast.t || 0 : 1, legW, t, ud); break;
       case 'stun': actStun(cls, P, t, ud, !!(ccs && ccs.incap && !ccs.stun)); break;
-      case 'dead': actDead(cls, P, animT, ud); break;
+      case 'dead': if (ud.cr) actDead(CR_DEATH[ud.look] || cls, P, animT * (CR_DEATH_RATE[ud.look] || 1), ud); else actDead(cls, P, animT, ud); break;
     }
     if (ud.rootK > 0 && act !== 'dead' && act !== 'stun') poseRoot(P, smooth(ud.rootK) * (act === 'none' ? 1 : 0.35), t, ud.seed, legW);
     if (ud.air > 0 && act !== 'dead') poseAir(P, smooth(ud.air), ud.rise, act === 'none' ? 1 : 0.25, ud.flipOn ? sin(sat(ud.flipF) * PI) : 0);
@@ -2778,5 +3586,5 @@
     return { meshes: m, triangles: tr };
   }
 
-  G.Chars3D = { create: create, update: update, dispose: dispose, stats: stats };
+  G.Chars3D = { create: create, update: update, dispose: dispose, stats: stats, looks: LOOKS, family: function (id) { return ANIM_AS[id] || (BUILD[id] ? id : 'vanguard'); } };
 })();

@@ -29,7 +29,7 @@
 
   /* ---------- queries ---------- */
   C.los = function (x1, y1, x2, y2) {
-    var obs = G.OBSTACLES, dx = x2 - x1, dy = y2 - y1, len2 = dx * dx + dy * dy;
+    var obs = G.obsSeg(x1, y1, x2, y2), dx = x2 - x1, dy = y2 - y1, len2 = dx * dx + dy * dy;
     for (var i = 0; i < obs.length; i++) {
       var o = obs[i], t = len2 > 0 ? ((o.x - x1) * dx + (o.y - y1) * dy) / len2 : 0;
       t = t < 0 ? 0 : t > 1 ? 1 : t;
@@ -244,7 +244,7 @@
   }
 
   function inPillar(x, y, pad) {
-    var obs = G.OBSTACLES;
+    var obs = G.obsAt(x, y);
     for (var i = 0; i < obs.length; i++) {
       var dx = x - obs[i].x, dy = y - obs[i].y, r = obs[i].r + pad;
       if (dx * dx + dy * dy < r * r) return true;
@@ -759,9 +759,9 @@
       if (u.jz <= 0) { u.jz = 0; u.vz = 0; }
     }
     // collisions
-    var obs = G.OBSTACLES;
+    var obs = G.obsAt(u.x, u.y), ur = G.UNIT_R * (u.scale > 1 ? u.scale : 1);      // big creatures need more room
     for (i = 0; i < obs.length; i++) {
-      var dx = u.x - obs[i].x, dy = u.y - obs[i].y, rr = obs[i].r + G.UNIT_R, d2 = dx * dx + dy * dy;
+      var dx = u.x - obs[i].x, dy = u.y - obs[i].y, rr = obs[i].r + ur, d2 = dx * dx + dy * dy;
       if (d2 < rr * rr) {
         var dl = Math.sqrt(d2) || 1;
         u.x = obs[i].x + dx / dl * rr; u.y = obs[i].y + dy / dl * rr;
@@ -889,8 +889,9 @@
     var us = S.units;
     for (var i = 0; i < us.length; i++) for (var j = i + 1; j < us.length; j++) {
       var a = us[i], b = us[j];
-      if (!a.alive || !b.alive || a.dash || b.dash) continue;
-      var dx = b.x - a.x, dy = b.y - a.y, d2 = dx * dx + dy * dy, min = 30;
+      if (!a.alive || !b.alive || a.dash || b.dash || (a.asleep && b.asleep)) continue;
+      var dx = b.x - a.x; if (dx > 30 || dx < -30) continue;
+      var dy = b.y - a.y, d2 = dx * dx + dy * dy, min = 30;
       if (d2 < min * min) {
         var d = Math.sqrt(d2) || 0.01, push = (min - d) * 0.5;
         if (d < 0.02) { dx = 1; dy = 0; d = 1; }
@@ -939,6 +940,16 @@
     }
     for (i = 0; i < us.length; i++) updateUnit(us[i], dt);
     separate();
+    // units shoving each other apart must never end up inside a rock, tree or pillar: settle everyone against the scenery again
+    for (i = 0; i < us.length; i++) {
+      u = us[i]; if (!u.alive || u.asleep) continue;
+      var ob2 = G.obsAt(u.x, u.y), ur2 = G.UNIT_R * (u.scale > 1 ? u.scale : 1), oi, moved = false;
+      for (oi = 0; oi < ob2.length; oi++) {
+        var ox = u.x - ob2[oi].x, oy = u.y - ob2[oi].y, orr = ob2[oi].r + ur2, od2 = ox * ox + oy * oy;
+        if (od2 < orr * orr) { var ol = Math.sqrt(od2) || 1; u.x = ob2[oi].x + ox / ol * orr; u.y = ob2[oi].y + oy / ol * orr; moved = true; }
+      }
+      if (moved) G.clampArena(u, G.UNIT_R + 4);
+    }
     if (S.sim === 'fight') { updateProjectiles(dt); updateZones(dt); }
 
     if (S.mode && G.Spoils) { try { G.Spoils.update(S, dt); } catch (e) { if (!E.spWarn) { E.spWarn = 1; console.error('spoils update', e); } } }

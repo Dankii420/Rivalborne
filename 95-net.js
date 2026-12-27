@@ -361,7 +361,7 @@
     for (i = 0; i < m.units.length; i++) if (m.units[i][0] === myId) mineA = m.units[i];
     myTeam = mineA[1];
     S = {
-      map: 'wilds', mode: 'spoils', phase: 'prep', sim: 'prep', demo: false, net: true, phaseT: 7, time: 0, t: 0, gate: 1, dampening: 0, bracket: m.teamSize,
+      map: 'wilds', mode: 'spoils', phase: 'prep', sim: 'prep', demo: false, net: true, phaseT: G.GLIDE.prep, time: 0, t: 0, gate: 1, dampening: 0, bracket: m.teamSize,
       units: [], player: null, projectiles: [], zones: [], winner: null, done: false,
       cfg: { mode: 'spoils', teamSize: m.teamSize, cls: mineA[2], difficulty: 'normal' }, diff: { dmgMul: 1 }, resultShown: true,
       loot: [], lootId: 1, feed: [], teamSize: m.teamSize, nTeams: m.nTeams, teamsLeft: m.nTeams, placement: 0,
@@ -371,9 +371,9 @@
     m.units.slice().sort(function (a, b) { return T(a[1]) - T(b[1]) || (b[0] === myId) - (a[0] === myId); }).forEach(function (a) {
       var k = G.CLASSES[a[2]] || G.CLASSES.vanguard;
       var u = mkUnit({ id: a[0], team: a[1], cls: a[2], name: a[3], maxHp: a[4], maxRes: k.resource.max, human: !!a[5], x: a[6], y: a[7] });
-      u.isMob = !!(a[8] & 1); u.elite = !!(a[8] & 2); u.scale = a[9] || 1; if (a[10]) u.kind = a[10];
+      u.isMob = !!(a[8] & 1); u.elite = !!(a[8] & 2); u.scale = a[9] || 1; if (a[10]) { u.kind = a[10]; if (G.Spoils && G.Spoils.LOOKS && G.Spoils.LOOKS[a[10]]) u.look = G.Spoils.LOOKS[a[10]]; }   // creatures have their own models
       u.speed = a[11] || k.speed; u.free = true; u.res = k.resource.start; u.level = u.isMob ? 0 : 1;
-      u.sz = u.jz = a[12] || 0; u.glide = u.jz > 0 ? 190 : 0; u.z = u.jz; u.aim = a[13] || 0; u.dir = Math.cos(u.aim) >= 0 ? 1 : -1;
+      u.sz = u.jz = a[12] || 0; u.glide = u.jz > 0 ? G.GLIDE.rate : 0; u.z = u.jz; u.aim = a[13] || 0; u.dir = Math.cos(u.aim) >= 0 ? 1 : -1;
       if (!u.isMob) { u.loadout = ['empty_slot', 'empty_slot', 'empty_slot', 'empty_slot', 'empty_slot', 'empty_slot', 'empty_slot']; u.loadVer = 0; u.ranks = {}; u.xp = 0; u.lvlMul = 1; u.auto = k.auto || null; }
       if (u.id !== myId) { u.far = true; u.x = u.y = FAR; }      // until the first snapshot says it is near us
       units[u.id] = u; S.units.push(u);
@@ -467,7 +467,7 @@
         if (u.alive && !alive) { u.deadT = 0; u.selected = false; }
         u.alive = alive; u.stealth = !!(st[3] & 2); u.dashing = !!(st[3] & 4); u.autoOn = !!(st[3] & 16);
         if (u.glide && !gl) { u.jz = 0; u.vz = 0; }
-        u.glide = gl ? 190 : 0;
+        u.glide = gl ? G.GLIDE.rate : 0;
         var an = ANIMS[st[4]] || 'idle';
         if (u === me && alive && (an === 'idle' || an === 'run')) { /* decided locally from real movement */ }
         else { if (an !== u.anim || Math.abs(u.animT - st[5]) > 0.25) u.animT = st[5]; u.anim = an; }

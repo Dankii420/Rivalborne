@@ -74,7 +74,18 @@
     try { if (G.abilitiesFor) return G.abilitiesFor(cls); } catch (e) { /* ignore */ }
     return clsOf(cls).abilities.concat(['unbound']);
   }
-  function keyFor(i) { return (G.KEYS && G.KEYS[i]) || ['1', '2', '3', '4', 'Q', 'E', 'F', 'R'][i] || ''; }
+  var DEF_KEYS = ['1', '2', '3', '4', 'Q', 'E', 'F', 'R'];
+  var DEF_ACT = { attack: 'T', target: 'Tab', jump: 'Space', ally1: 'F1', ally2: 'F2', ally3: 'F3' };
+  var NOKEY = '\u2014';
+  function keyFor(i) {                          // label of the key bound to action-bar slot i (follows G.Binds)
+    try { if (G.Binds && G.Binds.label && i >= 0 && i < 8) return G.Binds.label('slot' + i) || NOKEY; } catch (e) { /* ignore */ }
+    return (G.KEYS && G.KEYS[i]) || DEF_KEYS[i] || '';
+  }
+  function actKey(id) {                         // label of the key bound to a non-slot action ('attack', 'jump', 'target', 'ally1'..)
+    try { if (G.Binds && G.Binds.label) return G.Binds.label(id) || NOKEY; } catch (e) { /* ignore */ }
+    return DEF_ACT[id] || '';
+  }
+  function hasKey(k) { return !!k && k !== NOKEY; }
   function ratingOf(b) {
     var p = G.profile, r = p && p.rating && p.rating[b];
     return typeof r === 'number' && isFinite(r) ? Math.round(r) : 1500;
@@ -502,6 +513,24 @@
       '.ac-slot-q{position:absolute;inset:0;border:2px solid #fff1c2;box-shadow:inset 0 0 .8em rgba(255,226,140,.85);opacity:0;pointer-events:none;transition:opacity .1s}',
       '.ac-slot-q.ac-on{opacity:1}',
       '.ac-slot-fl{position:absolute;inset:0;background:radial-gradient(circle,rgba(255,255,255,.95),rgba(255,230,150,.5));opacity:0;pointer-events:none}',
+      '.ac-slot[data-dnd=src]{opacity:.38}',
+      '.ac-slot[data-dnd=over]{box-shadow:0 0 0 2px #fff1c2,0 0 1.1em rgba(255,226,140,.9);transform:scale(1.08);opacity:1}',
+      '.ac-slot[data-dnd=pick]{box-shadow:0 0 0 2px #fff,0 0 0 4px #e6c574,0 0 1.2em rgba(255,226,140,.9);animation:ac-pickp 1s ease-in-out infinite}',
+      '.ac-ab-bar[data-dnd] .ac-slot{cursor:grabbing}.ac-ab-bar[data-dnd] .ac-slot.ac-ubs{cursor:not-allowed;opacity:.5}',
+      '.ac-ab-bar[data-dnd=pick] .ac-slot{cursor:pointer}.ac-ab-bar[data-dnd=pick] .ac-slot.ac-ubs{cursor:not-allowed}',
+      '@keyframes ac-pickp{50%{transform:translateY(-.22em)}}',
+      '.ac-dragghost{position:fixed;left:0;top:0;z-index:50;width:4.3em;height:4.3em;margin:-2.15em 0 0 -2.15em;border-radius:.2em;background:#111 center/cover no-repeat;border:1px solid #000;box-shadow:0 0 0 2px #e6c574,0 .5em 1.2em rgba(0,0,0,.7);opacity:.92;pointer-events:none;will-change:transform}',
+      '.ac-tip-x{margin-top:.5em;font-size:max(10px,.8em);color:#e6c574;font-style:italic}',
+      '.ac-keycap{pointer-events:auto;cursor:pointer;min-width:5.2em;height:2.4em;padding:0 .9em;font:inherit;font-weight:700;font-size:max(11px,1em);letter-spacing:.04em;color:#f0dfae;background:linear-gradient(180deg,#24212a,#17151b);border:1px solid rgba(201,162,74,.55);border-bottom-width:3px;border-radius:.3em;transition:border-color .12s,box-shadow .12s,color .12s}',
+      '.ac-keycap:hover{border-color:#e6c574;box-shadow:0 0 .7em rgba(230,197,116,.35);color:#fff3cf}',
+      '.ac-keycap.ac-cap{color:#fff;border-color:#fff1c2;box-shadow:0 0 0 1px #fff1c2,0 0 1em rgba(255,226,140,.6);animation:ac-capp 1s ease-in-out infinite}',
+      '.ac-keycap.ac-unb{color:#ff9a8a;border-color:rgba(255,110,90,.75);background:linear-gradient(180deg,#2a1a1a,#1a1214)}',
+      '@keyframes ac-capp{50%{box-shadow:0 0 0 1px #fff1c2,0 0 .3em rgba(255,226,140,.3)}}',
+      '.ac-bind-msg{font-size:max(10px,.82em);color:#9d9685;font-style:italic}',
+      '.ac-bind-msg.ac-bad{color:#ff9a8a;font-style:normal}.ac-bind-msg.ac-warnm{color:#ffcf7a;font-style:normal}',
+      '.ac-bind-g{font-family:' + FONT_D + ';font-size:max(10.5px,.9em);letter-spacing:.16em;text-transform:uppercase;color:#e6c574;margin-top:.7em;padding-bottom:.25em;border-bottom:1px solid rgba(201,162,74,.25)}',
+      '.ac-bind-rows .ac-set-row{min-height:2.7em;grid-template-columns:19em minmax(0,1fr)}',
+      '.ac-bind-fix .ac-set-c{gap:.3em;color:#b9b2a2;font-size:max(10.5px,.9em)}',
       '.ac-slot-fl.ac-a,.ac-slot-fl.ac-b{animation:ac-fl-a .28s ease-out}.ac-slot-fl.ac-b{animation-name:ac-fl-b}',
       '@keyframes ac-fl-a{from{opacity:.85}to{opacity:0}}@keyframes ac-fl-b{from{opacity:.85}to{opacity:0}}',
       '.ac-tip{position:absolute;bottom:100%;margin-bottom:.9em;left:0;width:25em;padding:.75em .9em;display:none;z-index:5;text-align:left;pointer-events:none}',
@@ -756,27 +785,9 @@
     var hp = el('div', 'ac-pg ac-pg-how', M.pages.howto);
     var sk = el('div', 'ac-panel ac-sec', hp);
     el('div', 'ac-h', sk, 'Controls');
-    var keys = el('div', 'ac-keys', sk);
-    [
-      [['W', 'S'], 'Run forward / back'],
-      [['A', 'D'], 'Strafe left / right'],
-      [['Drag mouse'], 'Turn the camera'],
-      [['Scroll'], 'Zoom in and out'],
-      [['Space'], 'Jump'],
-      [['Right-click'], 'Target an enemy and start auto-attacking'],
-      [['T'], 'Auto-attack on / off (also starts when you use an attack)'],
-      [['Click', 'Tab'], 'Target an enemy. It stays locked until you click empty ground'],
-      [['F1', 'F2', 'F3'], 'Select a friendly (for heals)'],
-      [['1', '2', '3', '4', 'Q', 'E'], 'Use your abilities'],
-      [['F'], 'Your class defensive'],
-      [['R'], 'Unbound \u2014 break crowd control'],
-      [['Esc'], 'Clear target / cancel a cast']
-    ].forEach(function (r) {
-      var k = el('div', null, keys);
-      r[0].forEach(function (x) { el('span', 'ac-kbd', k, x); });
-      el('div', null, keys, r[1]);
-    });
-    el('div', 'ac-note', sk, 'Moving cancels a spell you are casting. Ground abilities are aimed with the mouse.');
+    M.howKeys = el('div', 'ac-keys', sk);
+    fillHowKeys();
+    el('div', 'ac-note', sk, 'Moving cancels a spell you are casting. Ground abilities are aimed with the mouse.' + (G.Binds ? ' Keys can be changed under Settings \u2192 Key bindings.' : ''));
     var rules = el('div', 'ac-rules', hp);
     [
       ['Crowd control', 'Stuns, incapacitates, fears, roots and silences take a fighter out of the fight. <b>Diminishing returns:</b> each repeat of the same kind lasts half as long (100% \u2192 50% \u2192 25% \u2192 immune) and resets 16 seconds after the last one.'],
@@ -790,6 +801,153 @@
       el('h4', null, c, r[0]);
       el('p', null, c).innerHTML = r[1];
     });
+  }
+
+  function fillHowKeys() {                      // the Controls list on How to Play; rebuilt whenever a key binding changes
+    if (!M || !M.howKeys) return;
+    var keys = M.howKeys;
+    keys.textContent = '';
+    [
+      [['W', 'S'], 'Run forward / back'],
+      [['A', 'D'], 'Strafe left / right'],
+      [['Drag mouse'], 'Turn the camera'],
+      [['Scroll'], 'Zoom in and out'],
+      [[actKey('jump')], 'Jump'],
+      [['Right-click'], 'Target an enemy and start auto-attacking'],
+      [[actKey('attack')], 'Auto-attack on / off (also starts when you use an attack)'],
+      [['Click', actKey('target')], 'Target an enemy. It stays locked until you click empty ground'],
+      [[actKey('ally1'), actKey('ally2'), actKey('ally3')], 'Select a friendly (for heals)'],
+      [[keyFor(0), keyFor(1), keyFor(2), keyFor(3), keyFor(4), keyFor(5)], 'Use your abilities'],
+      [[keyFor(6)], 'Your class defensive'],
+      [[keyFor(7)], 'Unbound \u2014 break crowd control'],
+      [['Esc'], 'Clear target / cancel a cast']
+    ].forEach(function (r) {
+      var k = el('div', null, keys);
+      r[0].forEach(function (x) { el('span', 'ac-kbd', k, x); });
+      el('div', null, keys, r[1]);
+    });
+  }
+
+  /* ---------------- key bindings (Settings) ---------------- */
+  var bindHooked = false;
+  function bindName(id) {
+    var L = (G.Binds && G.Binds.list) || [], i;
+    for (i = 0; i < L.length; i++) if (L[i].id === id) return L[i].name;
+    return id;
+  }
+  function buildBinds(col) {
+    var B = G.Binds;
+    if (!B || !B.list || !B.set || !B.label) return;
+    var pn = el('div', 'ac-panel ac-sec', col), groups = [], byG = {}, i;
+    el('div', 'ac-h', pn, 'Key bindings');
+    el('div', 'ac-note', pn, 'Click a key, then press the key you want instead. Backspace or Delete leaves the action without a key; Esc cancels. Saved in this browser.');
+    M.binds = { rows: {}, cap: null, msg: {}, timer: 0 };
+    for (i = 0; i < B.list.length; i++) {
+      var d = B.list[i], gname = d.group || 'Other';
+      if (!byG[gname]) { byG[gname] = []; groups.push(gname); }
+      byG[gname].push(d);
+    }
+    var rows = el('div', 'ac-bind-rows', pn);
+    groups.forEach(function (gname) {
+      el('div', 'ac-bind-g', rows, gname);
+      byG[gname].forEach(function (d) {
+        var r = setRow(rows, d.name), b = el('button', 'ac-keycap', r.c); b.type = 'button';
+        b.title = 'Click, then press a key';
+        var m = el('span', 'ac-bind-msg', r.c);
+        M.binds.rows[d.id] = { btn: b, msg: m, kv: null, mv: null };
+        b.addEventListener('click', function () { sfx('click'); if (M.binds.cap === d.id) bindCapture(null); else bindCapture(d.id); });
+        b.addEventListener('blur', function () { if (M && M.binds && M.binds.cap === d.id) bindCapture(null); });
+      });
+    });
+    var rr = el('div', 'ac-set-c', pn); rr.style.marginTop = '.6em';
+    var rs = el('button', 'ac-opt', rr, 'Reset to defaults'); rs.type = 'button'; rs.style.cssText = 'padding:0 1.2em;opacity:1';
+    rs.addEventListener('click', function () {
+      sfx('click'); rs.blur(); M.binds.cap = null; M.binds.msg = {};
+      try { G.Binds.reset(); } catch (e) { /* ignore */ }
+      refreshBinds();
+    });
+    el('div', 'ac-bind-g', pn, 'Fixed controls');
+    var fx = el('div', 'ac-bind-rows ac-bind-fix', pn);
+    [
+      ['Move', ['W', 'A', 'S', 'D'], ''],
+      ['Turn camera', [], 'Hold a mouse button and drag'],
+      ['Target', ['Left-click'], ''],
+      ['Attack', ['Right-click'], ''],
+      ['Clear target / cancel cast', ['Esc'], ''],
+      ['Zoom', ['Mouse wheel'], '']
+    ].forEach(function (f) {
+      var r = setRow(fx, f[0]);
+      f[1].forEach(function (x) { el('span', 'ac-kbd', r.c, x); });
+      if (f[2]) el('span', null, r.c, f[2]);
+    });
+    refreshBinds();
+  }
+  function bindMsg(id, text, kind, ms) {
+    var Bn = M && M.binds; if (!Bn) return;
+    Bn.msg[id] = { text: text, kind: kind || '' };
+    if (ms) window.setTimeout(function () { if (M && M.binds === Bn && Bn.msg[id] && Bn.msg[id].text === text) { delete Bn.msg[id]; refreshBinds(); } }, ms);
+  }
+  function bindCapture(id) {                    // start (id) or stop (null) waiting for a key press
+    var Bn = M && M.binds; if (!Bn) return;
+    if (id) Bn.msg = {};
+    Bn.cap = id || null;
+    refreshBinds();
+  }
+  function refreshBinds() {
+    var Bn = M && M.binds, B = G.Binds, id, r, code, txt, cls, m, mt, mk;
+    if (!Bn || !B) return;
+    for (id in Bn.rows) {
+      r = Bn.rows[id]; code = ''; try { code = B.get(id); } catch (e) { code = ''; }
+      txt = Bn.cap === id ? 'Press a key\u2026' : (code ? B.label(id) : NOKEY);
+      cls = 'ac-keycap' + (Bn.cap === id ? ' ac-cap' : !code ? ' ac-unb' : '');
+      if (r.kv !== txt + cls) { r.kv = txt + cls; r.btn.textContent = txt; r.btn.className = cls; }
+      m = Bn.msg[id];
+      mt = m ? m.text : (Bn.cap === id ? 'Esc cancels \u00B7 Backspace clears' : !code ? 'Not bound \u2014 click to choose a key' : '');
+      mk = 'ac-bind-msg' + (m && m.kind ? ' ' + m.kind : (!m && !code && Bn.cap !== id ? ' ac-bad' : ''));
+      if (r.mv !== mt + mk) { r.mv = mt + mk; r.msg.textContent = mt; r.msg.className = mk; }
+    }
+  }
+  function bindKey(e) {                         // a key arrived while a row is waiting for one. Always swallowed.
+    var Bn = M.binds, id = Bn.cap, code = e.code || '', res;
+    if (e.repeat) return;
+    if (code === 'Escape') { bindCapture(null); return; }
+    if (code === 'Backspace' || code === 'Delete') {
+      Bn.cap = null;
+      try { G.Binds.clear(id); } catch (e1) { /* ignore */ }
+      refreshBinds(); return;
+    }
+    if (!code) return;
+    var ok = false; try { ok = G.Binds.canUse(code); } catch (e2) { ok = false; }
+    if (!ok) { bindMsg(id, 'That key is reserved for movement / menus', 'ac-bad', 2600); refreshBinds(); sfx('error'); return; }
+    res = false; try { res = G.Binds.set(id, code); } catch (e3) { res = false; }
+    if (res === false) { bindMsg(id, 'That key is reserved for movement / menus', 'ac-bad', 2600); refreshBinds(); sfx('error'); return; }
+    Bn.cap = null;
+    if (typeof res === 'string') bindMsg(id, 'Was bound to ' + bindName(res) + ' \u2014 now unbound', 'ac-warnm');
+    refreshBinds();
+    try { Bn.rows[id].btn.blur(); } catch (e4) { /* ignore */ }
+  }
+  function onBindsChanged() {                   // G.Binds.onChange: everything that prints a key follows the bindings
+    try { refreshBinds(); } catch (e) { /* ignore */ }
+    try { fillHowKeys(); } catch (e1) { /* ignore */ }
+    try { if (M && menuOpen()) refreshMenu(); } catch (e2) { /* ignore */ }
+    try { hudKeyTexts(); } catch (e3) { /* ignore */ }
+  }
+  function hookBinds() {
+    if (bindHooked || !G.Binds || !G.Binds.onChange) return;
+    bindHooked = true;
+    try { G.Binds.onChange(onBindsChanged); } catch (e) { /* ignore */ }
+  }
+  // One capture-phase key listener: swallows the key being bound in Settings, and lets Esc cancel a hotbar drag / pick-up
+  function onKeyCapture(e) {
+    if (M && M.binds && M.binds.cap) {
+      e.preventDefault(); e.stopPropagation(); if (e.stopImmediatePropagation) e.stopImmediatePropagation();
+      if (e.type === 'keydown') bindKey(e);
+      return;
+    }
+    if (e.type === 'keydown' && e.key === 'Escape' && (DR || PICK >= 0)) {
+      e.preventDefault(); e.stopPropagation(); if (e.stopImmediatePropagation) e.stopImmediatePropagation();
+      dndCancel();
+    }
   }
 
   function buildSettings(pg) {
@@ -834,6 +992,7 @@
       });
       el('div', 'ac-note', m, 'How fast the camera turns when you drag the mouse. 1.0\u00D7 is the default.');
     }
+    try { buildBinds(col); } catch (eB) { /* ignore */ }
     if (!col.firstChild) el('div', 'ac-note', el('div', 'ac-panel ac-sec', col), 'No settings are available in this build.');
   }
   var fpsTimer = 0;
@@ -880,6 +1039,7 @@
     for (i = 0; i < PAGES.length; i++) if (PAGES[i][0] === name) ok = true;
     if (!ok) name = 'play';
     var was = page; page = name;
+    if (M && M.binds && M.binds.cap) bindCapture(null);
     if (was !== name && M) { try { G.Audio && G.Audio.play('tab', { vol: 0.5 }); } catch (e) {} }
     if (sel.page !== name) { sel.page = name; savePrefs(); }
     if (!M) return;
@@ -1325,12 +1485,22 @@
     var cd = el('div', 'ac-slot-cd', e);
     s.cdEl = cd; s.cdOn = node(cd); s.cdG = node(cd); s.cdA = -1;
     s.num = node(el('div', 'ac-slot-n', e));
-    el('div', 'ac-slot-k', e, keyFor(i));
+    s.kEl = el('div', 'ac-slot-k', e, keyFor(i));
     s.q = node(el('div', 'ac-slot-q', e));
     s.flashEl = el('div', 'ac-slot-fl', e); s.flashAlt = false;
     if (rank > 1) el('div', 'ac-slot-r', e, rank >= 3 ? 'III' : 'II');
-    e.addEventListener('click', function () { if (s.empty) return; if (G.Input && G.Input.useSlot) G.Input.useSlot(i); else flashSlot(i); });
-    e.addEventListener('mouseenter', function () { showTip(i); });
+    e.addEventListener('click', function (ev) {
+      ev.stopPropagation();
+      if (performance.now() < dndBlock) return;                // this click is the tail of a drag: never use the ability
+      if (PICK >= 0) { dndPickDrop(i); return; }                // a slot is picked up (right-click): this click chooses where it goes
+      if (s.empty) return;
+      if (G.Input && G.Input.useSlot) G.Input.useSlot(i); else flashSlot(i);
+    });
+    if (sp) {                                                   // Spoils of War: the seven loadout slots can be rearranged
+      e.addEventListener('pointerdown', function (ev) { ev.stopPropagation(); dndDown(ev, i, s); });
+      e.addEventListener('contextmenu', function (ev) { ev.preventDefault(); ev.stopPropagation(); dndPick(i, s); });
+    }
+    e.addEventListener('mouseenter', function () { if (!DR || !DR.on) showTip(i); });
     e.addEventListener('mouseleave', function () { hideTip(); });
     return s;
   }
@@ -1357,6 +1527,7 @@
       }
       el('div', 'ac-tip-m', tip, abilityMeta({ cost: H.player.free ? 0 : (a.cost || 0), cast: a.cast || 0, range: a.range || 0, cd: H.sp ? s.tot : (a.cd || 0), offGcd: a.offGcd }, k));
       el('div', 'ac-tip-d', tip, a.desc || '');
+      if (H.sp && i < DND_N) el('div', 'ac-tip-x', tip, 'Drag to another slot to rearrange (or right-click it, then click a slot)');
     }
     tip.classList.add('ac-on');
     var bar = H.bar, left = s.el.offsetLeft + s.el.offsetWidth / 2 - tip.offsetWidth / 2;
@@ -1364,6 +1535,111 @@
     tip.style.left = left + 'px';
   }
   function hideTip() { if (H && H.tip) H.tip.classList.remove('ac-on'); }
+
+  /* ---------------- hotbar rearranging (Spoils of War) ----------------
+     Drag one of the seven loadout slots onto another to swap them, or right-click a slot to pick it up and click where it goes.
+     A press that never moves 8px stays an ordinary click. Nothing here runs per frame: rects are measured once per drag. */
+  var DND_N = 7, DR = null, PICK = -1, dndBlock = 0, dndWired = false;
+  function dndMark(i, v) { var s = H && H.slots[i]; if (s) { if (v) s.el.setAttribute('data-dnd', v); else s.el.removeAttribute('data-dnd'); } }
+  function dndBarMark(v) { if (H && H.bar) { if (v) H.bar.setAttribute('data-dnd', v); else H.bar.removeAttribute('data-dnd'); } }
+  function dndSwap(a, b) {
+    var ok = false;
+    try { ok = !!(G.Input && G.Input.swapSlots && G.Input.swapSlots(a, b)); } catch (e) { ok = false; }
+    if (ok) { sfx('click'); if (H && H.player && H.loadVer !== H.player.loadVer) buildSlots(H.player); }
+    else sfx('error');
+    return ok;
+  }
+  function dndDown(ev, i, s) {
+    if (!H || !H.sp || ev.button !== 0 || i >= DND_N || s.empty || PICK >= 0 || DR) return;
+    if (ev.isPrimary === false) return;
+    dndWire();
+    DR = { from: i, pid: ev.pointerId, sx: ev.clientX, sy: ev.clientY, on: false, over: -1, ghost: null, rects: null, h: H };
+  }
+  function dndStart(ev) {
+    var i, r, s = H.slots[DR.from];
+    DR.on = true; DR.rects = [];
+    for (i = 0; i < DND_N && i < H.slots.length; i++) { r = H.slots[i].el.getBoundingClientRect(); DR.rects.push({ l: r.left, t: r.top, r: r.right, b: r.bottom }); }
+    hideTip();
+    var g = el('div', 'ac-dragghost', hudEl);
+    g.style.backgroundImage = s.el.style.backgroundImage;
+    if (s.tier) g.style.boxShadow = '0 0 0 2px ' + s.tier.color + ',0 .5em 1.2em rgba(0,0,0,.7)';
+    DR.ghost = g;
+    dndMark(DR.from, 'src'); dndBarMark('drag');
+  }
+  function dndMove(ev) {
+    if (!DR || ev.pointerId !== DR.pid) return;
+    if (DR.h !== H) { dndCancel(); return; }
+    if (!DR.on) {
+      var dx = ev.clientX - DR.sx, dy = ev.clientY - DR.sy;
+      if (dx * dx + dy * dy < 64) return;
+      if (ev.buttons === 0) { DR = null; return; }               // the button was let go somewhere we could not see
+      dndStart(ev);
+    }
+    ev.stopPropagation();
+    DR.ghost.style.transform = 'translate(' + ev.clientX + 'px,' + ev.clientY + 'px)';
+    var i, r, over = -1, pad = 6;
+    for (i = 0; i < DR.rects.length; i++) { r = DR.rects[i]; if (ev.clientX >= r.l - pad && ev.clientX <= r.r + pad && ev.clientY >= r.t - pad * 3 && ev.clientY <= r.b + pad * 3) { over = i; break; } }
+    if (over === DR.from) over = -1;
+    if (over !== DR.over) {
+      if (DR.over >= 0) dndMark(DR.over, null);
+      DR.over = over;
+      if (over >= 0) dndMark(over, 'over');
+    }
+  }
+  function dndUp(ev) {
+    if (!DR || ev.pointerId !== DR.pid) return;
+    if (!DR.on) { DR = null; return; }                           // never moved: let the click through
+    ev.stopPropagation();
+    var from = DR.from, to = DR.over, same = DR.h === H;
+    dndBlock = performance.now() + 350;
+    dndCancel();
+    if (same && to >= 0 && to !== from) dndSwap(from, to);
+  }
+  function dndPick(i, s) {                                        // right-click: pick a slot up / put it back
+    if (!H || !H.sp || DR) return;
+    if (PICK >= 0) { dndCancel(); return; }
+    if (i >= DND_N || s.empty) return;
+    dndWire();
+    PICK = i; hideTip(); sfx('click');
+    dndMark(i, 'pick'); dndBarMark('pick');
+  }
+  function dndPickDrop(i) {                                       // left-click while a slot is picked up
+    var from = PICK;
+    dndCancel();
+    if (i < DND_N && i !== from) dndSwap(from, i);
+  }
+  function dndCancel() {
+    var i;
+    if (DR) {
+      if (DR.ghost && DR.ghost.parentNode) DR.ghost.parentNode.removeChild(DR.ghost);
+      if (DR.on) dndBlock = Math.max(dndBlock, performance.now() + 350);
+      DR = null;
+    }
+    PICK = -1;
+    if (H) { for (i = 0; i < H.slots.length; i++) H.slots[i].el.removeAttribute('data-dnd'); dndBarMark(null); }
+  }
+  function dndWire() {                                            // window listeners, added once, the first time a slot is pressed
+    if (dndWired) return;
+    dndWired = true;
+    window.addEventListener('pointermove', dndMove, true);
+    window.addEventListener('pointerup', dndUp, true);
+    window.addEventListener('pointercancel', function (ev) { if (DR && ev.pointerId === DR.pid) dndCancel(); }, true);
+    window.addEventListener('blur', function () { if (DR) dndCancel(); });
+    document.addEventListener('mouseleave', function () { if (DR) dndCancel(); });
+    document.addEventListener('visibilitychange', function () { if (DR || PICK >= 0) dndCancel(); });
+  }
+  function atkHint(hasTarget) {
+    var k = actKey('attack');
+    if (!hasKey(k)) return hasTarget ? 'AUTO-ATTACK OFF \u00B7 RIGHT-CLICK AN ENEMY' : 'AUTO-ATTACK OFF';
+    return hasTarget ? 'AUTO-ATTACK OFF \u00B7 PRESS ' + k.toUpperCase() + ' OR RIGHT-CLICK' : 'AUTO-ATTACK OFF \u00B7 ' + k.toUpperCase();
+  }
+  function hudKeyTexts() {                                        // (re)write every HUD text that names a key; called on build and when bindings change
+    if (!H) return;
+    var i, k = actKey('attack'), has = hasKey(k);
+    for (i = 0; i < H.slots.length; i++) if (H.slots[i].kEl) H.slots[i].kEl.textContent = keyFor(i);
+    if (H.hint) H.hint.el.textContent = 'Right-click a creature' + (has ? ' (or press ' + k + ')' : '') + ' to attack it. Defeat creatures or open chests, then walk over the glowing orbs to gain abilities';
+    if (H.auto) { H.auto.el.title = 'Auto-attack. Starts when you right-click an enemy' + (has ? ', press ' + k + ',' : '') + ' or use an attack on your target.'; H.auto.hOn = atkHint(true); H.auto.hOff = atkHint(false); }
+  }
 
   function buildHud(state) {
     hudEl.textContent = '';
@@ -1445,20 +1721,24 @@
     /* action bar */
     var ab = el('div', 'ac-ab', hudEl);
     H.cast = buildCast(ab);
-    if (sp) H.hint = node(el('div', 'ac-ab-hint', ab, 'Right-click a creature (or press T) to attack it. Defeat creatures or open chests, then walk over the glowing orbs to gain abilities'));
+    if (sp) H.hint = node(el('div', 'ac-ab-hint', ab, ''));
     // auto-attack indicator: shows whether you are swinging, and doubles as a button (same as the T key)
     var pau = p.auto || clsOf(p.cls).auto;
     if (pau) {
       var aa = el('button', null, ab); aa.type = 'button';
       aa.style.cssText = 'pointer-events:auto;cursor:pointer;display:block;margin:0 auto .35em;padding:.28em .9em;font:inherit;font-size:max(10.5px,.82em);font-weight:800;letter-spacing:.14em;border-radius:.25em;border:1px solid #5b5240;background:rgba(10,9,12,.78);color:#9d957f;transition:color .12s,border-color .12s,box-shadow .12s';
-      aa.title = 'Auto-attack. Starts when you right-click an enemy, press T, or use an attack on your target.';
       aa.addEventListener('click', function () { aa.blur(); if (G.Input && G.Input.attack) G.Input.attack(); });
-      H.auto = { el: aa, v: null, range: pau.range, melee: pau.kind === 'melee' };
+      H.auto = { el: aa, v: null, range: pau.range, melee: pau.kind === 'melee', hOn: '', hOff: '' };
     }
     var bar = el('div', 'ac-panel ac-ab-bar', ab);
     H.bar = bar;
+    // presses on the bar belong to the bar: the canvas (camera / targeting) never sees them
+    bar.addEventListener('pointerdown', function (ev) { ev.stopPropagation(); });
+    bar.addEventListener('contextmenu', function (ev) { ev.preventDefault(); ev.stopPropagation(); });
     H.tip = el('div', 'ac-panel ac-tip', bar);
     buildSlots(p);
+    hookBinds();
+    hudKeyTexts();
 
     /* minimap (spoils only) */
     if (sp) {
@@ -1474,6 +1754,7 @@
   }
   function buildSlots(p) {                      // (re)build just the action-bar slots; spoils calls this whenever the loadout changes
     var i, bar = H.bar, ids = loadoutIds(p), owned = 0;
+    if (DR || PICK >= 0) dndCancel();           // the bar changed under a drag / pick-up: drop it cleanly
     hideTip();
     for (i = 0; i < H.slots.length; i++) if (H.slots[i].el.parentNode === bar) bar.removeChild(H.slots[i].el);
     H.slots = [];
@@ -1544,7 +1825,7 @@
     var tg = p.target && p.target.alive ? p.target : null, st, txt, col, bd, glow = 'none';
     if (!p.alive) { st = 0; txt = 'AUTO-ATTACK'; }
     else if (p.stealth) { st = 1; txt = 'HIDDEN \u00B7 AUTO-ATTACK OFF'; }
-    else if (!p.autoOn) { st = 2; txt = tg ? 'AUTO-ATTACK OFF \u00B7 PRESS T OR RIGHT-CLICK' : 'AUTO-ATTACK OFF \u00B7 T'; }
+    else if (!p.autoOn) { st = 2; txt = tg ? (a.hOn || atkHint(true)) : (a.hOff || atkHint(false)); }
     else if (!tg) { st = 3; txt = 'AUTO-ATTACK \u00B7 NO TARGET'; }
     else {
       var dx = tg.x - p.x, dy = tg.y - p.y, far = dx * dx + dy * dy > (a.range + 6) * (a.range + 6);
@@ -1677,7 +1958,8 @@
       if (H.ccwT.v !== k) { H.ccwT.v = k; H.ccwT.el.textContent = (k / 10).toFixed(1) + 's'; }
       var ucd = cdLeft(p, 'unbound'), ready = ucd <= 0;
       sClass(H.ccwR, 'ac-ready', ready);
-      sText(H.ccwS, selfCC ? 'Immune to everything \u2014 press ' + keyFor(6) + ' to break out early' : ready ? 'Press ' + keyFor(7) + ' to break free' : 'Unbound ready in ' + Math.ceil(ucd) + 's');
+      var bk = keyFor(selfCC ? 6 : 7);
+      sText(H.ccwS, selfCC ? 'Immune to everything \u2014 ' + (hasKey(bk) ? 'press ' + bk : 'click the ability') + ' to break out early' : ready ? (hasKey(bk) ? 'Press ' + bk + ' to break free' : 'Click Unbound to break free') : 'Unbound ready in ' + Math.ceil(ucd) + 's');
     } else sClass(H.ccw, 'ac-on', false);
   }
 
@@ -1894,6 +2176,9 @@
     buildMenu();
     resultEl = el('div', 'ac-layer ac-result ac-hide', root);
     window.addEventListener('resize', function () { if (menuEl && !menuEl.classList.contains('ac-hide')) sizePreview(); });
+    hookBinds();
+    window.addEventListener('keydown', onKeyCapture, true);    // key-binding capture + Esc for the hotbar drag; inert otherwise
+    window.addEventListener('keyup', onKeyCapture, true);
     // Gameplay keys are owned by the integrator; the UI only binds Enter while the menu is open.
     window.addEventListener('keydown', function (e) {
       if (e.repeat || e.key !== 'Enter' || !menuOpen() || page !== 'play') return;

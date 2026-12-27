@@ -120,6 +120,20 @@
     hunters_remedy: { name: "Hunter's Remedy", kind: 'buff', dur: 5, hot: { amount: 200, every: 1 }, vis: 'bloom', icon: 'hunters_remedy' },
     grave_pact:     { name: 'Grave Pact', kind: 'buff', dur: 8, dmgTaken: 0.8, dotLeech: 0.35, vis: 'gravepact', icon: 'grave_pact' },
 
+    /* creature-only effects (Spoils of War) */
+    dazed:          { name: 'Dazed', kind: 'debuff', dur: 3, speed: 0.6, vis: 'slow', icon: 'brute_smash' },
+    ashfang_frenzy: { name: 'Ashfang Frenzy', kind: 'buff', dur: 6, dmgDone: 1.25, speed: 1.15, vis: 'wild', icon: 'raider_howl' },
+    mire_rend:      { name: 'Rending Claws', kind: 'debuff', dur: 5, dot: { amount: 90, every: 1, school: 'physical' }, vis: 'bleed', icon: 'mire_pounce' },
+    mire_venom:     { name: 'Mire Venom', kind: 'debuff', dur: 6, dot: { amount: 80, every: 1, school: 'nature' }, healTaken: 0.75, vis: 'poison', icon: 'venom_spit' },
+    barbed:         { name: 'Barbed', kind: 'debuff', dur: 4, speed: 0.65, vis: 'slow', icon: 'barbed_arrow' },
+    snared:         { name: 'Snared', kind: 'debuff', dur: 2, cc: 'root', dr: 'root', vis: 'iceroot', icon: 'snare_net' },
+    staggered:      { name: 'Staggered', kind: 'debuff', dur: 3, speed: 0.5, vis: 'slow', icon: 'earthshaker' },
+    gored:          { name: 'Gored', kind: 'debuff', dur: 1.2, cc: 'stun', dr: 'stun', vis: 'stun', icon: 'gore_charge' },
+    warlord_fury:   { name: "Warlord's Fury", kind: 'buff', dur: 8, dmgDone: 1.3, dmgTaken: 0.8, vis: 'iron', icon: 'warlord_fury' },
+    soul_rot:       { name: 'Soul Rot', kind: 'debuff', dur: 8, dot: { amount: 150, every: 1, school: 'shadow' }, magic: true, vis: 'curse', icon: 'soul_rot' },
+    hollow_gaze:    { name: 'Hollow Gaze', kind: 'debuff', dur: 2.5, cc: 'fear', dr: 'incap', breakOnDamage: true, magic: true, vis: 'terror', icon: 'hollow_gaze' },
+    bone_ward:      { name: 'Bone Ward', kind: 'buff', dur: 8, absorb: 2200, magic: true, vis: 'umbral', icon: 'bone_ward' },
+
     unbound:        { name: 'Unbound', kind: 'buff', dur: 1.5, ccImmune: true, vis: 'unbound', icon: 'unbound' }
   };
 
@@ -281,6 +295,35 @@
       anim: 'cast', fx: [{ t: 'aura', id: 'grave_pact', on: 'self' }],
       desc: 'Bind your life to your curses for 8 sec: you take 20% less damage, and your damage over time heals you for 35% of what it deals.' },
 
+    /* ===== Creature abilities (Spoils of War). cls 'mob': only wild creatures use these — they never drop and no fighter can hold them.
+       The cast-time ones are telegraphed on purpose: step away, break line of sight, or interrupt them. ===== */
+    brute_smash: { name: 'Skullsplitter', cls: 'mob', mob: true, school: 'physical', target: 'enemy', range: 112, cast: 0.9, cd: 9, cost: 0,
+      anim: 'attack', fx: [{ t: 'dmg', amt: [420, 500] }, { t: 'aura', id: 'dazed' }], desc: 'A slow overhead smash that dazes its target, slowing it for 3 sec.' },
+    raider_howl: { name: 'Ashfang Howl', cls: 'mob', mob: true, school: 'physical', target: 'self', range: 0, cast: 0, cd: 22, cost: 0, offGcd: true,
+      anim: 'cast', fx: [{ t: 'aura', id: 'ashfang_frenzy', on: 'self' }], desc: 'A howl that sends the raider into a frenzy: more damage and speed for 6 sec.' },
+    mire_pounce: { name: 'Mire Pounce', cls: 'mob', mob: true, school: 'physical', target: 'enemy', range: 420, minRange: 150, cast: 0, cd: 12, cost: 0,
+      anim: 'attack', fx: [{ t: 'charge' }, { t: 'dmg', amt: [260, 320] }, { t: 'aura', id: 'mire_rend' }], desc: 'Springs onto its prey and rakes it open, leaving a bleeding wound.' },
+    venom_spit: { name: 'Venom Spit', cls: 'mob', mob: true, school: 'nature', target: 'enemy', range: 480, cast: 0.8, cd: 8, cost: 0,
+      anim: 'cast', proj: 'shadowbolt', projSpeed: 1000, fx: [{ t: 'dmg', amt: [180, 220] }, { t: 'aura', id: 'mire_venom' }], desc: 'Spits venom that burns for 6 sec and weakens healing.' },
+    barbed_arrow: { name: 'Barbed Arrow', cls: 'mob', mob: true, school: 'physical', target: 'enemy', range: 560, cast: 1.0, cd: 7, cost: 0,
+      anim: 'cast', proj: 'heavyarrow', projSpeed: 1500, fx: [{ t: 'dmg', amt: [330, 400] }, { t: 'aura', id: 'barbed' }], desc: 'A carefully aimed barbed arrow that slows its target.' },
+    snare_net: { name: 'Snare Net', cls: 'mob', mob: true, school: 'physical', target: 'enemy', range: 420, cast: 0.7, cd: 16, cost: 0,
+      anim: 'cast', fx: [{ t: 'aura', id: 'snared' }], desc: 'Throws a weighted net that roots its target for 2 sec.' },
+    earthshaker: { name: 'Earthshaker', cls: 'mob', mob: true, school: 'physical', target: 'self', range: 0, cast: 1.3, cd: 11, cost: 0,
+      anim: 'attack', fx: [{ t: 'aoe', r: 190, fx: [{ t: 'dmg', amt: [620, 760] }, { t: 'aura', id: 'staggered' }] }], desc: 'Raises its weapon high, then splits the ground around it. Get out of reach before it lands.' },
+    gore_charge: { name: 'Gore Charge', cls: 'mob', mob: true, school: 'physical', target: 'enemy', range: 560, minRange: 160, cast: 0, cd: 15, cost: 0,
+      anim: 'attack', fx: [{ t: 'charge' }, { t: 'dmg', amt: [380, 460] }, { t: 'aura', id: 'gored' }], desc: 'Lowers its horns and charges, stunning whoever it hits.' },
+    warlord_fury: { name: "Warlord's Fury", cls: 'mob', mob: true, school: 'physical', target: 'self', range: 0, cast: 0, cd: 30, cost: 0, offGcd: true,
+      anim: 'cast', fx: [{ t: 'aura', id: 'warlord_fury', on: 'self' }], desc: 'Enraged by its wounds: hits harder and shrugs off damage for 8 sec.' },
+    wither_bolt: { name: 'Wither Bolt', cls: 'mob', mob: true, school: 'shadow', target: 'enemy', range: 580, cast: 1.4, cd: 0, cost: 0,
+      anim: 'cast', proj: 'shadowbolt', projSpeed: 1100, fx: [{ t: 'dmg', amt: [520, 620] }], desc: 'A bolt of withering shadow.' },
+    soul_rot: { name: 'Soul Rot', cls: 'mob', mob: true, school: 'shadow', target: 'enemy', range: 580, cast: 0, cd: 9, cost: 0,
+      anim: 'cast', fx: [{ t: 'aura', id: 'soul_rot' }], desc: 'A creeping rot that eats at its target for 8 sec.' },
+    hollow_gaze: { name: 'Hollow Gaze', cls: 'mob', mob: true, school: 'shadow', target: 'enemy', range: 520, cast: 1.5, cd: 20, cost: 0,
+      anim: 'cast', fx: [{ t: 'aura', id: 'hollow_gaze' }], desc: 'Meets your eyes through the skull mask: you flee for 2.5 sec. Look away by breaking line of sight, or interrupt it.' },
+    bone_ward: { name: 'Bone Ward', cls: 'mob', mob: true, school: 'shadow', target: 'self', range: 0, cast: 0, cd: 25, cost: 0, offGcd: true,
+      anim: 'cast', fx: [{ t: 'aura', id: 'bone_ward', on: 'self' }], desc: 'A cage of spinning bone that absorbs damage for 8 sec.' },
+
     /* ===== Everyone ===== */
     unbound: { name: 'Unbound', cls: 'all', school: 'physical', target: 'self', range: 0, cast: 0, cd: 90, cost: 0, offGcd: true, usableWhileCC: true, keepStealth: true,
       anim: 'cast', fx: [{ t: 'breakcc' }, { t: 'aura', id: 'unbound', on: 'self' }],
@@ -295,12 +338,12 @@
   G.CRIT = { chance: 0.14, mul: 1.5 };
   /* 1v1 duel tuning: damage multiplier for [attacker][defender], applied ONLY in the 1v1 bracket (2v2/3v3 untouched).
      Found by tools/duel.js, which searches for the value where bot-vs-bot duels come out even. */
-  G.DUEL = {vanguard:{arcanist:0.892,lightwarden:0.829,blightcaller:1.021,shade:0.933,ranger:1.141},
-    arcanist:{vanguard:1.121,lightwarden:0.824,blightcaller:0.971,shade:1.038,ranger:1.057},
-    lightwarden:{vanguard:1.207,arcanist:1.213,ranger:0.984,shade:1.184,blightcaller:1.317},
-    blightcaller:{vanguard:0.979,arcanist:1.029,ranger:0.895,shade:0.956,lightwarden:0.76},
-    shade:{ranger:1.21,vanguard:1.071,arcanist:0.964,lightwarden:0.845,blightcaller:1.046},
-    ranger:{shade:0.826,lightwarden:1.016,blightcaller:1.117,vanguard:0.876,arcanist:0.946}};
+  G.DUEL = {vanguard:{arcanist:0.891,lightwarden:0.824,blightcaller:1.017,shade:0.909,ranger:1.129},
+    arcanist:{vanguard:1.122,lightwarden:0.823,blightcaller:0.978,shade:1.041,ranger:1.071},
+    lightwarden:{vanguard:1.214,arcanist:1.215,ranger:0.985,shade:1.179,blightcaller:1.327},
+    blightcaller:{vanguard:0.983,arcanist:1.022,ranger:0.904,shade:0.969,lightwarden:0.754},
+    shade:{ranger:1.215,vanguard:1.1,arcanist:0.961,lightwarden:0.848,blightcaller:1.033},
+    ranger:{shade:0.823,lightwarden:1.015,blightcaller:1.106,vanguard:0.886,arcanist:0.933}};
   function fmt(n) { return String(Math.round(n / 5) * 5).replace(/\B(?=(\d{3})+(?!\d))/g, ','); }
   function rng(a) { return fmt(a[0] * G.DMG_MUL) + '–' + fmt(a[1] * G.DMG_MUL); }
   function numbersFor(list, out) {

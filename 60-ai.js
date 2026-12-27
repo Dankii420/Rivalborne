@@ -6,6 +6,10 @@
      - gates       : reaction-delay + mistake rolls for interrupts, defensives, peels, dispels, Unbound
      - positioning : melee "stick & orbit" chase; ranged/healer score candidate spots (range band, line of
                      sight, distance from melee, hiding from casters, traps) and walk to the best one
+     - line of sight: one shared layer (canSee / track / cutCorner / engage / juke).  "In range but out of sight" is a
+                     movement problem with its own state: ranged bots pick a firing position, and when the target
+                     keeps circling a pillar they run it down on the inside lane; melee take the tangent the target
+                     is heading for; the healer keeps its patient in view; nobody finishes a cast that will fizzle
      - steering    : tangent avoidance of pillars and enemy traps, arena-edge sliding, smoothed output
      - class brains: thinkVanguard / thinkArcanist / thinkShade / thinkWarden / thinkRanger / thinkBlight */
 (function () {
@@ -30,6 +34,12 @@
   var S_ref = null, S_lo = 0, S_hi = 0, S_losW = 0, S_hideW = 0, S_healer = false, S_traps = true;
   var curZones = null;
   var warned = false, curSloppy = false;
+  var SEE_U = [], SEE_R = [], nSee = 0;                  // per-think line-of-sight cache
+  var VEL = [], velStamp = -1;                           // measured unit velocities (the engine does not publish any)
+  var S_px = 0, S_py = 0, S_lead = false, S_myHealer = null, S_noise = 0;
+  var C_best = 0, C_x = 0, C_y = 0;                      // pickSpot candidate accumulator
+  var curJuke = false;                                   // ducking behind a pillar this think: no planted casts
+  var RANGED_CLS = { arcanist: true, ranger: true, blightcaller: true, lightwarden: true };
 
   function newTeam() { return { K: null, cc: null, kSince: -99, evalT: -99, nE: 0 }; }
   var teams = [newTeam(), newTeam()];
@@ -66,6 +76,163 @@
     if (c && c.los) return !!c.los(a.x, a.y, b.x, b.y);
     return losPad(a.x, a.y, b.x, b.y, 0);
   }
+  /* ---------- line-of-sight layer ---------- */
+  // can `unit` see `t` right now (the engine's own test)?  Cached for the rest of this think.
+  function canSee(unit, t) {
+    var i, r;
+    if (t === unit) return true;
+    for (i = 0; i < nSee; i++) if (SEE_U[i] === t) return SEE_R[i];
+    r = los(unit, t);
+    if (nSee < 12) { SEE_U[nSee] = t; SEE_R[nSee] = r; nSee++; }
+    return r;
+  }
+  // index of the pillar that blocks the segment (nearest to its start), or -1 (clear, or blocked by raised ground)
+  function blockerOf(x1, y1, x2, y2) {
+    var obs = G.OBSTACLES, i, o, dx = x2 - x1, dy = y2 - y1, l2 = dx * dx + dy * dy, t, px, py, r, best = -1, bt = 2;
+    if (!obs) return -1;
+    for (i = 0; i < obs.length; i++) {
+      o = obs[i]; r = o.r - 6;
+      t = l2 > 0 ? ((o.x - x1) * dx + (o.y - y1) * dy) / l2 : 0;
+      if (t < 0) t = 0; else if (t > 1) t = 1;
+      px = x1 + dx * t - o.x; py = y1 + dy * t - o.y;
+      if (px * px + py * py < r * r && t < bt) { bt = t; best = i; }
+    }
+    return best;
+  }
+  // measured velocity of every unit, refreshed once per simulation step (shared by all brains)
+  function velOf(u) { return VEL[u.id] || null; }
+  function vx(u) { var v = VEL[u.id]; return v ? v.vx : 0; }
+  function vy(u) { var v = VEL[u.id]; return v ? v.vy : 0; }
+  function trackVel(state, dt) {
+    var us = state.units, i, u, v, k, jx, jy;
+    if (velStamp === state.t || !us) return;
+    velStamp = state.t;
+    k = 1 - Math.exp(-dt * 9);
+    for (i = 0; i < us.length; i++) {
+      u = us[i]; v = VEL[u.id];
+      if (!v || v.u !== u) { VEL[u.id] = { u: u, x: u.x, y: u.y, vx: 0, vy: 0 }; continue; }
+      jx = u.x - v.x; jy = u.y - v.y;
+      if (jx * jx + jy * jy > 3600) { v.vx = 0; v.vy = 0; }          // blink / charge: not a velocity
+      else { v.vx += (jx / dt - v.vx) * k; v.vy += (jy / dt - v.vy) * k; }
+      v.x = u.x; v.y = u.y;
+    }
+  }
+  // Sight state against the unit we need to see (kill target, or the healer's patient).
+  //   b.see   : in sight this think            b.blind : out of sight AND we have noticed (reaction delay)
+  //   b.blkT  : when sight was lost            b.blkO  : pillar in the way (-1 = terrain)
+  //   b.lsX.. : where / how fast it was going when last seen
+  function track(b, unit, ref) {
+    var see;
+    if (b.sRef !== ref) { b.sRef = ref; b.blkT = -1; b.dig = false; b.lostN = 0; b.seenT = b.now; b.blind = false; b.ccId = -1; }
+    see = canSee(unit, ref);
+    if (see) {
+      b.lsX = ref.x; b.lsY = ref.y; b.lsVX = vx(ref); b.lsVY = vy(ref); b.lsT = b.now;
+      if (b.blkT >= 0) { b.blkT = -1; b.seenT = b.now; }
+      else if (b.now - b.seenT > 4) b.lostN = 0;
+      b.blind = false;
+    } else {
+      if (b.blkT < 0) {
+        b.blkT = b.now; b.lostN++;
+        b.losAt = b.now + b.react * (0.3 + 0.9 * Math.random()) - b.tick * 0.5;   // Recruits take a moment to notice
+      }
+      b.blind = b.now >= b.losAt;
+      b.blkO = blockerOf(unit.x, unit.y, ref.x, ref.y);
+    }
+    b.see = see;
+    return see;
+  }
+  // is `ref` using pillar #oi as cover (standing close behind it)?
+  function hugging(ref, oi) {
+    var o = oi >= 0 && G.OBSTACLES ? G.OBSTACLES[oi] : null;
+    return !!o && dist2(ref.x, ref.y, o.x, o.y) < o.r + 125;
+  }
+  function nearPillar(u) {
+    var obs = G.OBSTACLES, i, best = -1, bd = 1e9, d;
+    for (i = 0; obs && i < obs.length; i++) { d = dist2(u.x, u.y, obs[i].x, obs[i].y) - obs[i].r; if (d < bd) { bd = d; best = i; } }
+    return bd < 125 ? best : -1;
+  }
+  // Which way round the blocking pillar?  Take the side the target is heading for (so a target that keeps
+  // circling runs into us) and stay committed unless the other way becomes clearly shorter.
+  function cutCorner(b, unit, ref) {
+    var oi = b.blkO, o, lead, px, py, dl, sgn, stale;
+    if (oi < 0 || !G.OBSTACLES) return;
+    o = G.OBSTACLES[oi];
+    if (!o) return;
+    lead = 0.2 + 0.5 * (1 - Math.min(1, b.mistake * 2.5));
+    stale = b.mistake >= 0.3 && b.now - b.lsT < 2;            // Recruits go by what they last saw
+    px = ref.x + (stale ? b.lsVX : vx(ref)) * lead; py = ref.y + (stale ? b.lsVY : vy(ref)) * lead;
+    dl = Math.atan2(py - o.y, px - o.x) - Math.atan2(unit.y - o.y, unit.x - o.x);
+    while (dl > Math.PI) dl -= 6.2831853; while (dl < -Math.PI) dl += 6.2831853;
+    sgn = dl >= 0 ? 1 : -1;
+    if (b.ccId === oi && b.now < b.ccT && sgn !== b.ccSide && Math.abs(dl) > 1.9) sgn = b.ccSide;
+    if (b.ccId !== oi || sgn !== b.ccSide) { b.ccId = oi; b.ccSide = sgn; }
+    b.ccT = b.now + 1.1;
+    b.avId = oi; b.avSide = -sgn; b.avT = b.now + 0.6;       // steer(): tangent side -s turns us the +s way round
+  }
+  // will `t` still be in sight when a cast of `ct` seconds lets go?  (it is in sight now)
+  function steady(b, unit, t, ct) {
+    var v = velOf(t), k;
+    if (!v || b.mistake >= 0.3) return true;
+    if (v.vx * v.vx + v.vy * v.vy < 1600) return true;
+    k = ct * 0.75;
+    return losPad(unit.x, unit.y, t.x + v.vx * k, t.y + v.vy * k, -4);
+  }
+  // Ranged positioning with the sight state folded in.  Normally: score spots and walk to the best (pickSpot).
+  // When the target keeps slipping round a pillar a spot at range never holds, so run it down instead: on the
+  // inside lane we turn faster than it does, and up close the pillar hides far less.
+  function engage(b, unit, ref, lo, hi, losW, hideW) {
+    var see = track(b, unit, ref), t, hug, tight;
+    if (hideW > 0 || rooted(unit) || (thr && thr !== ref && thrD < 240) || hardCC(ref) || rooted(ref)) b.dig = false;   // (a pinned target: a spot will hold)
+    else if (!see) {
+      t = b.now - b.blkT;
+      hug = hugging(ref, b.blkO);
+      if (b.blind && ((hug && (b.lostN >= 2 || speedOf2(ref) > 40) && t > b.react * 0.5) || t > 1.5 + b.react * 1.5)) b.dig = true;
+    } else if (b.dig && (nearPillar(ref) < 0 || (b.now - b.seenT > 2.2 && speedOf2(ref) < 40) || b.now - b.seenT > 6)) b.dig = false;   // it left cover / stopped dancing
+    if (b.dig) {
+      if (!see) cutCorner(b, unit, ref);
+      tight = MELEE_CLS[ref.cls] ? 135 : 64;        // right on its heels: the closer we are, the further it must run to hide again
+      setChase(b, ref, see ? tight : 40);
+      b.urgent = false;
+      return;
+    }
+    if (b.lostN >= 2 && thr !== ref && nearPillar(ref) >= 0) { lo = Math.min(lo, MELEE_CLS[ref.cls] ? 210 : 150); hi = Math.min(hi, 360); }   // stay close: less pillar to hide behind
+    S_lead = b.mistake < 0.3;
+    pickSpot(b, unit, ref, lo, hi, losW, hideW, false);
+    S_lead = false;
+  }
+  function speedOf2(u) { var v = VEL[u.id]; return v ? Math.sqrt(v.vx * v.vx + v.vy * v.vy) : 0; }
+  // Break an enemy caster's sight while it is casting at us (Gladiator / Champion bots only): crowd control
+  // always, damage only when we are low.  Returns true while we are ducking; the spot is in b.jx / b.jy.
+  function juke(b, unit) {
+    var i, j, e, c, rem, obs = G.OBSTACLES, o, nx, ny, L, sx, sy, tp, x, y, dd, sp, cls, best = 1e9, bx = 0, by = 0, br = 0, bc = null, p;
+    if (b.mistake >= 0.3 || !obs) return false;
+    if (b.now < b.jukeT) return true;
+    if (b.now < b.jukeCd || rooted(unit) || nER === 0) return false;
+    p = hpP(unit);
+    cls = G.CLASSES[unit.cls]; sp = (cls ? cls.speed : 222) * ((unit.ccs && typeof unit.ccs.slow === 'number') ? unit.ccs.slow : 1);
+    for (i = 0; i < nER; i++) {
+      e = ER[i]; c = e.cast;
+      if (!c || c.target !== unit || !CAST_VALUE[c.ab] || c.ab === 'mending_light') continue;
+      if (c.ab !== 'stasis_prism' && c.ab !== 'terrify' && p > (unit.cls === 'lightwarden' ? 0.55 : 0.4)) continue;
+      rem = c.dur - c.t;
+      if (rem < 0.25) continue;
+      for (j = 0; j < obs.length; j++) {
+        o = obs[j];
+        nx = o.x - e.x; ny = o.y - e.y; L = Math.sqrt(nx * nx + ny * ny) || 1; nx /= L; ny /= L;
+        sx = o.x + nx * (o.r + UR + 12); sy = o.y + ny * (o.r + UR + 12);
+        tp = (unit.x - sx) * nx + (unit.y - sy) * ny;
+        if (tp < 0) tp = 0; else if (tp > 240) tp = 240;
+        x = sx + nx * tp; y = sy + ny * tp;
+        if (!G.inArena(x, y, 30)) continue;
+        dd = dist2(unit.x, unit.y, x, y);
+        if (dd / sp < rem - 0.15 && dd < best) { best = dd; bx = x; by = y; br = rem; bc = c; }
+      }
+    }
+    if (!bc || !gate(b, 'juke', bc, 1 - b.mistake * 2, 3)) return false;
+    b.jx = bx; b.jy = by; b.jukeT = b.now + br + 0.2; b.jukeCd = b.now + 5;
+    return true;
+  }
+
   function aura(u, id) {
     var a = u.auras, i;
     if (!a) return null;
@@ -189,19 +356,23 @@
     if (!c || !ab) return false;
     if (cdOf(unit, id) > 0 || unit.res < ab.cost) return false;
     if (!ab.offGcd && unit.gcd > 0) return false;
+    if (ab.cast > 0 && curJuke) return false;                                   // ducking a cast: do not plant
     r = c.canCast(unit, id, target, point);
     if (r) { b.lastFail = r; return false; }
+    // never plant for a cast the target is about to walk out of
+    if (ab.cast > 0 && target && target !== unit && !steady(b, unit, target, ab.cast)) { b.lastFail = 'los'; return false; }
     if (ab.cast > 0) halt(b, unit);
     r = c.cast(unit, id, target, point);
     if (r) { b.lastFail = r; return false; }
-    if (ab.cast > 0) { b.holdT = b.now + 0.25; b.mode = 0; }
+    if (ab.cast > 0) { b.holdT = b.now + 0.25; b.mode = 0; b.cBlk = -1; }
+    else if (ab.offGcd) nSee = 0;                                               // we may have moved (charge / blink)
     return true;
   }
 
   /* ---------- per-think battlefield scan ---------- */
   function scan(unit, state) {
     var us = state.units, i, u, d, cc, w, s;
-    nE = 0; nA = 0; nTH = 0; nER = 0; attackers = 0; thr = null; thrD = 1e9;
+    nE = 0; nA = 0; nTH = 0; nER = 0; attackers = 0; thr = null; thrD = 1e9; nSee = 0;
     if (!us) return;
     for (i = 0; i < us.length; i++) {
       u = us[i];
@@ -264,8 +435,8 @@
       for (i = 0; i < nE; i++) {
         e = E[i];
         s = (e.hp + (e.absorb || 0)) / dmgMul(e) + dist2(cx, cy, e.x, e.y) * 2.5;
-        for (j = 0; j < nA; j++) {     // hiding behind a pillar from our casters makes a poor kill target
-          if (!MELEE_CLS[A[j].cls] && A[j].cls !== 'lightwarden' && !losPad(A[j].x, A[j].y, e.x, e.y, 0)) s += 450;
+        for (j = 0; j < nA; j++) {     // hiding from our casters makes a worse kill target, but not a forgotten one
+          if (!MELEE_CLS[A[j].cls] && A[j].cls !== 'lightwarden' && !losPad(A[j].x, A[j].y, e.x, e.y, 0)) s += 220;
         }
         if (e.cls === 'lightwarden') s *= 0.82;
         else if (e.cls === 'blightcaller') s *= 0.9;   // squishy caster whose damage keeps ticking while it lives
@@ -312,7 +483,7 @@
     }
     if (!best) return false;
     if (!gate(b, 'int', best.cast, bv * (1 - b.mistake), 3)) return false;
-    if (range > MELEE_RANGE + 10 && !los(unit, best)) return false;
+    if (range > MELEE_RANGE + 10 && !canSee(unit, best)) return false;
     if (cast(b, unit, id, best)) return true;
     // our own cast is in the way of a high-value interrupt: drop it
     if (unit.cast && bv >= 0.9 && c2 && c2.stopCast) {
@@ -397,7 +568,7 @@
 
   /* ---------- spot scoring for ranged units / healers ---------- */
   function evalSpot(unit, x, y) {
-    var s = 0, obs = G.OBSTACLES, i, o, d, a, zs = curZones;
+    var s = 0, obs = G.OBSTACLES, i, o, d, a, zs = curZones, seen = false;
     if (!G.inArena(x, y, 36)) return -1e6;
     for (i = 0; obs && i < obs.length; i++) {
       o = obs[i];
@@ -414,6 +585,7 @@
       d = dist2(x, y, S_ref.x, S_ref.y);
       if (d > S_hi) s -= (d - S_hi) * 1.3; else if (d < S_lo) s -= (S_lo - d) * 0.5;
       if (!losPad(x, y, S_ref.x, S_ref.y, 8)) s -= S_losW;
+      else { seen = true; if (S_lead && !losPad(x, y, S_px, S_py, 0)) s -= S_losW * 0.35; }   // it is about to step out of this line
     }
     for (i = 0; i < nA; i++) {
       a = A[i];
@@ -422,8 +594,14 @@
       if (d < 70) s -= 35;
       if (S_healer && a !== S_ref) {
         if (d > 580) s -= (d - 580) * 0.6;
-        if (!losPad(x, y, a.x, a.y, 8)) s -= 110;
+        if (!losPad(x, y, a.x, a.y, 8)) s -= 110; else seen = true;
       }
+    }
+    if (S_healer && !seen) s -= 240;                    // a healer that sees nobody is useless
+    if (S_myHealer) {                                   // stay where our own healer can reach us
+      d = dist2(x, y, S_myHealer.x, S_myHealer.y);
+      if (d > 600) s -= (d - 600) * 0.3;
+      if (!losPad(x, y, S_myHealer.x, S_myHealer.y, 4)) s -= 45;
     }
     for (i = 0; i < nTH; i++) {
       d = dist2(x, y, TH[i].x, TH[i].y);
@@ -438,10 +616,22 @@
   }
 
   // choose where to stand. ref = unit we need range + LoS to; [lo,hi] = distance band to it.
+  function cand(unit, x, y, bonus) {
+    var s = evalSpot(unit, x, y);
+    if (s < -1e5) return;
+    s += bonus + (Math.random() - 0.5) * S_noise;
+    if (x !== unit.x || y !== unit.y) { if (!losPad(unit.x, unit.y, x, y, UR)) s -= 40; }   // the walk there bends round a pillar
+    if (s > C_best) { C_best = s; C_x = x; C_y = y; }
+  }
   function pickSpot(b, unit, ref, lo, hi, losW, hideW, healer) {
-    var cur, best, bx = unit.x, by = unit.y, s, i, k, ang, r, x, y, d, dx, dy, mid, obs, o, e, L, moving;
+    var cur, best, bx = unit.x, by = unit.y, s, i, k, ang, r, x, y, d, dx, dy, mid, obs, o, e, L, moving, hid;
     var wander = -1;
     S_ref = ref; S_lo = lo; S_hi = hi; S_losW = losW; S_hideW = hideW; S_healer = healer; S_traps = b.avoidTraps;
+    S_noise = 70 * b.mistake;                             // weaker bots judge spots less exactly
+    S_myHealer = (!healer && ref && ref.team !== unit.team) ? alliedHealer(unit) : null;
+    if (ref && S_lead) { S_px = ref.x + vx(ref) * 0.45; S_py = ref.y + vy(ref) * 0.45; if (speedOf2(ref) < 40) S_lead = false; }
+    else S_lead = false;
+    hid = !!ref && !canSee(unit, ref);
     cur = evalSpot(unit, unit.x, unit.y);
     best = cur + 22;
     moving = b.mode === 2 && dist2(unit.x, unit.y, b.gx, b.gy) > 14;
@@ -471,6 +661,21 @@
         x = ref.x + Math.cos(ang + k * 0.6) * mid; y = ref.y + Math.sin(ang + k * 0.6) * mid;
         s = evalSpot(unit, x, y);
         if (s > best) { best = s; bx = x; by = y; }
+      }
+      if (hid) {
+        // out of sight: widen the search to a fan of firing positions round the target (two radii), nearest first
+        C_best = best; C_x = bx; C_y = by;
+        r = Math.max(170, Math.min(mid, d * 0.6));
+        for (k = 1; k <= 4; k++) {
+          L = k * 0.5 + (k > 2 ? 0.2 : 0);
+          cand(unit, ref.x + Math.cos(ang + L) * mid, ref.y + Math.sin(ang + L) * mid, 0);
+          cand(unit, ref.x + Math.cos(ang - L) * mid, ref.y + Math.sin(ang - L) * mid, 0);
+          if (k <= 3) {
+            cand(unit, ref.x + Math.cos(ang + L * 1.2) * r, ref.y + Math.sin(ang + L * 1.2) * r, 0);
+            cand(unit, ref.x + Math.cos(ang - L * 1.2) * r, ref.y + Math.sin(ang - L * 1.2) * r, 0);
+          }
+        }
+        best = C_best; bx = C_x; by = C_y;
       }
     }
     if (hideW > 0 && nER > 0) {
@@ -546,7 +751,7 @@
       // Bull Rush: engage / reconnect / stop a cast we cannot reach
       if (hit === tgt && d >= 135 && d <= 560 && cdOf(unit, 'bull_rush') <= 0) {
         sdr = dr(hit, 'stun'); cct = ccT(hit);
-        if (!(cct > 1 && d < 260) && (d > 200 || (sdr < 2 && cct < 0.3)) && los(unit, hit)) {
+        if (!(cct > 1 && d < 260) && (d > 200 || (sdr < 2 && cct < 0.3)) && canSee(unit, hit)) {
           if (cast(b, unit, 'bull_rush', hit)) d = dist(unit, hit);
         }
       }
@@ -567,6 +772,7 @@
       }
     }
     setChase(b, chaseU, hit === chaseU ? 66 : 86);
+    if (!track(b, unit, chaseU) && b.blind) cutCorner(b, unit, chaseU);   // behind a pillar: take the side it is heading for
   }
 
   /* =====================================================================================
@@ -587,7 +793,7 @@
       if (!chaseU) { rally(b, unit); return; }
       if (!tgt) { setChase(b, chaseU, 88); return; }
       d = dist(unit, tgt);
-      if (d > 125 && d <= 505 && cdOf(unit, 'shadowstep') <= 0 && los(unit, tgt)) {
+      if (d > 125 && d <= 505 && cdOf(unit, 'shadowstep') <= 0 && canSee(unit, tgt)) {
         if (cast(b, unit, 'shadowstep', tgt)) d = dist(unit, tgt);
       }
       if (d <= MELEE_RANGE - 4 && unit.gcd <= 0) {
@@ -596,6 +802,7 @@
         else if (cast(b, unit, 'viper_strike', tgt)) unit.target = tgt;
       }
       setChase(b, tgt, 60);
+      if (!track(b, unit, tgt) && b.blind) cutCorner(b, unit, tgt);
       return;
     }
 
@@ -628,7 +835,7 @@
           !hardCC(hit) && dotT(unit) <= 0 && d < 260 && gate(b, 'reopen', 1, 1 - b.mistake, 3)) {
         if (cast(b, unit, 'veil', unit)) { unit.target = null; b.resetT = 0; setChase(b, hit, 60); return; }
       }
-      if (hit === tgt && d > 170 && d <= 505 && cdOf(unit, 'shadowstep') <= 0 && los(unit, hit)) {
+      if (hit === tgt && d > 170 && d <= 505 && cdOf(unit, 'shadowstep') <= 0 && canSee(unit, hit)) {
         if (cast(b, unit, 'shadowstep', hit)) d = dist(unit, hit);
       }
       if (unit.gcd <= 0 && !hes && d <= MELEE_RANGE + 25) {
@@ -637,6 +844,7 @@
       }
     }
     setChase(b, chaseU, hit === chaseU ? 62 : 86);
+    if (!track(b, unit, chaseU) && b.blind) cutCorner(b, unit, chaseU);
   }
 
   /* =====================================================================================
@@ -679,18 +887,24 @@
     hideW = (p < 0.35 && alliedHealer(unit)) ? 300 : 0;
     ref = valid(unit, K) ? K : null;
     if (!ref) { rally(b, unit); return; }
-    pickSpot(b, unit, ref, tgt ? 400 : 500, 590, 260, hideW, false);
+    engage(b, unit, ref, tgt ? 400 : 500, 590, 260, hideW);
+    // a target dancing round a pillar: once we have run it down, shackle it so it cannot step out of the next cast
+    if (b.dig && tgt === ref && dist(unit, ref) < 180 && unit.gcd <= 0 && ready(unit, 'frost_shackle') && dr(ref, 'root') < 2 && !rooted(ref) &&
+        !hardCC(ref) && !ccImmune(ref) && !breakableNear(unit.x, unit.y, 200) && gate(b, 'pin', ref, 1 - b.mistake, 3)) {
+      if (cast(b, unit, 'frost_shackle', unit)) return;
+    }
     safe = safeToCast(b, unit, 1.6) && !(hideW > 0 && b.urgent);
 
     if (unit.gcd <= 0 && !hes) {
       // slow the melee chasing us, else the kill target
-      if (thr && thrD < 330 && !slowed(thr) && breakableT(thr) <= 0 && ready(unit, 'glacial_spike') && los(unit, thr) && cast(b, unit, 'glacial_spike', thr)) return;
+      if (thr && thrD < 330 && !slowed(thr) && breakableT(thr) <= 0 && ready(unit, 'glacial_spike') && canSee(unit, thr) && cast(b, unit, 'glacial_spike', thr)) return;
       ct = prismTarget(b, unit, td, solo);
-      if (ct && safe && ready(unit, 'stasis_prism') && los(unit, ct) && gate(b, 'cc', ct, 1 - b.mistake, 5) && cast(b, unit, 'stasis_prism', ct)) return;
+      if (ct && safe && ready(unit, 'stasis_prism') && canSee(unit, ct) && gate(b, 'cc', ct, 1 - b.mistake, 5) && cast(b, unit, 'stasis_prism', ct)) return;
       if (tgt) {
         d = dist(unit, tgt);
-        if (d <= 640 && los(unit, tgt)) {
-          if (breakableT(tgt) <= 0 && cast(b, unit, 'glacial_spike', tgt)) return;
+        if (d <= 640 && canSee(unit, tgt)) {
+          // (a shackled target cannot dodge: spend the root on Ember Lances, not on a slow it does not need)
+          if (breakableT(tgt) <= 0 && !(safe && rootT(tgt) > 1.7 && ready(unit, 'ember_lance')) && cast(b, unit, 'glacial_spike', tgt)) return;
           if (safe && cast(b, unit, 'ember_lance', tgt)) return;
         }
       }
@@ -700,7 +914,7 @@
   /* =====================================================================================
      LIGHTWARDEN
      ===================================================================================== */
-  function reach(unit, a) { return a === unit || (dist(unit, a) <= 630 && los(unit, a)); }
+  function reach(unit, a) { return a === unit || (dist(unit, a) <= 630 && canSee(unit, a)); }
   function findPurify(unit, minPrio) {
     var i, j, a, au, x, d, pr, nd, best = null, bp = minPrio - 0.01;
     PUR_AURA = null;
@@ -777,7 +991,7 @@
         else {
           pa = (lowAnyP > 0.75 && mana > 50) ? findPurify(unit, 1) : null;
           if (pa && ready(unit, 'purify') && gate(b, 'pur', PUR_AURA, 1 - b.mistake, 4) && cast(b, unit, 'purify', pa)) done = true;
-          else if (tgt && (solo || (lowAnyP > 0.8 && mana > 35)) && !(wantBlind && tgt.target === unit && dist(unit, tgt) < 185) && dist(unit, tgt) <= 640 && los(unit, tgt) && cast(b, unit, 'radiant_lash', tgt)) done = true;
+          else if (tgt && (solo || (lowAnyP > 0.8 && mana > 35)) && !(wantBlind && tgt.target === unit && dist(unit, tgt) < 185) && dist(unit, tgt) <= 640 && canSee(unit, tgt) && cast(b, unit, 'radiant_lash', tgt)) done = true;
         }
       }
     }
@@ -786,9 +1000,15 @@
     if (solo) {
       ref = valid(unit, K) ? K : null;
       if (!ref) { rally(b, unit); return; }
-      pickSpot(b, unit, ref, tgt ? 360 : 460, 580, 240, 0, false);
+      engage(b, unit, ref, tgt ? 360 : 460, 580, 240, 0);
     } else {
       ref = (lowAny && lowAny !== unit) ? lowAny : other;
+      // the patient has been out of sight for a while and the spot search has not fixed it: walk round to them
+      if (ref && !track(b, unit, ref) && b.blind && hpP(ref) < 0.8 && b.now - b.blkT > 0.9 + b.react && !(thr && thrD < 200)) {
+        cutCorner(b, unit, ref);
+        setChase(b, ref, 230);
+        return;
+      }
       pickSpot(b, unit, ref, 120, 470, 420, 75, true);
     }
   }
@@ -820,7 +1040,7 @@
     hideW = (p < 0.35 && alliedHealer(unit)) ? 300 : 0;
     ref = valid(unit, K) ? K : null;
     if (!ref) { rally(b, unit); return; }
-    pickSpot(b, unit, ref, tgt ? 390 : 520, 600, 260, hideW, false);
+    engage(b, unit, ref, tgt ? 390 : 520, 600, 260, hideW);
     safe = safeToCast(b, unit, 1.5) && !(hideW > 0 && b.urgent);
 
     if (unit.gcd <= 0 && !unit.cast) {
@@ -840,12 +1060,13 @@
         }
       }
       if (!did && !hes) {
-        if (thr && thrD < 430 && !slowed(thr) && !hardCC(thr) && breakableT(thr) <= 0 && ready(unit, 'hobbling_shot') && los(unit, thr) && cast(b, unit, 'hobbling_shot', thr)) did = true;
+        if (thr && thrD < 430 && !slowed(thr) && !hardCC(thr) && breakableT(thr) <= 0 && ready(unit, 'hobbling_shot') && canSee(unit, thr) && cast(b, unit, 'hobbling_shot', thr)) did = true;
         else if (tgt) {
           d = dist(unit, tgt);
-          if (los(unit, tgt)) {
+          if (canSee(unit, tgt)) {
             if (breakableT(tgt) > 0) { if (safe && d <= 630) cast(b, unit, 'piercing_shot', tgt); }   // timed opener out of our own trap
             // Focus is the bottleneck and Piercing Shot is the best use of it; Volley when moving, flush or finishing
+            else if (b.lostN >= 2 && d <= 640 && !slowed(tgt) && !hardCC(tgt) && cast(b, unit, 'hobbling_shot', tgt)) did = true;   // it keeps ducking out of sight: slow it first
             else if (safe && d <= 630 && unit.res < 80 && hpP(tgt) > 0.25 && cast(b, unit, 'piercing_shot', tgt)) did = true;
             else if (d <= 640 && cast(b, unit, 'quick_volley', tgt)) did = true;
             else if (d <= 640 && !slowed(tgt) && (MELEE_CLS[tgt.cls] || (speedOf(tgt) > 60 && hasMelee)) && cast(b, unit, 'hobbling_shot', tgt)) did = true;
@@ -889,7 +1110,7 @@
     if (!ct || ccImmune(ct) || hardCC(ct) || breakableT(ct) > 0.3) return null;
     if (dr(ct, 'incap') > 1) return null;
     d = dist(unit, ct);
-    if (d > 590 || !los(unit, ct)) return null;
+    if (d > 590 || !canSee(unit, ct)) return null;
     return ct;
   }
   function thinkBlight(b, unit, td, hes) {
@@ -902,12 +1123,12 @@
     hideW = p < 0.35 ? (alliedHealer(unit) ? 300 : 150) : 0;
     ref = valid(unit, K) ? K : null;
     if (!ref) { rally(b, unit); return; }
-    pickSpot(b, unit, ref, tgt ? 430 : 500, 600, 260, hideW, false);
+    engage(b, unit, ref, tgt ? 430 : 500, 600, 260, hideW);
     safe = safeToCast(b, unit, 1.5) && !(hideW > 0 && b.urgent);
 
     if (unit.gcd > 0 || hes) return;
     d = dist(unit, ref);
-    inR = d <= 640 && los(unit, ref);
+    inR = d <= 640 && canSee(unit, ref);
     free = breakableT(ref) <= 0;          // direct damage allowed (it would break a fear / prism / trap / blind)
     n = ownDots(unit, ref);
 
@@ -933,7 +1154,7 @@
         e = E[i];
         if (e === ref || !needDot(unit, e, 'withering_curse')) continue;
         d = dist(unit, e);
-        if (d < spD && d <= 640 && los(unit, e)) { spD = d; sp = e; }
+        if (d < spD && d <= 640 && canSee(unit, e)) { spD = d; sp = e; }
       }
       if (sp && (p >= 0.5 || !safe || !inR || !tgt) && cast(b, unit, 'withering_curse', sp)) return;
     }
@@ -944,7 +1165,7 @@
 
   /* ---------- while a cast is in progress: should we drop it? ---------- */
   function thinkCasting(b, unit, td) {
-    var c = unit.cast, t = c.target, rem = c.dur - c.t, stop = false, cb = G.Combat;
+    var c = unit.cast, t = c.target, rem = c.dur - c.t, stop = false, cb = G.Combat, ab = G.ABILITIES[c.ab], v, lost = false;
     if (c.ab === 'mending_light') {
       if (!t || !t.alive || hpP(t) > 0.965) stop = true;
     } else if (c.ab === 'ember_lance' || c.ab === 'piercing_shot' || c.ab === 'lifeleech') {
@@ -954,7 +1175,17 @@
       if (!t || !t.alive || !vis(unit, t)) stop = true;
       else if (ccT(t) > rem + 1.2 || dr(t, 'incap') >= 3 || ccImmune(t)) stop = true;
     }
-    if (stop && cb && cb.stopCast) { cb.stopCast(unit); return; }
+    // the target slipped out of sight mid-cast: a cast that will fizzle is wasted time — drop it and move
+    if (!stop && t && t !== unit && t.alive && ab && ab.range > MELEE_RANGE + 10) {
+      if (los(unit, t)) b.cBlk = -1;
+      else if (rem > 0.15) {
+        if (b.cBlk < 0) b.cBlk = b.now - b.tick * 0.5;
+        v = velOf(t);
+        if (b.now - b.cBlk >= b.react * 0.4 &&
+            !(v && v.vx * v.vx + v.vy * v.vy > 1600 && losPad(unit.x, unit.y, t.x + v.vx * rem, t.y + v.vy * rem, 4))) { stop = true; lost = true; }   // unless it is about to walk back out
+      }
+    }
+    if (stop && cb && cb.stopCast) { cb.stopCast(unit); if (lost) b.nextThink = b.now + 0.02; return; }
     if (unit.cls === 'arcanist') tryInterrupt(b, unit, 'spell_rift', 640);
     else if (unit.cls === 'blightcaller') blightWard(b, unit);
   }
@@ -980,8 +1211,12 @@
       avoidTraps: Math.random() > d.mistake * 1.5,
       pressure: 0, lastHp: -1, wasCasting: false, wasCast2: false,
       stuckX: 0, stuckY: 0, stuckT: 0, lastFail: null, noEnemyT: 0, patI: 0, win: 0.45, prevGcd: 0,
+      // line-of-sight state (see track / engage / juke)
+      sRef: null, see: true, blind: false, blkT: -1, blkO: -1, losAt: 0, lostN: 0, seenT: 0, dig: false,
+      lsX: 0, lsY: 0, lsVX: 0, lsVY: 0, lsT: -99, ccId: -1, ccSide: 1, ccT: 0, cBlk: -1, peekT: 0,
+      jukeT: 0, jukeCd: 0, jx: 0, jy: 0,
       sloppy: d.mistake >= 0.3 && Math.random() < 0.5,   // some Recruit bots carelessly break their team's CC
-      g: { int: mkGate(), def: mkGate(), unb: mkGate(), pur: mkGate(), cc: mkGate(), peel: mkGate(), blink: mkGate(), veil: mkGate(), reopen: mkGate() }
+      g: { int: mkGate(), def: mkGate(), unb: mkGate(), pur: mkGate(), cc: mkGate(), peel: mkGate(), blink: mkGate(), veil: mkGate(), reopen: mkGate(), juke: mkGate(), def2: mkGate(), pin: mkGate() }
     };
   };
 
@@ -1012,6 +1247,7 @@
     td.nE = nE;
     if (nE === 0) b.noEnemyT += b.tick; else b.noEnemyT = 0;
 
+    curJuke = false;
     if (thinkDefensive(b, unit)) return;
     if (hardCC(unit)) { thinkUnbound(b, unit, td); return; }
     if (unit.cast) { thinkCasting(b, unit, td); return; }
@@ -1019,6 +1255,7 @@
 
     hes = Math.random() < b.mistake * 0.5;   // hesitation: weaker bots waste global cooldowns
     curSloppy = b.sloppy;
+    curJuke = !!RANGED_CLS[unit.cls] && juke(b, unit);
     switch (unit.cls) {
       case 'vanguard': thinkVanguard(b, unit, td, hes); break;
       case 'arcanist': thinkArcanist(b, unit, td, hes); break;
@@ -1028,6 +1265,7 @@
       case 'blightcaller': thinkBlight(b, unit, td, hes); break;
       default: thinkVanguard(b, unit, td, hes);
     }
+    if (curJuke) { curJuke = false; if (b.mode !== 0 || !unit.cast) setSpot(b, b.jx, b.jy); }   // duck behind the pillar; re-engage after
     if (b.sloppy) b.win = 99;
   }
 
@@ -1084,6 +1322,7 @@
     if (!unit.move) unit.move = { x: 0, y: 0 };
     if (!unit.alive) { unit.move.x = 0; unit.move.y = 0; return; }
     curZones = state.zones || null;
+    trackVel(state, dt);
 
     // recent damage intake ("am I being trained?")
     hp = unit.hp + (unit.absorb || 0);
@@ -1101,6 +1340,12 @@
       if (tg < b.nextThink) b.nextThink = tg;
     }
     b.wasCast2 = !!unit.cast; b.prevGcd = unit.gcd || 0;
+
+    // sight just re-opened on something we were working round to: act on it without waiting for the next think
+    if (b.blkT >= 0 && b.sRef && b.now >= b.peekT) {
+      b.peekT = b.now + 0.1;
+      if (b.sRef.alive && los(unit, b.sRef)) { tg = b.now + b.react * 0.25; if (tg < b.nextThink) b.nextThink = tg; }
+    }
 
     if (b.now >= b.nextThink) {
       b.nextThink = b.now + b.tick * (0.8 + Math.random() * 0.4);
