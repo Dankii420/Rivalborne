@@ -16,9 +16,9 @@
   ];
   SP.LIST = {
     legendary: ['hoarfrost_shell', 'executioners_arc', 'ember_lance', 'piercing_shot', 'mending_light', 'terrify'],
-    epic: ['stasis_prism', 'nerve_strike', 'phase_step', 'shadowstep', 'veil', 'aegis_of_dawn', 'blinding_radiance', 'iron_resolve', 'grave_pact', 'amber_trap', 'bull_rush'],
-    rare: ['frost_shackle', 'spell_rift', 'phantom_guard', 'flicker', 'wild_aspect', 'umbral_ward', 'renewing_bloom', 'unshaken', 'unbroken', 'purify', 'vault', 'hunters_remedy', 'unravel', 'lifeleech'],
-    common: ['rending_blow', 'viper_strike', 'quick_volley', 'glacial_spike', 'crippling_sweep', 'hobbling_shot', 'cinder_brand', 'withering_curse', 'radiant_lash', 'skullcrack', 'throat_jab']   // the damage dealers: what you find first
+    epic: ['stasis_prism', 'nerve_strike', 'phase_step', 'shadowstep', 'veil', 'aegis_of_dawn', 'blinding_radiance', 'iron_resolve', 'grave_pact', 'amber_trap', 'bull_rush', 'strangleroot', 'slumberspore'],
+    rare: ['frost_shackle', 'spell_rift', 'phantom_guard', 'flicker', 'wild_aspect', 'umbral_ward', 'renewing_bloom', 'unshaken', 'unbroken', 'purify', 'vault', 'hunters_remedy', 'unravel', 'lifeleech', 'verdant_mend', 'wildstride', 'barkhide'],
+    common: ['rending_blow', 'viper_strike', 'quick_volley', 'glacial_spike', 'crippling_sweep', 'hobbling_shot', 'cinder_brand', 'withering_curse', 'radiant_lash', 'skullcrack', 'throat_jab', 'thornlash', 'briar_swarm']   // the damage dealers: what you find first
   };
   // which ability a drop of a given tier is: damage abilities are DMG_WEIGHT times as likely as the rest, and until STARTER_TIME seconds
   // every drop from an ordinary creature or a wooden chest has a STARTER_DMG chance to be forced to a damage ability
@@ -91,7 +91,8 @@
   var WAND = {
     arcanist: { kind: 'ranged', range: 560, swing: 1.8, dmg: [250, 300], school: 'frost', gain: 0, proj: 'icespike', projSpeed: 1300 },
     lightwarden: { kind: 'ranged', range: 560, swing: 1.8, dmg: [250, 300], school: 'holy', gain: 0, proj: 'holybolt', projSpeed: 1300 },
-    blightcaller: { kind: 'ranged', range: 560, swing: 1.8, dmg: [250, 300], school: 'shadow', gain: 0, proj: 'shadowbolt', projSpeed: 1100 }
+    blightcaller: { kind: 'ranged', range: 560, swing: 1.8, dmg: [250, 300], school: 'shadow', gain: 0, proj: 'shadowbolt', projSpeed: 1100 },
+    grovekeeper: { kind: 'ranged', range: 560, swing: 1.8, dmg: [250, 300], school: 'nature', gain: 0, proj: 'volley', projSpeed: 1300 }
   };
 
   // every unit gets the same fields in the same order, so the engine's hot loops see one object layout (several times faster with ~130 units)

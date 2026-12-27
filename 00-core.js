@@ -42,16 +42,78 @@
   };
   // The Shattered Reach: the big open map for the Spoils of War mode (never picked for arena matches).
   // Rocks, ruined pillars and trees are placed by a fixed seed so the collision, the bots and the scenery all agree.
+  // The map is split into six kinds of region (biomeAt) with their own mix of props; a few huge landmarks, stone circles and
+  // road-side waystones are placed first. Only + - * / sqrt and integer hashing are used, so every engine builds the same map.
+  // `low: true` props (stumps, fallen columns) stop movement but not line of sight.
   (function () {
-    var seed = 90210, obs = [], i, tries = 0;
+    var HALF = 8000, seed = 90210, obs = [], i, tries = 0, PI = Math.PI, TAU = PI * 2;
     function rnd() { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; }
-    while (obs.length < 1500 && tries++ < 120000) {
-      var x = (rnd() * 2 - 1) * 7860, y = (rnd() * 2 - 1) * 7860, k = rnd(), kind = k < 0.5 ? 'tree' : k < 0.86 ? 'rock' : 'pillar';
-      var r = kind === 'tree' ? 20 + rnd() * 8 : kind === 'rock' ? 46 + rnd() * 48 : 40, ok = Math.sqrt(x * x + y * y) > 240;
-      for (i = 0; ok && i < obs.length; i++) { var dx = obs[i].x - x, dy = obs[i].y - y, m = obs[i].r + r + 110; if (dx * dx + dy * dy < m * m) ok = false; }
-      if (ok) obs.push({ id: obs.length, x: Math.round(x), y: Math.round(y), r: Math.round(r), h: kind === 'tree' ? 260 + rnd() * 120 : kind === 'rock' ? r * (1.1 + rnd() * 0.9) : 250, kind: kind, rot: rnd() * 6.283, v: rnd() });
+    function psin(a) {                                   // polynomial sine: identical in every JS engine
+      a -= Math.floor(a / TAU) * TAU; var s = 1; if (a > PI) { a -= PI; s = -1; } if (a > PI / 2) a = PI - a;
+      var q = a * a; return s * a * (1 - q / 6 * (1 - q / 20 * (1 - q / 42 * (1 - q / 72 * (1 - q / 110)))));
     }
-    G.MAPS.wilds = { id: 'wilds', name: 'The Shattered Reach', arena: { rx: 8000, ry: 8000, square: true }, obstacles: obs, spawnX: 6400, penX: 0, flat: true, big: true, height: function () { return 0; } };
+    function pcos(a) { return psin(a + PI / 2); }
+    function h2(ix, iy) { var n = (Math.imul(ix, 374761393) + Math.imul(iy, 668265263)) | 0; n = Math.imul(n ^ (n >>> 13), 1274126177); return ((n ^ (n >>> 16)) >>> 0) / 4294967296; }
+    function vn(x, y) {
+      var xi = Math.floor(x), yi = Math.floor(y), fx = x - xi, fy = y - yi; fx = fx * fx * (3 - 2 * fx); fy = fy * fy * (3 - 2 * fy);
+      var a = h2(xi, yi), b = h2(xi + 1, yi), c = h2(xi, yi + 1), d = h2(xi + 1, yi + 1);
+      return a + (b - a) * fx + (c - a + (a - b + d - c) * fx) * fy;
+    }
+    var BIOMES = ['pine', 'burn', 'ruins', 'crystal', 'marsh', 'meadow'];
+    // region centres: x, y, biome, landmark standing at the heart of the region
+    var SITES = [[0, 0, 2, null], [-2800, -2500, 5, 'obelisk'], [2800, -2700, 0, 'colossus'], [2700, 2800, 1, 'elder'], [-2700, 2700, 4, 'elder'],
+      [-5800, -5600, 0, 'obelisk'], [300, -6000, 3, 'spire'], [5900, -5500, 1, 'colossus'], [6200, 200, 2, 'colossus'], [5700, 5800, 4, 'obelisk'],
+      [-200, 6100, 5, 'elder'], [-5900, 5600, 0, 'elder'], [-6200, -100, 3, 'spire']];
+    function biomeIx(x, y) {
+      var wx = x + (vn(x / 1300 + 3.7, y / 1300 + 1.9) - 0.5) * 1700 + (vn(x / 390 + 9.1, y / 390 + 4.3) - 0.5) * 420;
+      var wy = y + (vn(x / 1300 + 21.3, y / 1300 + 14.6) - 0.5) * 1700 + (vn(x / 390 + 31.7, y / 390 + 17.2) - 0.5) * 420, best = 1e18, bi = 0, k, dx, dy, d;
+      for (k = 0; k < SITES.length; k++) { dx = SITES[k][0] - wx; dy = SITES[k][1] - wy; d = dx * dx + dy * dy; if (d < best) { best = d; bi = k; } }
+      return SITES[bi][2];
+    }
+    // kind: [r, r spread, h, h spread, low]   (rock / boulder heights follow their radius)
+    var KINDS = { tree: [20, 8, 260, 120], oak: [24, 8, 250, 70], dead: [16, 6, 250, 90], stump: [22, 8, 30, 14, 1], rock: [46, 48, 0, 0], boulder: [50, 40, 0, 0],
+      crystal: [30, 26, 130, 110], pillar: [40, 0, 250, 0], statue: [44, 0, 230, 0], column: [46, 0, 50, 0, 1], wall: [58, 0, 150, 40], shroom: [22, 8, 200, 70],
+      hay: [44, 6, 80, 10], crates: [40, 0, 72, 0], waystone: [22, 0, 200, 0], colossus: [100, 0, 250, 0], elder: [58, 0, 620, 0], obelisk: [54, 0, 520, 0], spire: [92, 0, 430, 0] };
+    // per biome: how thickly it is covered, then kind / share pairs
+    var MIX = [[1, 'tree', 0.62, 'boulder', 0.19, 'stump', 0.08, 'rock', 0.06, 'shroom', 0.05],
+      [0.7, 'dead', 0.5, 'stump', 0.2, 'rock', 0.2, 'pillar', 0.04, 'crates', 0.06],
+      [0.78, 'pillar', 0.28, 'wall', 0.18, 'column', 0.16, 'statue', 0.1, 'rock', 0.12, 'tree', 0.08, 'oak', 0.08],
+      [0.62, 'crystal', 0.52, 'rock', 0.36, 'dead', 0.08, 'pillar', 0.04],
+      [0.72, 'dead', 0.28, 'shroom', 0.3, 'boulder', 0.18, 'tree', 0.12, 'stump', 0.12],
+      [0.42, 'oak', 0.5, 'hay', 0.12, 'rock', 0.14, 'boulder', 0.08, 'stump', 0.06, 'tree', 0.1]];
+    function put(kind, x, y, lim) {
+      var K = KINDS[kind], r = K[0] + rnd() * K[1], u = rnd(), h = kind === 'rock' ? Math.max(62, r * (1.1 + u * 0.9)) : kind === 'boulder' ? Math.max(62, r * (0.75 + u * 0.45)) : K[2] + u * K[3], rot = rnd() * 6.283, v = rnd(), j, dx, dy, m;
+      x = Math.round(x); y = Math.round(y); r = Math.round(r); lim = HALF - (lim || 140);
+      if (x < -lim || x > lim || y < -lim || y > lim || x * x + y * y <= 240 * 240 + r * r + 480 * r) return false;      // inside the wall, clear of the centre
+      for (j = 0; j < obs.length; j++) { dx = obs[j].x - x; dy = obs[j].y - y; m = obs[j].r + r + 110; if (dx * dx + dy * dy < m * m) return false; }
+      var o = { id: obs.length, x: x, y: y, r: r, h: Math.round(h), kind: kind, rot: rot, v: v };
+      if (K[4]) o.low = true;
+      obs.push(o); return true;
+    }
+    var k, a, j, n, s, rr;
+    for (k = 1; k < SITES.length; k++) put(SITES[k][3], SITES[k][0], SITES[k][1]);                                          // landmarks
+    for (k = 0; k < 8; k++) { a = 0.35 + PI / 8 + k * PI / 4; put('pillar', pcos(a) * 372, psin(a) * 372); }                 // the shrine's ring of pillars, between the roads
+    for (k = 0; k < 12; k++) { a = k * TAU / 12 + 0.2; if (k !== 6) put('pillar', SITES[8][0] + pcos(a) * 430, SITES[8][1] + psin(a) * 430); }   // a stone circle round the eastern colossus
+    for (k = 0; k < 9; k++) { a = k * TAU / 9; put('crystal', SITES[6][0] + pcos(a) * 330, SITES[6][1] + psin(a) * 330); put('crystal', SITES[12][0] + pcos(a + 0.3) * 330, SITES[12][1] + psin(a + 0.3) * 330); }
+    for (j = 0; j < 3; j++) {                                                                                               // waystones, crates and haystacks beside the three ring roads
+      rr = [0.3, 0.6, 0.85][j] * HALF; n = Math.round(TAU * rr / 620);
+      for (k = 0; k < n; k++) {
+        a = (k + 0.5) / n * TAU; s = k % 2 ? 1 : -1;
+        var kd = k % 3 === 0 ? 'waystone' : rnd() < 0.5 ? null : biomeIx(pcos(a) * rr, psin(a) * rr) === 5 ? 'hay' : 'crates';
+        if (!kd) continue;
+        var d = rr * (1 + 0.065 * psin(a * 3 + 1 + rr) + 0.03 * psin(a * 5 + 2.2)) + s * (72 + KINDS[kd][0]);
+        put(kd, pcos(a) * d, psin(a) * d, 200);
+      }
+    }
+    while (obs.length < 1600 && tries++ < 150000) {
+      var x = (rnd() * 2 - 1) * (HALF - 140), y = (rnd() * 2 - 1) * (HALF - 140), M = MIX[biomeIx(x, y)], q = rnd(), kind = M[M.length - 2];
+      if (rnd() > M[0]) continue;
+      for (i = 1; i < M.length; i += 2) { q -= M[i + 1]; if (q < 0) { kind = M[i]; break; } }
+      put(kind, x, y);
+    }
+    G.MAPS.wilds = { id: 'wilds', name: 'The Shattered Reach', arena: { rx: HALF, ry: HALF, square: true }, obstacles: obs, spawnX: 6400, penX: 0, flat: true, big: true, height: function () { return 0; },
+      biomes: BIOMES, biomeNames: ['Pinewood', 'Ashen Burn', 'Standing Stones', 'Crystal Barrens', 'Mire', 'Golden Meadow'], biomeColors: ['#3f6a34', '#5a4a44', '#8c8674', '#9fb6c8', '#3d5248', '#b7a653'],
+      sites: SITES, biomeIndex: biomeIx, biomeAt: function (x, y) { return BIOMES[biomeIx(x, y)]; } };
   })();
   G.MAP_ORDER = ['crown', 'sanctum'];
   G.map = G.MAPS.crown;

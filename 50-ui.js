@@ -406,7 +406,8 @@
 
       /* unit frames */
       '.ac-uf{position:absolute;bottom:1.1em;width:25em;display:flex;flex-direction:column;gap:.35em;transition:opacity .15s}',
-      '.ac-uf-p{right:calc(50% + 19.2em)}.ac-uf-t{left:calc(50% + 19.2em)}',
+      '.ac-uf-p{right:calc(50% + 20.7em)}.ac-uf-t{left:calc(50% + 20.7em)}',
+      '.ac-hud.ac-sp .ac-prep-n{font-size:5.5em;line-height:1.5}.ac-hud.ac-sp .ac-prep-h{margin-top:.6em}',
       '.ac-uf.ac-off{opacity:0}',
       '.ac-uf-auras{height:2.7em;display:flex;gap:.3em;align-items:flex-start}',
       '.ac-uf-t .ac-uf-auras{flex-direction:row-reverse}',
@@ -1839,6 +1840,7 @@
       pressT: p.pressed ? p.pressed.t : null };
     var sp = state.mode === 'spoils';
     H.sp = sp;
+    if (hudEl && hudEl.classList) hudEl.classList.toggle('ac-sp', sp);
 
     /* top centre */
     var top = el('div', 'ac-top', hudEl);
@@ -2210,8 +2212,8 @@
       ctx.fillText(nm, x, cy);
       cy -= 19 * k;
 
-      /* cast bar */
-      if (u.cast) {
+      /* cast bar (your own is on the HUD) */
+      if (u.cast && !u.isPlayer) {
         var a = abOf(u.cast.ab), cf = u.cast.dur > 0 ? u.cast.t / u.cast.dur : 1, ch = 6 * k;
         if (cf > 1) cf = 1;
         ctx.fillStyle = '#050407'; ctx.fillRect(bx - o, cy - ch - o, bw + o * 2, ch + o * 2);

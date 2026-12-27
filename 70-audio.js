@@ -1299,7 +1299,7 @@
 
   /* ability id + phase → definition key */
   var PHASES = { cast: 1, launch: 1, impact: 1 };
-  var STAFF_CLS = { arcanist: 1, lightwarden: 1, blightcaller: 1 };
+  var STAFF_CLS = { arcanist: 1, lightwarden: 1, blightcaller: 1, grovekeeper: 1 };
   function abilityKey(id, phase, opts) {
     var ph = PHASES[phase] ? phase : 'impact';
     var ab = (G.ABILITIES && typeof id === 'string' && Object.prototype.hasOwnProperty.call(G.ABILITIES, id)) ? G.ABILITIES[id] : null;

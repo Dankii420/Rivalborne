@@ -2376,15 +2376,250 @@
     return finalize(D);
   }
 
+  /* ═════════════════════════════ GROVEKEEPER ═════════════════════════════
+     Seventh player class.  Rig = the Hexwright's caster rig (see ANIM_AS / TEAMED): same bones, chains and sockets, its own geometry,
+     posture and ability moves (poseIdle / poseRun 'grovekeeper', mvGrove, gkCastHold). */
+  function buildGrovekeeper(team) {
+    var TC = teamHex(team);
+    var BK = 0x6a4e36, BKD = 0x33241a, BKL = 0x8e6c48, MO = 0x5f8a3a, MOD = 0x2f4a20, MOL = 0x93c552, LF = 0x5fae4a, LFD = 0x2c6a2e, LFL = 0x9ad15a, AU = 0xd9b25f, AUD = 0xb5742c, RU = 0xb4532a,
+      HD = 0xa07e54, HDD = 0x5c452c, HDK = 0x3c2c1c, SK = 0xd9a274, SKD = 0xa9714d, AN = 0xe6dabc, AND = 0x9a8862, AM = 0xffb23e, AML = 0xffe7a0, VN = 0x4c8a32, VND = 0x2a5a22, RP = 0xb9a070, RPD = 0x7a6646, MSH = 0xd9552f;
+    var D = newDef({ ul: 19.5, ll: 17.5, fh: 4, spine: 8, chest: 15, neck: 2, shW: 8.9, legX: 3.8, ua: 13.2, fa: 12.5 });
+    var B = skeleton(D), d = D.dims, i, j, sx, S, b, k, a, h, pm, m, c;
+    D.sty = { stride: 0.74, knee: 1.1, lean: 0.24, bounce: 1.1, arm: 0.42, back: 8, run: 1, head: 1.1 };
+    var LC = [LF, LFL, MO, LF, AU, LFD];
+    // leaf hanging from the origin toward -y, flat in XY (faces ±z)
+    function leaf(bn, len, w, col, colD, o) {
+      o = o || {};
+      var hw = w * 0.5, V = [0, 0, 0, -hw, -len * 0.3, 0, hw, -len * 0.3, 0, -hw * 0.88, -len * 0.6, 0, hw * 0.88, -len * 0.6, 0, 0, -len, 0, 0, -len * 0.3, w * 0.16, 0, -len * 0.62, w * 0.13],
+        F = [0, 1, 6, 0, 6, 2, 1, 3, 7, 1, 7, 6, 2, 6, 7, 2, 7, 4, 3, 5, 7, 4, 7, 5], pos = [], q, e;
+      if (bn.mat !== 1) F = F.concat([0, 2, 1, 1, 2, 4, 1, 4, 3, 3, 4, 5]);          // cloth bones are double sided already
+      for (q = 0; q < F.length; q++) { e = F[q] * 3; pos.push(V[e], V[e + 1], V[e + 2]); }
+      var lg = new THREE.BufferGeometry(); lg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); lg.computeVertexNormals();
+      put(bn, lg, col, { p: o.p, r: o.r, par: o.par, c2: colD, g: o.g });
+    }
+    // ring of overlapping leaves round the y axis, tips swung outward by `tilt`
+    function leafRing(bn, n, R, zs, y, len, w, tilt, off, cols, o) {
+      o = o || {};
+      for (var q = 0; q < n; q++) {
+        var an = (o.a0 || 0) + (o.arc === undefined ? TAU : o.arc) * (q + (off || 0)) / n, cc = cols[(q + (o.ci || 0)) % cols.length];
+        leaf(bn, len * (1 + 0.14 * sin(q * 2.3 + (off || 0) * 5)), w, cc, cc === AU ? AUD : cc === LFL ? LF : cc === MO ? MOD : LFD,
+          { r: [-tilt - 0.08 * cos(q * 1.9), 0, 0.1 * sin(q * 3.1)], par: mat4([sin(an) * R, y + (o.dy || 0) * cos(an), cos(an) * R * zs + (o.z || 0)], [0, an, 0]) });
+      }
+    }
+    function mush(bn, par, s) {
+      put(bn, cyl(0.45 * s, 0.6 * s, 1.6 * s, 5), AN, { p: [0, 0.8 * s, 0], par: par });
+      put(bn, dome(1.35 * s, 7, 3), MSH, { p: [0, 1.4 * s, 0], s: [1, 0.75, 1], par: par, c2: 0x8f2f1c });
+      put(bn, octa(0.25 * s), AN, { p: [0.5 * s, 2.05 * s, 0.4 * s], par: par }); put(bn, octa(0.22 * s), AN, { p: [-0.6 * s, 1.95 * s, -0.2 * s], par: par });
+    }
+    function gourd(bn, par, s, col, colD) {
+      put(bn, lathe([0.01, -2.4, 1.5, -1.9, 1.9, -0.7, 1.45, 0.5, 0.85, 1.1, 1.05, 1.9, 0.6, 2.6, 0.01, 2.7], 8), col, { par: par, s: s, c2: colD });
+      put(bn, cyl(0.3, 0.38, 0.9, 5), HDK, { p: [0, 3.0 * s, 0], par: par });
+    }
+    /* hips: hide wrap, braided belt, wooden spiral buckle, pouches, seed gourds, herb bundle + team stone at the back */
+    b = B.hips;
+    put(b, pkLathe([0.01, -4.8, 5.2, -4.0, 6.9, -2, 7.3, 0.6, 6.9, 3.4, 6.5, 5.2], 14), HDD, { s: [1, 1, 0.82] });
+    put(b, lathe([7.3, 2.0, 7.8, 2.3, 7.8, 4.5, 7.3, 4.8], 16), HDK, { s: [1, 1, 0.82] });
+    for (i = 0; i < 2; i++) put(b, ring(7.9, 0.5, 14, 3), i ? RP : RPD, { p: [0, 2.8 + i * 1.2, 0], r: [0, 0, i ? 0.03 : -0.03], s: [1, 1, 0.82] });
+    pm = mat4([0, 3.4, 6.55], [0, 0, 0]);
+    put(b, cyl(2.5, 2.5, 0.9, 10), BK, { r: [HP, 0, 0], par: pm, c2: BKD });
+    put(b, tor(1.5, 0.34, 4, 10, PI * 1.5), BKL, { p: [0, 0, 0.5], par: pm }); put(b, tor(0.7, 0.3, 4, 8, PI * 1.4), BKL, { p: [0.2, -0.1, 0.55], r: [0, 0, 2.4], par: pm });
+    put(b, sph(0.5, 6, 4), AM, { p: [0.15, 0, 0.75], par: pm, g: 1.2 });
+    pm = mat4([6.4, 0.2, 3.0], [0, 0.9, 0]);                                     // pouch (left hip)
+    put(b, sph(2.4, 8, 6), HD, { par: pm, s: [1, 1.1, 0.75], c2: HDD }); put(b, sph(2.5, 8, 4, 0, TAU, 0, HP), HDD, { par: pm, s: [1.02, 0.7, 0.8], p: [0, 0.8, 0] });
+    put(b, octa(0.42), AN, { p: [0, 0.4, 1.9], par: pm });
+    gourd(b, mat4([-7.4, -0.8, 2.2], [0.1, 0, 0.18]), 1.0, AU, AUD); gourd(b, mat4([-7.9, -1.6, -1.4], [-0.1, 0, 0.3]), 0.8, 0x9fae52, 0x5c6a2c);
+    for (i = 0; i < 2; i++) put(b, cyl(0.13, 0.13, 2.6, 3), RP, { p: [-7.3 - i * 0.4, 2.4, 2.2 - i * 3.6] });
+    pm = mat4([0, 3.4, -6.5], [0, PI, 0]);                                       // back of the belt: team stone in a bark setting, herb bundle, hanging charms
+    put(b, cyl(2.5, 2.5, 0.8, 8), BK, { r: [HP, 0, 0], par: pm, c2: BKD });
+    put(b, gem(1.7, 0.7, 0.01, 6), TC, { r: [HP, 0, 0], p: [0, 0, 0.4], par: pm, g: 0.7 });
+    pm = mat4([4.6, 0.6, -6.2], [0, 0, 1.2]);
+    for (i = 0; i < 4; i++) put(b, cyl(0.28, 0.2, 6.4, 4), i % 2 ? MO : LFD, { p: [(i - 1.5) * 0.5, 0, (i % 2) * 0.4], r: [0, 0, (i - 1.5) * 0.06], par: pm });
+    put(b, ring(1.1, 0.3, 6, 3), RP, { par: pm }); for (i = 0; i < 3; i++) leaf(b, 2.6, 1.5, LC[i], LFD, { p: [(i - 1) * 0.8, 3.4, 0.3], r: [PI + (i - 1) * 0.3, 0, (i - 1) * 0.4], par: pm });
+    for (i = 0; i < 3; i++) { a = -3.2 - i * 1.6; put(b, cyl(0.1, 0.1, 2.2 + i, 3), RP, { p: [a, 1.4 - i * 0.5, -6.6 + i * 0.5] }); put(b, i === 1 ? octa(0.6) : cone(0.5, 1.6, 4), i === 1 ? AM : AN, { p: [a, -0.2 - i, -6.6 + i * 0.5], r: [PI, 0, 0], g: i === 1 ? 0.9 : 0 }); }
+    /* hide kilt with a leaf-tasset over-layer */
+    var sk = chain(D, 'sk', 'hips', 0, 1.6, 0, [13], 'skirt'), SL = 0.36;
+    put(sk[0], robe(7.5, 10.6, 12.6, { a0: 0.02, a1: 0.08, F: 6, n: 30, ny: 2, t0: SL, tl: TAU - SL * 2, ph: 0.8, hem: 2.6 }), HD, { c2: HDD, s: [1, 1, 0.86] });
+    put(sk[0], robe(7.0, 9.8, 11.5, { a0: 0.02, a1: 0.04, F: 8, n: 8, ny: 1, t0: -SL - 0.1, tl: SL * 2 + 0.2 }), HDK, { s: [1, 1, 0.86] });
+    leafRing(sk[0], 11, 8.3, 0.86, -0.6, 8.2, 4.6, 0.2, 0.5, LC, { a0: SL, arc: TAU - SL * 2 });
+    leafRing(sk[0], 10, 9.3, 0.86, -5.4, 7.4, 4.4, 0.24, 0, [LFD, MO, LF, AUD], { a0: SL + 0.2, arc: TAU - SL * 2 - 0.2 });
+    /* leaf cloak down the back: three swaying rows that turn from green to autumn gold at the tail, team band knotted across the top */
+    var ct = chain(D, 'ct', 'chest', 0, 12.2, -8.3, [14.5, 13.5, 12.5], 'back', { rest: 0.2, amp: 1.25, stream: 0.42 });
+    var CW = [13.5, 14.5, 12.5, 6], CC = [[LFD, LF, MO], [LF, MO, AU], [AU, AUD, RU]];
+    for (i = 0; i < 3; i++) {
+      h = [14.5, 13.5, 12.5][i];
+      put(ct[i], panel(CW[i], CW[i + 1], h + 0.9, 4, 2, 1.3, i === 2 ? 3.2 : 0), i === 2 ? 0x4a3a1c : MOD, { c2: i === 2 ? 0x2c2010 : 0x1c2e14 });
+      for (j = 0; j < 2; j++) {
+        m = j ? 3 : 4;
+        for (k = 0; k < m; k++) {
+          a = (k - (m - 1) / 2) / m; c = CC[i][(k + j) % 3];
+          leaf(ct[i], h * 0.74, CW[i] / m * 1.5, c, c === AU ? AUD : c === AUD || c === RU ? 0x6a2c16 : c === MO ? MOD : 0x1f4c22,
+            { p: [a * CW[i] * 0.98, -0.4 - j * h * 0.48, -0.5 - j * 0.25 + 5.2 * a * a], r: [0.05, a * 0.5, a * 0.2 + 0.07 * sin(k * 2 + i)] });
+        }
+      }
+    }
+    leaf(ct[2], 9, 4.4, RU, 0x6a2c16, { p: [0, -8, -0.6] });
+    put(ct[0], box(11.5, 2.4, 1.0), TC, { p: [0, -0.4, -0.7], g: 0.25 });
+    put(ct[0], sph(1.5, 6, 4), TC, { p: [0, -0.5, -1.4], s: [1.1, 1, 0.7], g: 0.25 });
+    for (sx = -1; sx <= 1; sx += 2) put(ct[0], panel(2.6, 2.0, 11, 2, 2, 0.3, 1.6), TC, { p: [sx * 1.2, -1.2, -1.3], r: [0.04, 0, sx * 0.16], g: 0.25 });
+    /* team loincloth at the front */
+    var sa = chain(D, 'sash', 'hips', 0, 2.4, 6.9, [10, 9.5], 'front', { amp: 1.0 });
+    put(sa[0], panel(5.0, 5.4, 10.4, 3, 2, -0.4), TC, { g: 0.22 });
+    for (k = -1; k <= 1; k += 2) put(sa[0], box(0.4, 9.8, 0.25), HDK, { p: [k * 2.2, -5.1, 0.12] });
+    leaf(sa[0], 5.2, 3.4, AU, AUD, { p: [0, -2.2, 0.3] }); put(sa[0], box(0.26, 5.4, 0.3), AUD, { p: [0, -4.6, 0.4] });
+    put(sa[1], panel(5.4, 4.2, 9.5, 4, 2, -0.4, 2.8), TC, { g: 0.22 });
+    put(sa[1], tor(1.3, 0.26, 4, 9, PI * 1.5), HDK, { p: [0, -4.4, 0.25] });
+    /* torso: hide tunic, woven living-wood cuirass (front plates, ribbed back plate with a carved spiral), vine baldric */
+    b = B.spine;
+    put(b, lathe([6.9, -1.2, 6.4, 1.6, 6.3, 4.6, 6.7, 8.8], 14), HD, { s: [1, 1, 0.82], c2: HDD });
+    for (i = 0; i < 3; i++) put(b, arcRing(6.6 + (i === 2 ? 0.25 : 0), 0.55, 10, HP - 1.25, 2.5), i % 2 ? BKL : BK, { p: [0, 0.6 + i * 2.7, 0.2], s: [1, 1, 0.84], c2: BKD });
+    put(b, lathe([6.75, 0.2, 6.6, 3.2, 6.9, 7.6], 8, PI - 0.8, 1.6), BK, { s: [1, 1, 0.86], c2: BKD });
+    b = B.chest;
+    put(b, lathe([6.6, -0.6, 7.1, 3.0, 7.8, 7.0, 7.95, 10.0, 7.3, 12.4, 5.6, 14.2, 3.3, 15.4, 2.6, 17.0], 14), HD, { s: [1, 1, 0.8], c2: HDD });
+    put(b, lathe([7.2, 0.6, 7.75, 3.4, 8.4, 7.0, 8.5, 9.8, 7.8, 12.0], 10, -1.15, 2.3), BK, { s: [1, 1, 0.82], c2: BKD });                      // breast plate
+    for (i = 0; i < 4; i++) for (sx = -1; sx <= 1; sx += 2)
+      put(b, horn([[sx * 0.5, 1.6 + i * 2.7, 6.95 + i * 0.16], [sx * 3.6, 2.3 + i * 2.7, 6.3 + i * 0.2], [sx * 6.3, 3.6 + i * 2.6, 4.3 + i * 0.1]], 0.72, 0.42, 3, 4), i % 2 ? BK : BKL, { c2: BKD });   // woven ribs
+    put(b, horn([[0, 0.4, 6.75], [0.3, 5, 7.4], [-0.2, 9.5, 7.3], [0, 12.4, 6.2]], 0.95, 0.6, 7, 6), BKL, { c2: BK });                           // heartwood stem
+    pm = mat4([0, 8.6, 7.75], [-0.08, 0, 0]);
+    put(b, tor(1.7, 0.4, 4, 10), BKL, { par: pm }); put(b, sph(1.15, 8, 6), AM, { par: pm, s: [1, 1, 0.6], g: 1.2 });                             // amber sap heart
+    for (sx = -1; sx <= 1; sx += 2) leaf(b, 3.4, 2.2, LFL, LF, { p: [sx * 1.4, 9.6, 0.3], r: [0, 0, sx * 2.2], par: pm });
+    put(b, lathe([7.25, 0.4, 7.85, 3.4, 8.45, 7.0, 8.5, 10.0, 7.7, 12.2], 10, PI - 1.2, 2.4), BK, { s: [1, 1, 0.84], c2: BKD });                  // back plate
+    put(b, horn([[0, 0.2, -6.3], [0, 5, -7.5], [0, 10, -7.55], [0, 13, -6.4]], 1.05, 0.7, 6, 6), BKL, { c2: BK });                               // spine root
+    for (i = 0; i < 3; i++) for (sx = -1; sx <= 1; sx += 2)
+      put(b, horn([[sx * 0.6, 2.2 + i * 3.1, -7.2], [sx * 3.6, 3.2 + i * 3.1, -6.7], [sx * 6.3, 4.8 + i * 2.9, -4.4]], 0.7, 0.36, 3, 4), i % 2 ? BKL : BK, { c2: BKD });
+    put(b, sph(1, 7, 4), MOL, { p: [-4.6, 9.6, -6.7], s: [2.6, 1.5, 1.2], c2: MO, flat: true }); put(b, sph(1, 6, 4), MO, { p: [3.9, 3.4, -6.9], s: [2.0, 1.3, 1.0], c2: MOD, flat: true });
+    mush(b, mat4([4.9, 8.6, -6.9], [-1.0, 0.3, 0]), 0.95); mush(b, mat4([3.4, 10.0, -7.3], [-0.8, -0.2, 0]), 0.65);
+    put(b, tor(9.4, 0.5, 4, 16, PI * 1.02), VN, { p: [0.3, 6.8, 0], r: [HP + 0.1, 0.62, 0.2], s: [1, 0.84, 1], c2: VND });                        // vine baldric (front)
+    put(b, tor(9.4, 0.5, 4, 16, PI * 1.02), VN, { p: [0.3, 6.8, 0], r: [HP + 0.1, 0.62 + PI, 0.2], s: [1, 0.84, 1], c2: VND });
+    /* mantle of layered leaves over a moss collar */
+    put(b, lathe([10.6, 9.4, 11.1, 9.9, 9.2, 12.3, 6.6, 14.2, 4.4, 15.8], 18), MOD, { s: [1.06, 1, 0.9], c2: 0x1c2e14 });
+    leafRing(b, 15, 6.3, 0.9, 15.2, 9.6, 5.0, 0.98, 0, [LFD, LF, MO, LFD, LF], { z: -0.2 });
+    leafRing(b, 13, 5.0, 0.9, 16.3, 7.4, 4.4, 0.92, 0.5, [LF, LFL, MO, AU, LF, LFL], { z: -0.2 });
+    leafRing(b, 9, 4.3, 0.9, 16.9, 4.8, 3.4, 0.72, 0.2, [MOL, LFL, AU], { z: -0.3 });
+    put(b, ring(4.5, 0.75, 12, 5), MO, { p: [0, 16.2, -0.3], s: [1, 1, 0.9], c2: MOD });
+    pm = mat4([0, 13.0, 8.0], [-0.5, 0, 0]);                                                                                                      // mantle clasp: antler toggle
+    put(b, horn([[-2.6, 0, 0], [0, 0.5, 0.3], [2.6, 0, 0]], 0.5, 0.5, 4, 5), AN, { par: pm, c2: AND }); put(b, ring(0.8, 0.26, 6, 3), RP, { par: pm, r: [HP, 0, 0] });
+    /* shoulder pieces on their own bones: bark plates with a leaf fan and a sprouting twig */
+    for (i = 0; i < 2; i++) {
+      S = i ? 'R' : 'L'; sx = i ? -1 : 1;
+      b = bone(D, 'pad' + S, 'chest', sx * d.shW, d.chest - 1.5, 0);
+      put(b, sph(5.0, 10, 5, 0, TAU, 0, HP * 1.05), BK, { p: [sx * 1.0, 0.6, 0], s: [1.08, 0.72, 1.12], r: [0, 0, -sx * 0.42], c2: BKD });
+      for (k = 0; k < 3; k++) put(b, tor(5.15 - k * 0.1, 0.42, 3, 8, PI), k % 2 ? BK : BKL, { p: [sx * 1.0, 0.6, (k - 1) * 2.7], r: [0, 0, -sx * 0.42], s: [1.08, 0.74, 1] });
+      for (k = 0; k < 5; k++) { a = (k - 2) * 0.62; c = [LF, LFL, AU, LF, MO][(k + i) % 5]; leaf(b, 6.6 - abs(k - 2) * 0.6, 3.6, c, c === AU ? AUD : LFD, { par: mat4([sx * 5.4, -0.6, 0], [0, sx * HP + a, 0]), r: [-0.5, 0, 0], p: [0, 0, 0.6] }); }
+      put(b, sph(1, 6, 4), MOL, { p: [sx * 0.4, 3.6, -1.6], s: [2.6, 1.2, 2.2], c2: MO, flat: true });
+      if (i) { put(b, horn([[-1.6, 3.6, 0.6], [-2.6, 6.4, 1.0], [-2.2, 8.8, 0.2]], 0.5, 0.16, 4, 5), BKL, { c2: BK }); leaf(b, 3.0, 1.9, LFL, LF, { p: [-2.2, 8.8, 0.2], r: [PI + 0.3, 0, 0.5] }); leaf(b, 2.6, 1.7, LFL, LF, { p: [-2.5, 6.6, 1.0], r: [PI - 0.6, 0, -1.0] }); }
+      else { mush(b, mat4([1.6, 3.6, 1.4], [0.2, 0, -0.3]), 1.05); mush(b, mat4([3.2, 2.9, -0.6], [-0.1, 0, -0.6]), 0.7); }
+    }
+    /* head: open face (leaf-paint under the eyes), bark-and-moss hood, branching antlers with a hanging charm */
+    b = B.head;
+    faceHi(b, { skin: SK, skinD: SKD, eye: 0x6fd65a, eyeG: 0.45, brow: 0x4a321e, lip: 0xb06e58, browA: 0.1 });
+    for (sx = -1; sx <= 1; sx += 2) { put(b, box(1.5, 0.34, 0.3), LF, { p: [sx * 2.35, 5.75, 4.55], r: [0.1, sx * 0.5, sx * 0.25], g: 0.25 }); put(b, box(1.1, 0.3, 0.3), LFL, { p: [sx * 2.5, 5.2, 4.3], r: [0.1, sx * 0.55, sx * 0.25], g: 0.25 }); }
+    hoodHi(b, { R: 6.5, y: 7.1, z: -0.7, open: 0.9, tilt: 0.14, s: [1.0, 1.12, 1.2], col: BK, col2: BKD, inner: 0x140e09, rim: MO, rimR: 0.62 });
+    for (k = -2; k <= 2; k++) put(b, tor(6.62, 0.42, 3, 8, PI * 0.72), k % 2 ? BKL : BK, { p: [0, 7.1, -0.7], r: [0.2, HP + k * 0.44, 0], s: [1.19, 1.13, 1], c2: BKD });   // bark ridges over the crown
+    put(b, sph(6.7, 10, 4, 0, TAU, 0, 0.72), MO, { p: [0, 7.6, -1.3], s: [1.02, 1.12, 1.16], r: [-0.3, 0, 0], c2: MOD });                                               // moss cap
+    for (i = 0; i < 7; i++) { a = (i - 3) * 0.36; crTuft(b, sin(a) * 4.9, 12.6 - abs(a) * 1.6, 3.9 + cos(a) * 1.2, a, -0.9, 2.2 + (i % 2), 0.7, MOL, MO); }             // tufts along the brow
+    put(b, lathe([4.6, -0.3, 6.5, 0.2, 5.4, 2.0], 12), BK, { p: [0, -0.9, -0.9], c2: BKD });
+    for (sx = -1; sx <= 1; sx += 2) {
+      put(b, sph(1.5, 7, 4), AND, { p: [sx * 4.4, 11.6, 0.2], s: [1, 0.8, 1] });
+      put(b, horn([[sx * 4.2, 11.2, 0.3], [sx * 7.2, 13.8, -0.6], [sx * 9.6, 17.8, -1.2], [sx * 9.4, 22.6, 0.2], [sx * 7.8, 26.0, 1.4]], 1.2, 0.22, 7, 5), AN, { c2: AND });    // main beam
+      put(b, horn([[sx * 5.4, 12.2, 0.2], [sx * 6.6, 13.6, 3.4], [sx * 6.3, 16.6, 5.4]], 0.8, 0.16, 4, 4), AN, { c2: AND });                                               // brow tine
+      put(b, horn([[sx * 8.4, 15.4, -0.9], [sx * 11.8, 17.0, -0.8], [sx * 13.6, 20.8, -0.2]], 0.8, 0.16, 4, 4), AN, { c2: AND });                                         // outer tine
+      put(b, horn([[sx * 9.6, 18.2, -1.2], [sx * 10.6, 20.4, -4.0], [sx * 10.0, 23.6, -5.6]], 0.72, 0.14, 4, 4), AN, { c2: AND });                                        // back tine
+      put(b, ring(1.35, 0.42, 7, 4), MO, { p: [sx * 5.0, 11.9, 0.1], r: [0, 0, -sx * 0.8] });
+      leaf(b, 2.8, 1.8, LFL, LF, { p: [sx * 7.4, 14.0, -0.5], r: [0.4, sx * 0.5, sx * 0.9] }); leaf(b, 2.4, 1.6, AU, AUD, { p: [sx * 9.6, 18.0, -1.0], r: [-0.3, 0, -sx * 0.7] });
+    }
+    put(b, cyl(0.1, 0.1, 4.2, 3), RP, { p: [12.4, 15.6, -0.6] }); put(b, octa(0.7), AM, { p: [12.4, 13.0, -0.6], s: [0.8, 1.3, 0.8], g: 1.1 }); leaf(b, 2.6, 1.6, AU, AUD, { p: [12.4, 12.4, -0.6], r: [0, 0.6, 0.2] });
+    for (i = 0; i < 2; i++) {
+      S = i ? 'R' : 'L'; sx = i ? -1 : 1; m = -sx;
+      b = B['arm' + S];
+      put(b, sph(3.3, 8, 6), HD, { p: [0, -0.3, 0], c2: HDD });
+      put(b, pkLimb(7.2, [3.3, 3.4, 3.2, 3.3], 10, 4), HD, { c2: HDD });                                              // short hide sleeve
+      for (k = 0; k < 6; k++) { a = k / 6 * TAU; put(b, cone(1.5, 2.4, 4), HDD, { r: [PI, PI / 4, 0], s: [1, 1, 0.3], par: mat4([sin(a) * 3.2, -8.0, cos(a) * 3.2], [0, a, 0]) }); }
+      put(b, pkLimb(d.ua - 5, [2.7, 2.75, 2.45, 2.3], 9, 4), SK, { p: [0, -5, 0], c2: SKD });
+      put(b, ring(2.75, 0.4, 8, 4), VN, { p: [0, -10.2, 0], r: [0.25, 0, 0.2] });
+      b = B['fore' + S];
+      put(b, sph(2.4, 7, 5), SK, { c2: SKD });
+      put(b, pkLimb(d.fa, [2.3, 2.6, 2.2, 1.85, 1.75], 9, 5), SK, { c2: SKD });
+      h = []; for (k = 0; k <= 12; k++) { a = k / 12 * TAU * 2.2 + i * 2; c = 2.7 - 0.85 * k / 12; h.push([sin(a) * c, -0.8 - k * (d.fa - 4.2) / 12, cos(a) * c]); }
+      put(b, horn(h, 0.5, 0.34, 16, 4), VN, { c2: VND });                                                             // vine spiralling down the bare forearm
+      for (k = 0; k < 4; k++) { c = h[1 + k * 3]; leaf(b, 2.3, 1.5, k % 2 ? LFL : LF, LFD, { p: [c[0] * 1.12, c[1], c[2] * 1.12], r: [-0.9, Math.atan2(c[0], c[2]), 0.3] }); }
+      put(b, pkLathe([2.05, -d.fa - 0.2, 2.6, -d.fa + 0.4, 2.75, -d.fa + 2.6, 2.4, -d.fa + 3.4], 9), BK, { c2: BKD });  // living-wood bracer
+      for (k = 0; k < 2; k++) put(b, ring(2.8, 0.36, 8, 3), BKL, { p: [0, -d.fa + 0.9 + k * 1.6, 0] });
+      b = B['hand' + S];
+      hand(b, m, SK, SKD, i === 1, 0);
+      put(b, ring(1.9, 0.32, 7, 3), VN, { p: [0, -0.6, 0], s: [0.82, 1, 1.05] });
+      b = B['leg' + S];
+      put(b, pkLimb(d.ul, [4.0, 4.3, 3.9, 3.4, 3.2], 10, 6), HDD, { c2: HDK });
+      put(b, ring(3.8, 0.4, 9, 3), VN, { p: [0, -13.4, 0], r: [0.2, 0, 0.3] });
+      b = B['shin' + S];
+      put(b, sph(3.5, 9, 6), BK, { p: [0, 0, 0.9], s: [1, 1.1, 1.05], c2: BKD });                                     // knot-wood knee
+      put(b, tor(1.5, 0.4, 4, 8), BKL, { p: [0, 0.1, 4.3] });
+      put(b, pkLimb(d.ll, [3.1, 3.4, 3.0, 2.6, 2.5], 10, 5), HDD, { c2: HDK });
+      put(b, lathe([3.0, -d.ll + 0.6, 3.5, -d.ll + 4.4, 3.85, -d.ll + 9.4, 3.7, -d.ll + 13.2, 3.3, -d.ll + 14.6], 9, -1.25, 2.5), BK, { c2: BKD });   // bark greave
+      for (k = 0; k < 3; k++) put(b, horn([[-2.9, -d.ll + 3.2 + k * 3.6, 2.1], [0, -d.ll + 4.4 + k * 3.6, 3.95], [2.9, -d.ll + 3.2 + k * 3.6, 2.1]], 0.5, 0.5, 3, 4), k % 2 ? BK : BKL, {});
+      for (k = 0; k < 3; k++) put(b, ring(3.2 - k * 0.12, 0.34, 9, 3), RP, { p: [0, -d.ll + 2.4 + k * 4.6, -0.2], r: [0.2, 0, k % 2 ? 0.25 : -0.25] });
+      put(b, sph(1, 6, 4), MOL, { p: [sx * 1.6, -d.ll + 12.6, 3.0], s: [1.8, 1.1, 1.1], c2: MO, flat: true });
+      b = B['foot' + S];
+      pkBoot(b, HD, HDD, 0x2a1b10, -4.1, 2.3);
+      for (k = 0; k < 2; k++) put(b, ring(2.7, 0.34, 8, 3), RP, { p: [0, -1.9 + k * 0.2, 1.6 + k * 2.2], r: [HP, 0, 0], s: [1, 1, 0.9] });
+      leaf(b, 3.0, 2.2, LF, LFD, { p: [sx * 2.5, 1.2, 0], r: [0.3, sx * HP, 0] });
+    }
+    /* gnarled staff: long enough to plant, crooked top, sprouting crown, team wrap, hanging amber lantern */
+    b = bone(D, 'weapon', 'handR', 0, -2.7, 0.4); b.rot = [HP, 0, 0];
+    put(b, horn([[0.6, -44, 0.3], [-0.9, -30, 0.7], [0.5, -14, -0.4], [0.3, 0, 0], [1.6, 14, -0.9], [-1.4, 27, 0.8], [0.6, 38, -0.4], [0.2, 46, 0], [-1.6, 52.5, 0.3], [-6.2, 56.6, 0], [-10.6, 55.0, -0.2], [-11.8, 51.8, 0]], 1.45, 0.8, 26, 6), BK, { c2: BKD });
+    put(b, cyl(1.6, 1.6, 7.6, 7), HD, { p: [0.3, 0, 0], c2: HDD });
+    for (i = 0; i < 5; i++) put(b, ring(1.68, 0.24, 6, 3), HDK, { p: [0.3, -2.8 + i * 1.4, 0], r: [0, 0, 0.2] });
+    put(b, sph(2.0, 6, 4), BK, { p: [1.6, 14, -0.9], s: [1, 0.8, 1] }); put(b, sph(1.9, 6, 4), BK, { p: [-1.4, 27, 0.8], s: [1, 0.8, 1] }); put(b, sph(1.7, 6, 4), BKD, { p: [-0.9, -30, 0.7], s: [1, 0.8, 1] });
+    put(b, cone(1.3, 3.6, 6), BKD, { p: [0.62, -45.4, 0.3], r: [PI, 0, 0] });
+    h = []; for (k = 0; k <= 14; k++) { a = k / 14 * TAU * 2.5; h.push([0.6 + sin(a) * 1.75, 16 + k * 1.75, -0.2 + cos(a) * 1.75]); }
+    put(b, horn(h, 0.42, 0.3, 20, 4), VN, { c2: VND });                                                               // climbing vine
+    for (k = 0; k < 5; k++) { c = h[1 + k * 3]; leaf(b, 2.6, 1.7, k % 2 ? LFL : LF, LFD, { p: [c[0], c[1], c[2]], r: [-1.0, k * 1.9, 0.2] }); }
+    put(b, sph(1, 6, 4), MOL, { p: [1.9, 13.6, 0.4], s: [1.6, 1.0, 1.5], c2: MO, flat: true }); mush(b, mat4([-2.4, 27.4, 1.6], [0.5, 0, 0.9]), 0.8);
+    put(b, cyl(1.5, 1.6, 3.2, 7), TC, { p: [0.3, 43.2, 0], g: 0.3 });                                                // team wrap + streamers under the crown
+    put(b, panel(2.6, 2.0, 10, 2, 2, 0.4, 1.6), TC, { p: [1.6, 42.6, 0.8], r: [0.1, 0.5 + HP, 0.14], g: 0.3 });
+    put(b, panel(2.0, 1.5, 7, 2, 2, 0.3, 1.2), TC, { p: [1.3, 42.4, -1.0], r: [-0.1, -0.7 + HP, -0.2], g: 0.3 });
+    var TW = [[[0.2, 46, 0], [2.6, 50.5, 1.2], [3.6, 56, 2.2]], [[-0.4, 48.5, 0.2], [0.6, 54, -2.6], [2.2, 59.5, -3.6]], [[-3.4, 55.4, 0.2], [-3.2, 60.5, 1.6], [-1.6, 64.5, 2.2]], [[-6.2, 56.6, 0], [-7.6, 61, -1.4], [-7.2, 65, -2.0]], [[-1.6, 52.5, 0.3], [-4.6, 53.5, 3.0], [-6.2, 56.5, 4.6]]];
+    for (i = 0; i < TW.length; i++) {
+      put(b, horn(TW[i], 0.6, 0.16, 4, 4), BKL, { c2: BK }); c = TW[i][2]; a = TW[i][1];
+      for (k = 0; k < 3; k++) leaf(b, 4.0 - k * 0.5, 2.6, [LFL, LF, AU, LFL, LF][(i + k) % 5], (i + k) % 5 === 2 ? AUD : LFD, { p: [c[0], c[1], c[2]], r: [PI + 0.55 * cos(k * 2.1 + i), k * 2.1 + i, 0.6 * sin(k * 2.1 + i)] });
+      leaf(b, 3.0, 2.0, LF, LFD, { p: [a[0], a[1], a[2]], r: [PI - 0.9, i * 1.7, 0.5] });
+      put(b, sph(0.5, 5, 4), i % 2 ? AML : 0xf4f0d0, { p: [c[0], c[1] + 0.5, c[2]], g: i % 2 ? 0.9 : 0.3 });       // buds
+    }
+    b = bone(D, 'lantern', 'weapon', -11.8, 51.6, 0, 2); b.shadow = false;
+    for (i = 0; i < 3; i++) put(b, tor(0.62, 0.2, 4, 7), BKD, { p: [0, -0.6 - i * 1.0, 0], r: [0, i % 2 ? HP : 0, 0] });
+    put(b, lathe([0.3, -3.1, 2.5, -4.6, 2.9, -5.0, 2.7, -5.3, 0.01, -5.3], 8), BK, { c2: BKD });                     // bark cap
+    leaf(b, 2.6, 1.8, LF, LFD, { p: [0.6, -3.4, 0.4], r: [-1.2, 0.4, 0] });
+    put(b, lathe([0.01, -11.6, 1.5, -11.2, 2.45, -9.4, 2.6, -7.6, 2.1, -5.9, 1.2, -5.2], 10), AM, { g: 1.25, c2: 0xff8a1e });   // amber globe
+    put(b, sph(1.35, 8, 6), AML, { p: [0, -8.3, 0], g: 2.0 });
+    for (i = 0; i < 4; i++) put(b, horn([[2.6, -5.2, 0], [3.0, -8, 0], [2.3, -10.6, 0], [0.5, -12.0, 0]], 0.3, 0.24, 6, 4), BKD, { par: mat4([0, 0, 0], [0, i * HP + 0.4, 0]) });
+    put(b, cone(0.6, 1.8, 5), BKD, { p: [0, -12.7, 0], r: [PI, 0, 0] });
+    /* drifting leaves and pollen motes (two slow counter-turning rings round the body) */
+    for (i = 0; i < 2; i++) {
+      b = bone(D, 'drift' + i, null, 0, 0, 0, 1); b.shadow = false;
+      for (k = 0; k < 4; k++) {
+        a = k * 1.57 + i * 0.8 + 0.4 * sin(k * 3 + i); h = 15 + ((k * 7 + i * 3) % 5) * 2.4;
+        leaf(b, 2.6, 1.7, [LFL, AU, LF, AUD][(k + i) % 4], LFD, { par: mat4([sin(a) * h, 16 + ((k * 5 + i * 7) % 6) * 11, cos(a) * h], [k * 1.3, a, 0.9 + k]), p: [0, 1.3, 0] });
+        a += 0.8; h += 2.5;
+        put(b, octa(0.42), AML, { p: [sin(a) * h, 26 + ((k * 3 + i * 5) % 5) * 12, cos(a) * h], g: 1.6 });
+      }
+    }
+    D.drops.push({ bone: 'weapon', hand: 'handR', x: -22, z: -6, yaw: -0.5, y: 1.6 });
+    D.sprites.push({ bone: 'lantern', p: [0, -8.3, 0], s: 25, col: 0xffa83a, op: 0.46, fx: 1 });
+    D.sprites.push({ bone: 'handL', p: [0, -3.6, 0.6], s: 11, col: 0x8fe06a, op: 0.2, fx: 1 });
+    D.sock = [-3.4, 58, 0.6]; D.fxBase = 0x8fe06a;
+    return finalize(D);
+  }
+
   var BUILD = { vanguard: buildVanguard, arcanist: buildArcanist, shade: buildShade, lightwarden: buildLightwarden, ranger: buildRanger, blightcaller: buildBlightcaller,
-    mob_raider: buildRaider, mob_stalker: buildStalker, mob_poacher: buildPoacher, elite_warlord: buildWarlord, elite_seer: buildSeer };
+    mob_raider: buildRaider, mob_stalker: buildStalker, mob_poacher: buildPoacher, elite_warlord: buildWarlord, elite_seer: buildSeer, grovekeeper: buildGrovekeeper };
   // creature looks → the player class whose rig and pose code animates them (geometry / def caching stays keyed on the look id)
-  var ANIM_AS = { mob_raider: 'vanguard', mob_stalker: 'shade', mob_poacher: 'ranger', elite_warlord: 'vanguard', elite_seer: 'blightcaller' };
+  var ANIM_AS = { mob_raider: 'vanguard', mob_stalker: 'shade', mob_poacher: 'ranger', elite_warlord: 'vanguard', elite_seer: 'blightcaller', grovekeeper: 'blightcaller' };
+  var TEAMED = { grovekeeper: 1 };          // looks that are real player classes: they keep per-team colour variants
+  var POSE_AS = { grovekeeper: 'grovekeeper' };   // looks with their own idle / run carriage inside poseIdle / poseRun
   var LOOKS = ['mob_raider', 'mob_stalker', 'mob_poacher', 'elite_warlord', 'elite_seer'];
   var DEFS = {};
   function getDef(cls, team) {
     if (!BUILD[cls]) cls = 'vanguard';
-    if (ANIM_AS[cls]) team = 0;   // creatures carry no team colours: one def per look
+    if (ANIM_AS[cls] && !TEAMED[cls]) team = 0;   // creatures carry no team colours: one def per look
     var key = cls + (team ? 1 : 0);
     if (!DEFS[key]) { DEFS[key] = BUILD[cls](team ? 1 : 0); DEFS[key].cls = cls; }
     return DEFS[key];
@@ -2449,6 +2684,12 @@
         A[ARMR] = -0.32; A[ARMR + 2] = -0.24; A[FORER] = -1.18 + 0.02 * br; A[WPN + 2] = 0.12; A[WPN] = 0.04;
         A[ARML] = -0.38; A[ARML + 2] = 0.06; A[FOREL] = -1.12 - 0.02 * br; A[HANDL + 1] = -0.25;
         A[HEAD] += 0.06; A[HEAD + 1] *= 0.6; A[EX2] = 0.15;
+        break;
+      case 'grovekeeper':   // upright and unhurried: weight on the planted staff, free hand loose, head turning slowly to listen
+        A[HIPS + 1] = 0.1; A[LEGR] -= 0.05; A[LEGL] += 0.04; A[CHEST] += -0.03; A[HEAD + 2] = 0.04 * sw;
+        A[ARMR] = -0.3; A[ARMR + 2] = -0.2; A[FORER] = -0.98 + 0.02 * br; A[WPN] = -0.3 - 0.02 * br + 0.015 * sw; A[WPN + 2] = 0.06 + 0.02 * sw2;
+        A[ARML] = -0.12 + 0.04 * sw; A[ARML + 2] = 0.2; A[FOREL] = -0.55 + 0.05 * br; A[HANDL] = -0.25 + 0.12 * sin(t * 1.3 + sd); A[HANDL + 2] = 0.15;
+        A[EX2] = 0.25; A[EX + 1] = 0.06 + 0.05 * sin(t * 1.9 + sd);
         break;
       case 'ranger':
         A[HIPS + 1] = -0.22; A[HEAD + 1] += 0.2; A[LEGL] -= 0.1; A[LEGR] += 0.08; A[LEGR + 1] = -0.3; A[HIPS + 2] += 0.04;
@@ -2521,6 +2762,10 @@
         break;
       case 'ranger':
         A[ARML] = -0.15 + 0.2 * s * mf; A[ARML + 2] = 0.22; A[FOREL] = -0.9; A[HANDL + 1] = 0.5;
+        break;
+      case 'grovekeeper':    // staff carried upright and pumped with the stride, free arm swinging wide
+        A[ARMR] = -0.62 - 0.08 * sm; A[ARMR + 2] = -0.24; A[FORER] = -1.12 + 0.07 * c2; A[WPN] = 0.16 + 0.05 * s; A[WPN + 2] = 0.08;
+        A[ARML] = 1.25 * aa * sm - 0.05; A[ARML + 2] = 0.24; A[FOREL] = -0.85 - 0.3 * sl; A[EX2] = 0.5;
         break;
     }
   }
@@ -2866,8 +3111,8 @@
   /* ───────────────────────────── creature motions (Spoils of War) ─────────────────────────────
      Looks listed in ANIM_AS are posed by their family's idle / run / stun code, then get their own posture, walk, auto-attack,
      ability moves, cast wind-ups and death here.  Unknown abilities fall through to the family's move table. */
-  var CR_DEATH = { mob_raider: 'arcanist', mob_stalker: 'shade', mob_poacher: 'vanguard', elite_warlord: 'vanguard', elite_seer: 'blightcaller' };
-  var CR_DEATH_RATE = { mob_raider: 0.9, mob_stalker: 1, mob_poacher: 1.2, elite_warlord: 0.62, elite_seer: 0.75 };
+  var CR_DEATH = { mob_raider: 'arcanist', mob_stalker: 'shade', mob_poacher: 'vanguard', elite_warlord: 'vanguard', elite_seer: 'blightcaller', grovekeeper: 'grovekeeper' };
+  var CR_DEATH_RATE = { mob_raider: 0.9, mob_stalker: 1, mob_poacher: 1.2, elite_warlord: 0.62, elite_seer: 0.75, grovekeeper: 0.92 };
   var CR_HOLD = { gore_charge: 0.2, mire_pounce: 0.2 };   // dash moves: hold the travel pose while the charge lasts
   // idle character + slow walk (creatures stroll at 70–90 u/s: wk = walk weight, fades out as they break into a run)
   function crPosture(look, A, t, ud, runW, amp, speed) {
@@ -2892,6 +3137,14 @@
         A[CHEST] += 0.05 * br; A[SPINE] += 0.03 * br; A[ROOTP + 1] += 0.7 * br * st; A[HEAD] += 0.14 * st - 0.05 * br; A[HEAD + 1] += 0.16 * sin(t * 0.33 + sd) * st;
         A[CHEST + 2] += 0.03 * sl * st; A[LEGL + 2] += 0.06 * st; A[LEGR + 2] -= 0.06 * st;
         if (wk > 0) { A[ROOTP + 1] -= 2.0 * (0.5 + 0.5 * c2) * wk; A[ROOT + 2] += 0.07 * s1 * wk; A[CHEST + 1] += 0.2 * s1 * wk; A[HEAD + 1] -= 0.18 * s1 * wk; A[ROOT] -= 0.05 * wk; A[HEAD] += 0.12 * wk; }
+        break;
+      case 'grovekeeper':     // Wildstride: long, bounding stag strides (ud.wsK follows the aura; the stride phase is slowed to match in update)
+        wk = (ud.wsK || 0) * runW;
+        if (wk > 0) {
+          A[ROOTP + 1] += 4.2 * wk * (0.5 - 0.5 * c2); A[ROOT] += 0.1 * wk; A[HEAD] -= 0.1 * wk; A[SPINE] -= 0.05 * wk;
+          A[LEGL] += (A[LEGL] + 0.1) * 0.32 * wk; A[LEGR] += (A[LEGR] + 0.1) * 0.32 * wk; A[SHINL] *= 1 + 0.22 * wk; A[SHINR] *= 1 + 0.22 * wk;
+          A[ARML] *= 1 + 0.5 * wk; A[ARMR] -= 0.14 * s1 * wk; A[WPN] += 0.14 * wk; A[EX2] = max(A[EX2], wk); A[EX + 1] = max(A[EX + 1], 0.45 * wk);
+        }
         break;
       case 'elite_seer':      // sways as if hung from a thread; head lolls to one side, claw hand twitching · walk: drifting glide
         A[ROOTP + 1] += 0.9 * sin(t * 1.05 + sd); A[SPINE + 2] += 0.06 * sin(t * 0.7 + sd) * st; A[ROOT + 2] += 0.03 * sin(t * 0.7 + sd + 1) * st;
@@ -2918,9 +3171,89 @@
     torso(K, 0.3 + 0.2 * k, 0, -0.42 - 0.2 * k); K[HEAD + 2] = 0.5 * sin(t * 1.7) * (0.4 + 0.6 * k); K[HEAD + 1] = 0;
     aL(K, 0.15, 0.55 + 0.3 * k, -0.25, -0.5); aR(K, -0.85, -0.5, -0.9, 0.3); K[ROOTP + 1] += 2.5 * k; shift(K, 5 * k, 0, legW); K[EX + 1] = 0.2 + 0.8 * k; K[EX2] = k;
   }
+  /* ───────────────────────────── Grovekeeper motions ─────────────────────────────
+     The Grovekeeper rides the creature hooks (posture / moves / cast holds / death) on the Hexwright's rig; everything it does not know falls
+     through to that family's generic caster motion. */
+  function gkLashBack(K, t, k, legW) {     // staff hauled back over the shoulder like a whip while the free hand gathers thorns out in front
+    var tr = sin(t * 29) * 0.014 * k;
+    torso(K, -0.06, -0.5 - 0.2 * k, -0.04); K[HEAD + 2] = -0.05;
+    aR(K, -0.8 - 0.3 * k + tr, -0.8, -1.95 - 0.15 * k, 0.25); K[WPN] = 0.35;
+    aL(K, -1.42, 0.12 + tr, -0.32 + 0.06 * sin(t * 8), -0.55 + 0.25 * sin(t * 11)); K[HANDL + 2] = 0.3;
+    shift(K, -2.5 - 2.5 * k, 0, legW); K[LEGL + 2] += 0.08 * legW; K[LEGR + 2] -= 0.08 * legW; K[EX + 1] = 0.3 + 0.7 * k; K[EX2] = 0.8;
+  }
+  function gkRootPlant(K, t, k, legW) {    // down on the knees, staff driven upright into the earth with both hands, weight bearing on it
+    var tr = sin(t * 31) * 0.016 * k;
+    crouch(K, 0.86, legW); shift(K, 3.5, 0, legW); torso(K, 0.4 + 0.08 * k, 0, 0.12 + 0.12 * k); K[CHEST] = 0.06;
+    aR(K, -1.2 + tr, 0.3, -0.72, 0); K[WPN] = 0.12 + tr; K[WPN + 2] = -0.1;
+    aL(K, -1.5, -0.52, -0.95 + tr, -0.2);
+    K[ROOTP + 1] -= 1.2 * k; K[EX + 1] = 0.3 + 0.7 * k; K[EX2] = 0.4;
+  }
+  function gkBreath(K, t, k, legW) {       // long breath in: chest filling, shoulders back, the open palm lifted before the lips
+    var g = smooth(k * 1.12);
+    torso(K, -0.03 - 0.2 * g, 0, -0.05 - 0.17 * g); K[CHEST] = -0.1 * g; K[ROOTP + 1] += 2.0 * g; K[HEAD + 2] = 0;
+    aL(K, -1.2 - 0.12 * g, -0.42, -1.72, -0.45); K[HANDL + 1] = -0.5;
+    aR(K, -0.4, -0.4 - 0.2 * g, -1.0, 0); K[WPN] = -0.25; K[WPN + 2] = 0.1 + 0.08 * g;
+    shift(K, -2 * g, 0, legW); K[EX + 1] = 0.2 + 0.6 * k; K[EX2] = 0.5;
+  }
+  function gkCastHold(K, ab, k, ct, legW, t) {   // returns the blend-in time of the hold, 0 = not one of ours
+    switch (ab) {
+      case 'thornlash': gkLashBack(K, t, k, legW); K[ROOT] *= 0.4; return 0.3;
+      case 'strangleroot': gkRootPlant(K, t, k, legW); K[ROOT] *= 0.4; return 0.42;
+      case 'slumberspore': gkBreath(K, t, k, legW); K[ROOT] *= 0.4; return 0.35;
+    }
+    return 0;
+  }
+  function mvGrove(A, kind, ab, s, legW, ud) {   // KA / KB already hold A; returns 0 for abilities it does not know
+    var x;
+    switch (ab) {
+      case 'thornlash':        // the cocked staff is whipped across the body, weight thrown onto the front foot
+        gkLashBack(KA, 0, 1, legW);
+        aR(KB, -1.2, 0.6, -0.12, 1.05); torso(KB, 0.4, 0.8, -0.3); aL(KB, 0.55, 0.5, -0.7, 0); crouch(KB, 0.17, legW); shift(KB, 7, 0, legW);
+        KB[LEGL] -= 0.2 * legW; KB[LEGR] += 0.2 * legW; KB[EX + 1] = 1; KB[EX2] = 1;
+        strike(A, s, 0.03, 0.12, 0.34, 0.62, 0.2); return 0.66;
+      case 'briar_swarm':      // free hand dipped low behind the hip, then an underhand scatter as if sowing seed
+        aL(KA, 0.62, 0.3, -0.75, 0.3); torso(KA, 0.3, 0.38, 0.1); crouch(KA, 0.24, legW); shift(KA, -1.5, 0, legW);
+        aL(KB, -1.3, -0.12, -0.18, -0.95); KB[HANDL + 1] = 0.5; torso(KB, 0.12, -0.42, -0.12); crouch(KB, 0.08, legW); shift(KB, 3.5, 0, legW); KB[EX + 1] = 0.9; KB[EX2] = 0.7;
+        strike(A, s, 0.1, 0.19, 0.34, 0.58, 0.2); return 0.62;
+      case 'strangleroot':     // from the kneel the staff is wrenched out of the ground, the free hand clawing the roots up after it
+        gkRootPlant(KA, 0, 1, legW);
+        torso(KB, -0.24, 0, -0.3); KB[CHEST] = -0.06; KB[ROOTP + 1] += 2.8; aR(KB, -2.45, -0.3, -0.55, 0.55); aL(KB, -2.15, 0.5, -0.9, -0.7); shift(KB, -2.5, 0, legW);
+        KB[EX + 1] = 1; KB[EX2] = 1;
+        strike(A, s, 0.04, 0.17, 0.42, 0.72, 0.14); return 0.76;
+      case 'verdant_mend':     // palm cupped at the heart, then lifted and opened toward the one being mended
+        aL(KA, -0.85, -0.42, -1.95, 0.35); torso(KA, 0.14, 0.12, 0.2); KA[EX + 1] = 0.5;
+        aL(KB, -1.72, 0.22, -0.5, -0.95); KB[HANDL + 1] = -0.4; torso(KB, -0.08, -0.22, -0.2); KB[ROOTP + 1] += 1.2; aR(KB, -0.35, -0.42, -1.0, 0); KB[WPN] = -0.25; KB[WPN + 2] = 0.25;
+        KB[EX + 1] = 1; KB[EX2] = 0.8;
+        strike(A, s, 0.13, 0.26, 0.54, 0.84, 0.05); return 0.88;
+      case 'slumberspore':     // the held breath is blown out long and low across the flattened palm
+        gkBreath(KA, 0, 1, legW);
+        torso(KB, 0.42, 0, -0.34); KB[CHEST] = 0.1; aL(KB, -1.42, -0.28, -0.8, -1.25); KB[HANDL + 1] = -0.5; aR(KB, -0.5, -0.5, -1.0, 0); KB[WPN] = -0.5; KB[WPN + 2] = 0.12;
+        crouch(KB, 0.1, legW); shift(KB, 5, 0, legW); KB[EX + 1] = 0.9; KB[EX2] = 0.8;
+        strike(A, s, 0.03, 0.16, 0.5, 0.8, 0.06); return 0.84;
+      case 'wildstride':       // gathers like a stag about to bolt, then springs: chest out, arms thrown back, one knee driving up
+        crouch(KA, 0.42, legW); torso(KA, 0.5, 0, -0.4); aL(KA, -0.7, 0.3, -1.3, 0); aR(KA, -0.85, -0.3, -1.25, 0.2); KA[ROOTP + 1] -= 1.5 * (1 - legW);
+        torso(KB, 0.16, 0, -0.26); KB[ROOT] += 0.3; KB[ROOTP + 1] += 5.5; aL(KB, 0.95, 0.42, -0.4, 0); aR(KB, -0.25, -0.5, -1.4, 0); KB[WPN] = 0.2;
+        KB[LEGL] -= 0.95 * legW; KB[SHINL] += 1.35 * legW; KB[LEGR] += 0.4 * legW; KB[FOOTR] += 0.5 * legW; KB[EX + 1] = 0.8; KB[EX2] = 1;
+        strike(A, s, 0.1, 0.2, 0.3, 0.54, 0.22); return 0.58;
+      case 'barkhide':         // arms locked across the chest as the bark closes over, then set down into a wide, rooted stance
+        aL(KA, -0.95, -0.95, -1.65, 0); aR(KA, -0.92, 0.78, -1.55, 0.7); KA[WPN] = 0.5; torso(KA, 0.3, 0, 0.28); crouch(KA, 0.14, legW); KA[EX + 1] = 0.6;
+        aL(KB, 0.12, 0.5, -0.62, 0.2); aR(KB, -0.34, -0.4, -1.0, 0); KB[WPN] = -0.26; KB[WPN + 2] = 0.18; torso(KB, -0.1, 0, -0.04); KB[CHEST] = -0.08;
+        crouch(KB, 0.2, legW); KB[LEGL + 2] += 0.2 * legW; KB[LEGR + 2] -= 0.2 * legW; KB[FOOTL + 2] -= 0.2 * legW; KB[FOOTR + 2] += 0.2 * legW; KB[EX + 1] = 1; KB[EX2] = 0.3;
+        strike(A, s, 0.15, 0.4, 0.72, 1.0, 0.05);
+        x = s - 0.4; if (x > 0) A[ROOTP + 1] -= 0.9 * sin(x * 30) * Math.exp(-x * 10);   // settles with a thud
+        return 1.04;
+    }
+    if (kind === 'attack' && (!ab || ab === 'auto')) {   // plain staff flick (Spoils of War basic attack)
+      aR(KA, -0.7, -0.5, -1.7, 0.3); torso(KA, 0.06, -0.4, -0.05);
+      aR(KB, -1.35, 0.3, -0.2, 0.9); torso(KB, 0.26, 0.5, -0.22); shift(KB, 4, 0, legW); KB[EX + 1] = 0.8; KB[EX2] = 0.6;
+      strike(A, s, 0.08, 0.16, 0.3, 0.56, 0.14); return 0.6;
+    }
+    return 0;
+  }
   function mvCreature(look, fam, A, kind, ab, s, legW, ud) {
     var x;
     KA.set(A); KB.set(A);
+    if (look === 'grovekeeper') { x = mvGrove(A, kind, ab, s, legW, ud); if (x) return x; }
     switch (ab) {
       case 'brute_smash':     // (after the overhead wind-up of the cast) the cleaver is dropped through the target with the whole body
         crSmashUp(KA, legW, 0);
@@ -3009,6 +3342,7 @@
   function crCastHold(look, A, ab, k, ct, legW, t, ud) {
     var up = smooth(ct / 0.3), tr = sin(t * 27) * 0.012;
     KA.set(A);
+    if (look === 'grovekeeper') { up = gkCastHold(KA, ab, k, ct, legW, t); if (!up) return false; mix(A, KA, smooth(ct / up)); return true; }
     switch (ab) {
       case 'brute_smash': up = smooth(ct / 0.5); crSmashUp(KA, legW, 0); KA[ARMR] += tr * 2 * k; KA[ROOTP + 1] += 0.8 * k; KA[SPINE] -= 0.08 * k; break;
       case 'earthshaker': up = smooth(ct / 0.75); crSmashUp(KA, legW, 1); KA[ARMR + 2] += tr * 5 * k; KA[CHEST + 2] = tr * 2 * k; KA[ROOTP + 1] += 1.6 * k; KA[ROOT] -= 0.08 * k; KA[HEAD] -= 0.1 * k; break;
@@ -3106,6 +3440,8 @@
       if (cls === 'shade') { KA[SPINE + 1] = side * 0.45 * fall; KA[CHEST + 1] = side * 0.3 * fall; KA[ARML] = -2.2 * fall; KA[LEGR] -= 0.3 * fall; KA[SHINR] += 0.5 * fall; }          // twisting, one arm flung overhead
       else if (cls === 'lightwarden') { KA[ARML + 2] = 0.25 + 0.2 * fall; KA[FOREL] = -0.5 - 1.2 * fall; KA[ARMR + 2] = -0.25 - 0.3 * fall; KA[FORER] = -0.4 - 1.0 * fall; KA[SHINL] -= 0.4 * fall; }   // sinks back, hands folding over the chest
       else if (cls === 'ranger') { KA[SHINL] += 0.4 * fall; KA[LEGL] -= 0.25 * fall; KA[ARMR] = -2.0 * fall; KA[HEAD + 1] = side * 0.9 * fall; }
+      else if (cls === 'grovekeeper') { KA[ARML + 2] = 0.25 + 0.1 * fall; KA[FOREL] = -0.5 - 1.45 * fall; KA[ARMR + 2] = -0.25 - 1.15 * fall; KA[FORER] = -0.3;   // laid out like a felled tree: staff arm flung wide, free hand settling on the heart, one knee raised
+        KA[LEGR] -= 0.55 * fall; KA[SHINR] += 1.05 * fall; KA[HEAD + 1] = side * 0.45 * fall; KA[SPINE] = 0.4 * a * up - 0.04 * fall; }
       else if (cls === 'arcanist') { KA[ARML + 2] = 0.25 + 1.2 * fall; KA[ARMR + 2] = -0.25 - 1.2 * fall; KA[FOREL] = -0.2; KA[FORER] = -0.2; }   // spread-eagled
     }
     A.set(KA);
@@ -3311,7 +3647,7 @@
     so = def.sock || SOCK[cls]; sock('weapon', n.weapon || n.bow, so[0], so[1], so[2]);
     model.userData.sockets = sk;
     model.userData.c3d = {
-      def: def, cls: cls, look: look, cr: look !== cls, team: team ? 1 : 0, n: n, jn: jn, jb: jb, mats: mats, meshes: meshes, sprites: sprites, uFlash: uFlash,
+      def: def, cls: cls, look: look, cr: look !== cls, pcl: POSE_AS[look] || cls, wsK: 0, team: team ? 1 : 0, n: n, jn: jn, jb: jb, mats: mats, meshes: meshes, sprites: sprites, uFlash: uFlash,
       chainNodes: chainNodes, chainHip: chainHip, cloth: new Float32Array(def.chains.length * 6),
       from: new Float32Array(NCH), last: new Float32Array(NCH), bt: 1, bd: 0.12, act: 'none', actT: 0, lastAnimT: 0,
       raw: 'none', ab: null, mvDur: 0.6, hitOn: false, svx: 0, svy: 0, pjz: 0, vzE: 0, air: 0, wasAir: false, land: 0, rise: 0.5, fax: 1, faz: 0, flipH: 1, flipOn: false, flipF: 0, flipA: 0,
@@ -3388,6 +3724,7 @@
       k = ud.init ? min(1, dt * 11) : 1;
       ud.tw += (tw - ud.tw) * k; ud.mf += (cos(rel - ud.tw) - ud.mf) * k; ud.ms += (sin(rel - ud.tw) - ud.ms) * k;
       ud.phase += dt * speed / (4 * (cd.ul + cd.ll) * sin(cs.stride * amp) * 0.92) * TAU;
+      if (ud.wsK > 0) ud.phase -= dt * speed / (4 * (cd.ul + cd.ll) * sin(cs.stride * amp) * 0.92) * TAU * 0.24 * ud.wsK;   // Wildstride: longer strides, not faster ones
       if (ud.phase > TAU * 64) ud.phase -= TAU * 64;
     }
     ud.arrowOn = false;
@@ -3415,6 +3752,7 @@
     var ccs = u.ccs, S = G.state;
     ud.fear = clamp(ud.fear + ((ccs && ccs.fear && !dead) ? dt : -dt) / 0.2, 0, 1);
     ud.rootK = clamp(ud.rootK + ((ccs && ccs.root && !dead && act !== 'stun') ? dt : -dt) / 0.25, 0, 1);
+    if (ud.look === 'grovekeeper') { w = 0; if (u.auras && !dead) for (i = 0; i < u.auras.length; i++) if (u.auras[i].id === 'wildstride') w = 1; ud.wsK = clamp(ud.wsK + (w ? dt : -dt) / 0.22, 0, 1); }
     ud.vic = clamp(ud.vic + ((S && S.sim === 'over' && S.winner === u.team && !dead && !preview) ? dt : -dt) / 0.4, 0, 1);
     w = (preview || acting || act !== 'none' || (u.target && u.target.alive !== false) || (opts && opts.ready)) ? 1 : 0;
     ud.ready = ud.init ? clamp(ud.ready + (w ? dt * 5 : -dt * 1.4), 0, 1) : w;
@@ -3437,8 +3775,8 @@
     ud.stag = max(0, ud.stag - dt / (0.34 + 0.2 * ud.stagA));
 
     // ── pose
-    poseIdle(cls, P, t, ud);
-    if (runW > 0) { poseRun(cls, R, ud.phase, ud.mf, ud.ms, amp, ud.tw); mix(P, R, runW); }
+    poseIdle(ud.pcl, P, t, ud);
+    if (runW > 0) { poseRun(ud.pcl, R, ud.phase, ud.mf, ud.ms, amp, ud.tw); mix(P, R, runW); }
     if (ud.cr) crPosture(ud.look, P, t, ud, runW, amp, speed);
     if (ud.fear > 0) poseFear(P, smooth(ud.fear), t, ud.seed);
     if (ud.vic > 0 && act === 'none') poseVictory(cls, P, smooth(ud.vic) * legW, t, ud.seed);
@@ -3532,6 +3870,16 @@
       k = (1 + 0.1 * sin(t * 13 + ud.seed) + 0.07 * sin(t * 23.7 + ud.seed * 2)) * (1 + glow * 0.45) * (0.3 + 0.7 * life);
       n.flame.rotation.y = ud.spin; n.flame.position.y = def.by.flame.pos[1] + sin(t * 3.1 + ud.seed) * 0.8 * life + glow * 1.2;
       n.flame.scale.set(k, k * (1 + 0.14 * sin(t * 17.3 + ud.seed) + glow * 0.35), k);
+    }
+    if (n.lantern) {   // Grovekeeper: the staff lantern always hangs with gravity (lagging a little), leaves and pollen drift round the body
+      n.weapon.getWorldQuaternion(_q1); _t.set(0, -1, 0).applyQuaternion(_q1.invert()); _q2.setFromUnitVectors(_DOWN, _t);
+      if (deadK > 0) _q2.slerp(_q3.set(0, 0, 0, 1), deadK);
+      if (!ud.init) n.lantern.quaternion.copy(_q2); else n.lantern.quaternion.slerp(_q2, 1 - Math.exp(-dt * 11));
+      for (i = 0; i < 2; i++) {
+        node = n['drift' + i]; k = max(0.001, life * (1 - 0.5 * ud.rollW));
+        node.rotation.set(0.05 * sin(t * 0.5 + i * 2 + ud.seed), (i ? -0.34 : 0.46) * t + ud.seed + i * 2.2 + glow * 0.8 * (i ? -1 : 1), 0.06 * cos(t * 0.43 + i + ud.seed));
+        node.position.y = sin(t * 0.7 + i * 2.4 + ud.seed) * 2.6 - P[ROOTP + 1] * 0.7; node.scale.set(k, k, k);
+      }
     }
     if (n.halo) {
       ud.spin += dt * (0.35 + glow * 2.2) * life;

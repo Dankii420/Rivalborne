@@ -595,22 +595,40 @@
   }
 
   /* ---------- overlay (nameplates + combat text) ---------- */
-  var plateUnits = [null], plateView = { scale: 1, x0: 0, y0: 0, x1: 0, y1: 0, w: 0, h: 0 }, plateState = null, plateFor = null;
+  var plateQ = [], plateUnits = [null], plateView = { scale: 1, x0: 0, y0: 0, x1: 0, y1: 0, w: 0, h: 0 }, plateState = null, plateFor = null;
   function drawOverlay(S, t) {
     octx.setTransform(1, 0, 0, 1, 0, 0);
     octx.clearRect(0, 0, overlay.width, overlay.height);
     if (S.phase === 'menu') return;
     if (G.UI && G.UI.drawWorld) {
       if (plateFor !== S) { plateState = Object.create(S); plateState.units = plateUnits; plateFor = S; }
-      for (var i = 0; i < S.units.length; i++) {
+      // project every plate first, then lift any that would sit on top of a nearer one so names and bars never overlap
+      var nP = 0, i, j, q, me = S.player, tg = me && me.target;
+      for (i = 0; i < S.units.length; i++) {
         var u = S.units[i];
         if (!u.alive || u.hidden) continue;
         var a = project(u.x, 104 + (u.z || 0) + (u.cls === 'vanguard' ? 8 : 0), u.y);
         if (!a.vis) continue;
-        var s = G.clamp(a.s, 0.42, 1.15) * dpr, px = a.x * dpr, py = a.y * dpr;
+        q = plateQ[nP] || (plateQ[nP] = {}); nP++;
+        q.u = u; q.s = G.clamp(a.s, 0.42, 1.15) * dpr; q.x = a.x * dpr; q.y = a.y * dpr;
+        q.pri = (u === me ? 4 : u === tg ? 3 : 0) + a.s;
+      }
+      plateQ.length = nP;
+      plateQ.sort(function (p1, p2) { return p2.pri - p1.pri; });
+      for (i = 0; i < nP; i++) {
+        q = plateQ[i]; q.hw = 62 * q.s; q.hh = (q.u.cast && !q.u.isPlayer ? 48 : 30) * q.s;
+        for (var tries = 0; tries < 5; tries++) {
+          var hit = null;
+          for (j = 0; j < i; j++) { var o = plateQ[j]; if (Math.abs(o.x - q.x) < o.hw + q.hw && q.y > o.y - o.hh && q.y - q.hh < o.y + 4 * o.s) { hit = o; break; } }
+          if (!hit) break;
+          q.y = hit.y - hit.hh - 3 * q.s;
+        }
+      }
+      for (i = nP - 1; i >= 0; i--) {
+        q = plateQ[i]; var s = q.s, pu = q.u;
         // UI.drawWorld draws the plate just above world point (u.x, u.y - 96): map that point onto the projected head
-        octx.setTransform(s, 0, 0, s, px - u.x * s, py - (u.y - 96) * s);
-        plateUnits[0] = u;
+        octx.setTransform(s, 0, 0, s, q.x - pu.x * s, q.y - (pu.y - 96) * s);
+        plateUnits[0] = pu;
         safe('ui.world', function () { G.UI.drawWorld(octx, plateState, t, plateView); });
       }
     }
@@ -687,7 +705,7 @@
   function buildGfxButton() {
     gfxBtn = document.createElement('button');
     gfxBtn.type = 'button';
-    gfxBtn.style.cssText = 'position:fixed;left:8px;bottom:8px;z-index:65;pointer-events:auto;cursor:pointer;font:600 11px system-ui,sans-serif;color:#d8cdb4;background:rgba(18,15,22,.82);border:1px solid #6d5a2c;border-radius:4px;padding:5px 9px;opacity:.85';
+    gfxBtn.style.cssText = 'position:fixed;left:8px;top:8px;z-index:65;pointer-events:auto;cursor:pointer;font:600 11px system-ui,sans-serif;color:#d8cdb4;background:rgba(18,15,22,.82);border:1px solid #6d5a2c;border-radius:4px;padding:5px 9px;opacity:.85';
     gfxBtn.title = 'Click to change graphics quality';
     gfxBtn.style.display = 'none';
     gfxBtn.addEventListener('click', function () { setGfx((gfx + 1) % GFX.length, true); slowT = 0; graceT = 6; gfxBtn.blur(); });
@@ -700,7 +718,7 @@
     gfxBtn.title = 'Click to change graphics quality. Renderer: ' + G.gpu;
     G.softwareGL = /swiftshader|llvmpipe|software|basic render|softpipe/i.test(G.gpu);
     var note = document.createElement('div');
-    note.style.cssText = 'position:fixed;left:8px;bottom:40px;z-index:65;max-width:340px;font:12px system-ui,sans-serif;color:#d8cdb4;background:rgba(18,15,22,.9);border:1px solid #6d5a2c;border-radius:4px;padding:7px 9px;line-height:1.35;pointer-events:none;display:none';
+    note.style.cssText = 'position:fixed;left:8px;top:40px;z-index:65;max-width:340px;font:12px system-ui,sans-serif;color:#d8cdb4;background:rgba(18,15,22,.9);border:1px solid #6d5a2c;border-radius:4px;padding:7px 9px;line-height:1.35;pointer-events:none;display:none';
     document.body.appendChild(note);
     gfxNote = note;
   }

@@ -11,7 +11,7 @@
                      keeps circling a pillar they run it down on the inside lane; melee take the tangent the target
                      is heading for; the healer keeps its patient in view; nobody finishes a cast that will fizzle
      - steering    : tangent avoidance of pillars and enemy traps, arena-edge sliding, smoothed output
-     - class brains: thinkVanguard / thinkArcanist / thinkShade / thinkWarden / thinkRanger / thinkBlight */
+     - class brains: thinkVanguard / thinkArcanist / thinkShade / thinkWarden / thinkRanger / thinkBlight / thinkGrovekeeper */
 (function () {
   'use strict';
   var G = window.G = window.G || {};
@@ -21,7 +21,8 @@
   var MELEE_RANGE = G.MELEE || 100;
   var MELEE_CLS = { vanguard: true, shade: true };
   // how much an enemy cast is worth interrupting (probability scale)
-  var CAST_VALUE = { mending_light: 0.92, stasis_prism: 0.96, terrify: 0.94, ember_lance: 0.78, lifeleech: 0.6, piercing_shot: 0.42 };
+  var CAST_VALUE = { mending_light: 0.92, stasis_prism: 0.96, terrify: 0.94, ember_lance: 0.78, lifeleech: 0.6, piercing_shot: 0.42,
+    slumberspore: 0.93, strangleroot: 0.7, thornlash: 0.45 };
 
   /* ---------- scratch state (one unit is processed at a time, so module-level scratch is safe) ---------- */
   var E = [], A = [], TH = [], THW = [], THS = [], ER = [];
@@ -39,7 +40,7 @@
   var S_px = 0, S_py = 0, S_lead = false, S_myHealer = null, S_noise = 0;
   var C_best = 0, C_x = 0, C_y = 0;                      // pickSpot candidate accumulator
   var curJuke = false;                                   // ducking behind a pillar this think: no planted casts
-  var RANGED_CLS = { arcanist: true, ranger: true, blightcaller: true, lightwarden: true };
+  var RANGED_CLS = { arcanist: true, ranger: true, blightcaller: true, lightwarden: true, grovekeeper: true };
 
   function newTeam() { return { K: null, cc: null, kSince: -99, evalT: -99, nE: 0 }; }
   var teams = [newTeam(), newTeam()];
@@ -213,7 +214,7 @@
     for (i = 0; i < nER; i++) {
       e = ER[i]; c = e.cast;
       if (!c || c.target !== unit || !CAST_VALUE[c.ab] || c.ab === 'mending_light') continue;
-      if (c.ab !== 'stasis_prism' && c.ab !== 'terrify' && p > (unit.cls === 'lightwarden' ? 0.55 : 0.4)) continue;
+      if (c.ab !== 'stasis_prism' && c.ab !== 'terrify' && c.ab !== 'slumberspore' && p > (unit.cls === 'lightwarden' ? 0.55 : 0.4)) continue;
       rem = c.dur - c.t;
       if (rem < 0.25) continue;
       for (j = 0; j < obs.length; j++) {
@@ -453,7 +454,7 @@
     for (i = 0; i < nE; i++) {
       e = E[i];
       if (e === K) continue;
-      s = (e.cls === 'lightwarden' ? 0 : 10) + dr(e, 'incap') * 4 + hpP(e);
+      s = (e.cls === 'lightwarden' ? 0 : (e.cls === 'grovekeeper' ? 8.5 : 10)) + dr(e, 'incap') * 4 + hpP(e);
       if (s < cs) { cs = s; cc = e; }
     }
     td.cc = cc;
@@ -1163,17 +1164,121 @@
     if (sp) cast(b, unit, 'withering_curse', sp);
   }
 
+  /* =====================================================================================
+     GROVEKEEPER
+     ===================================================================================== */
+  // Verdant Mend: itself first, else the lowest team-mate in reach.  With a real healer on the team it only
+  // tops up team-mates in trouble; without one it is the team's off-healer.
+  function groveMend(b, unit, urgent) {
+    var i, a, q, m, th, best = null, bq = 2, healer = alliedHealer(unit);
+    if (!ready(unit, 'verdant_mend')) return false;
+    for (i = 0; i < nA; i++) {
+      a = A[i]; q = hpP(a);
+      m = aura(a, 'verdant_mend');
+      if (m && m.t > 1.2) continue;
+      if (a === unit) th = urgent ? 0.55 : 0.84;
+      else th = urgent ? (healer ? 0.3 : 0.45) : (healer ? 0.5 : 0.75);
+      if (q >= th || !reach(unit, a)) continue;
+      if (a === unit) q -= 0.1;
+      if (q < bq) { bq = q; best = a; }
+    }
+    return !!best && cast(b, unit, 'verdant_mend', best);
+  }
+  function rootable(e, maxDr) { return !rooted(e) && !hardCC(e) && !ccImmune(e) && breakableT(e) <= 0 && dr(e, 'root') <= maxDr; }
+  // who to put to sleep: the off-target / enemy healer (never the kill target, never something a team-mate is
+  // hitting), or a melee sitting on us while the root is down.
+  // (Damage over time does not wake it; any direct hit does.)
+  function slumberTarget(b, unit, td, solo) {
+    var K = td.K, ct = null, i, p = hpP(unit);
+    if (!solo && valid(unit, td.cc) && td.cc !== K) ct = td.cc;
+    if ((!ct || (thr && thrD < 200 && p < 0.6)) && thr && thrD < 240 && (thr !== K || solo) && (cdOf(unit, 'strangleroot') > 2 || dr(thr, 'root') >= 2)) ct = thr;
+    if (!ct || ccImmune(ct) || hardCC(ct) || breakableT(ct) > 0.3 || dr(ct, 'incap') > 1) return null;
+    for (i = 0; i < nA; i++) if (A[i] !== unit && A[i].target === ct && (A[i].cast || dist(A[i], ct) < (MELEE_CLS[A[i].cls] ? 170 : 660))) return null;
+    if (dist(unit, ct) > 550 || !canSee(unit, ct)) return null;
+    return ct;
+  }
+  function groveStride(b, unit) {
+    var p = hpP(unit), go = false;
+    if (cdOf(unit, 'wildstride') > 0 || aura(unit, 'wildstride')) return false;
+    if (rooted(unit)) go = (thr && thrD < 420) || attackers > 0 || !b.see;
+    else if (slowed(unit)) go = !!thr && thrD < 300;
+    else if (thr && thrD < 125 && !kiteable(thr)) go = p < 0.85 || cdOf(unit, 'strangleroot') > 1.5;
+    if (!go || !gate(b, 'blink', 1, 1 - b.mistake * 0.6, 2.5)) return false;
+    return cast(b, unit, 'wildstride', unit);
+  }
+  function thinkGrovekeeper(b, unit, td, hes) {
+    var K = td.K, solo = td.nE <= 1, p = hpP(unit), d, ct, safe, hideW, ref, tgt, free, i, j, e, a, sp = null, spD = 1e9, inR, sw;
+    b.win = 1.25;                         // a Thornlash begun now lands after the sleep / fear / prism has run out
+    tgt = attackTarget(unit, td, b.win);
+    unit.target = tgt;
+    groveStride(b, unit);
+
+    hideW = p < 0.35 ? (alliedHealer(unit) ? 300 : 150) : 0;
+    ref = valid(unit, K) ? K : null;
+    if (!ref) { if (unit.gcd <= 0) groveMend(b, unit, false); rally(b, unit); return; }
+    engage(b, unit, ref, tgt ? 420 : 500, 600, 260, hideW);
+    safe = safeToCast(b, unit, 1.3) && !(hideW > 0 && b.urgent);
+
+    if (unit.gcd > 0 || hes) return;
+    d = dist(unit, ref);
+    inR = d <= 640 && canSee(unit, ref);
+    free = breakableT(ref) <= 0;          // direct damage allowed (every attack of ours has a direct hit)
+
+    // someone is in real trouble
+    if (groveMend(b, unit, true)) return;
+    // Strangleroot: peel the melee on us (cast it even under pressure), then walk away from it
+    if (ready(unit, 'strangleroot')) {
+      ct = null;
+      if (thr && thrD < 300 && rootable(thr, 1) && canSee(unit, thr)) ct = thr;
+      else if (!solo) {
+        for (i = 0; i < nE && !ct; i++) {         // a melee training a hurt team-mate
+          e = E[i];
+          if (!MELEE_CLS[e.cls] || e === K || !rootable(e, 0) || dist(unit, e) > 590 || !canSee(unit, e)) continue;
+          a = e.target;
+          if (a && a !== unit && a.team === unit.team && a.alive && !MELEE_CLS[a.cls] && hpP(a) < 0.7 && dist(e, a) < 260) ct = e;
+        }
+      }
+      // hold a kill target that keeps slipping out of sight, or is running for cover while low
+      if (!ct && tgt && inR && d < 590 && rootable(tgt, 0) && !MELEE_CLS[tgt.cls] && (b.lostN >= 2 || (hpP(tgt) < 0.35 && speedOf2(tgt) > 60))) ct = tgt;
+      if (ct && (ct === thr || safe) && gate(b, ct === thr ? 'peel' : 'pin', ct, 1 - b.mistake, 3) && cast(b, unit, 'strangleroot', ct)) return;
+    }
+    // Slumberspore
+    if (ready(unit, 'slumberspore')) {
+      ct = slumberTarget(b, unit, td, solo);
+      if (ct && (ct === thr || safe) && gate(b, 'cc', ct, 1 - b.mistake, 5) && cast(b, unit, 'slumberspore', ct)) return;
+    }
+    // Briar Swarm up on the kill target
+    if (inR && tgt && free && needDot(unit, ref, 'briar_swarm') && cast(b, unit, 'briar_swarm', ref)) return;
+    if (groveMend(b, unit, false)) return;
+    // spread the briars (they have a direct hit: never onto something asleep / encased / feared)
+    if (unit.res >= 30) {
+      for (i = 0; i < nE; i++) {
+        e = E[i];
+        if (e === ref || breakableT(e) > 0 || !needDot(unit, e, 'briar_swarm')) continue;
+        d = dist(unit, e);
+        if (d < spD && d <= 640 && canSee(unit, e)) { spD = d; sp = e; }
+      }
+    }
+    // filler: Thornlash whenever we may plant our feet; on the move, spread instead
+    if (inR && tgt && safe && unit.res >= (sp && unit.res >= 60 ? 999 : 0) && cast(b, unit, 'thornlash', tgt)) return;
+    if (sp && (unit.res >= 60 || !safe || !inR || !tgt) && cast(b, unit, 'briar_swarm', sp)) return;
+    if (inR && tgt && safe) cast(b, unit, 'thornlash', tgt);
+  }
+
   /* ---------- while a cast is in progress: should we drop it? ---------- */
   function thinkCasting(b, unit, td) {
     var c = unit.cast, t = c.target, rem = c.dur - c.t, stop = false, cb = G.Combat, ab = G.ABILITIES[c.ab], v, lost = false;
     if (c.ab === 'mending_light') {
       if (!t || !t.alive || hpP(t) > 0.965) stop = true;
-    } else if (c.ab === 'ember_lance' || c.ab === 'piercing_shot' || c.ab === 'lifeleech') {
+    } else if (c.ab === 'ember_lance' || c.ab === 'piercing_shot' || c.ab === 'lifeleech' || c.ab === 'thornlash') {
       if (!t || !t.alive || !vis(unit, t)) stop = true;
       else if (breakableT(t) > rem + 0.35) stop = true;          // someone encased it mid-cast
-    } else if (c.ab === 'stasis_prism' || c.ab === 'terrify') {
+    } else if (c.ab === 'stasis_prism' || c.ab === 'terrify' || c.ab === 'slumberspore') {
       if (!t || !t.alive || !vis(unit, t)) stop = true;
       else if (ccT(t) > rem + 1.2 || dr(t, 'incap') >= 3 || ccImmune(t)) stop = true;
+    } else if (c.ab === 'strangleroot') {
+      if (!t || !t.alive || !vis(unit, t)) stop = true;
+      else if (breakableT(t) > rem + 0.35 || rootT(t) > rem + 1.2 || dr(t, 'root') >= 3 || ccImmune(t)) stop = true;
     }
     // the target slipped out of sight mid-cast: a cast that will fizzle is wasted time — drop it and move
     if (!stop && t && t !== unit && t.alive && ab && ab.range > MELEE_RANGE + 10) {
@@ -1234,6 +1339,7 @@
       for (i = 0; i < unit.auras.length; i++) if (unit.auras[i].kind === 'debuff' && unit.auras[i].def.dot) n++;
       if (p < 0.5 || (n >= 2 && p < 0.8)) id = 'hunters_remedy';
     } else if (unit.cls === 'blightcaller') { if (p < 0.65 && attackers > 0) id = 'grave_pact'; }
+    else if (unit.cls === 'grovekeeper') { if (p < 0.55 && (focused(b, unit) || (p < 0.35 && attackers > 0))) id = 'barkhide'; }
     if (!id || cdOf(unit, id) > 0) return false;
     if (!gate(b, 'def2', 1, 1 - b.mistake, 3)) return false;
     cast(b, unit, id, unit);
@@ -1263,6 +1369,7 @@
       case 'lightwarden': thinkWarden(b, unit, td, hes); break;
       case 'ranger': thinkRanger(b, unit, td, hes); break;
       case 'blightcaller': thinkBlight(b, unit, td, hes); break;
+      case 'grovekeeper': thinkGrovekeeper(b, unit, td, hes); break;
       default: thinkVanguard(b, unit, td, hes);
     }
     if (curJuke) { curJuke = false; if (b.mode !== 0 || !unit.cast) setSpot(b, b.jx, b.jy); }   // duck behind the pillar; re-engage after

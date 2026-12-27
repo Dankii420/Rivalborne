@@ -9,18 +9,40 @@
   var CC_TEXT = { stun: 'Stunned', incap: 'Incapacitated', fear: 'Blinded', root: 'Rooted', silence: 'Silenced' };
 
   /* ---------- outbound hooks (all optional so the sim can run headless) ---------- */
+  /* Spoils of War: you only hear and read what happens right beside you (or involves you). 1 = full, 0 = nothing. */
+  G.HEAR = { full: 420, max: 760, text: 560 };
+  function ear() { return (S && S.mode && S.player) ? ((S.spec && S.spec.alive) ? S.spec : S.player) : null; }
+  function hearGain(u) {
+    var L = ear(); if (!L || !u || u === L) return 1;
+    var d = Math.sqrt((u.x - L.x) * (u.x - L.x) + (u.y - L.y) * (u.y - L.y));
+    return d <= G.HEAR.full ? 1 : d >= G.HEAR.max ? 0 : 1 - (d - G.HEAR.full) / (G.HEAR.max - G.HEAR.full);
+  }
+  function earPan(u) {
+    var L = ear(); if (!L) return u ? G.clamp(u.x / 900, -1, 1) : 0;
+    if (!u || u === L) return 0;
+    var yaw = (G._cam && isFinite(G._cam.yaw)) ? G._cam.yaw : 0, dx = u.x - L.x, dy = u.y - L.y;
+    return G.clamp((dy * Math.cos(yaw) - dx * Math.sin(yaw)) / 500, -1, 1);
+  }
   function emit(n, d) {
+    if (n === 'text' && d && d.u) {
+      var L = ear();
+      if (L && d.kind === 'cc' && d.u === L && d.u.isPlayer) return;          // the break-free panel already says it
+      if (L && !d.mine && d.u !== L && d.src !== L) { var tx = d.u.x - L.x, ty = d.u.y - L.y; if (tx * tx + ty * ty > G.HEAR.text * G.HEAR.text) return; }
+    }
     if (G.Vfx && G.Vfx.emit) { try { G.Vfx.emit(n, d); } catch (e) { if (!emit.warned) { emit.warned = 1; console.error('vfx', n, e); } } }
   }
   function sfx(name, u, vol) {
     if (!S || S.demo || !G.Audio || !G.Audio.play) return;
-    try { G.Audio.play(name, { pan: u ? G.clamp(u.x / 900, -1, 1) : 0, vol: vol == null ? 1 : vol }); } catch (e) { }
+    var g = hearGain(u); if (g <= 0) return;
+    try { G.Audio.play(name, { pan: earPan(u), vol: (vol == null ? 1 : vol) * g, at: u || null }); } catch (e) { }
   }
   function sfxAb(abId, phase, u) {
     if (!S || S.demo || !G.Audio || !G.Audio.ability) return;
+    var g = hearGain(u); if (g <= 0) return;
     try {
-      var o = { pan: u ? G.clamp(u.x / 900, -1, 1) : 0 };
+      var o = { pan: earPan(u), at: u || null };
       if (abId.indexOf('auto_') === 0) { o.cls = abId.slice(5); o.vol = 0.6; abId = 'auto'; }
+      if (g < 1) o.vol = (o.vol == null ? 1 : o.vol) * g;
       G.Audio.ability(abId, phase, o);
     } catch (e) { }
   }
@@ -31,7 +53,8 @@
   C.los = function (x1, y1, x2, y2) {
     var obs = G.obsSeg(x1, y1, x2, y2), dx = x2 - x1, dy = y2 - y1, len2 = dx * dx + dy * dy;
     for (var i = 0; i < obs.length; i++) {
-      var o = obs[i], t = len2 > 0 ? ((o.x - x1) * dx + (o.y - y1) * dy) / len2 : 0;
+      var o = obs[i]; if (o.low) continue;                 // stumps and other low props stop your feet, not your eyes
+      var t = len2 > 0 ? ((o.x - x1) * dx + (o.y - y1) * dy) / len2 : 0;
       t = t < 0 ? 0 : t > 1 ? 1 : t;
       var px = x1 + dx * t - o.x, py = y1 + dy * t - o.y, r = o.r - 6;
       if (px * px + py * py < r * r) return false;
@@ -578,7 +601,7 @@
 
   var mkUnit0 = mkUnit;
   mkUnit = function () { var u = mkUnit0.apply(null, arguments); u.gz = G.groundH(u.x, u.y); u.z = u.gz; return u; };
-  var DPS = ['vanguard', 'arcanist', 'shade', 'ranger', 'blightcaller'];
+  var DPS = ['vanguard', 'arcanist', 'shade', 'ranger', 'blightcaller', 'grovekeeper'];
   function compose(n, lead, picks) {
     // lead = fixed first class (player) or null. picks = optional explicit classes for the other slots.
     var out = lead ? [lead] : [], i;

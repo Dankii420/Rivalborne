@@ -1326,6 +1326,173 @@
     for (var i = 0; i < sh.length; i++) (function (s) { local(c, s[0], s[1], s[2], function () { poly(c, [-s[3], -1.6, s[3], -0.6, s[3] * 0.6, 1.8, -s[3] * 0.8, 1.4]); ink(c, '#e8eef6', 2); }); })(sh[i]);
   };
 
+  /* ------------------------------------------------------------------ Grovekeeper */
+  var SAP = '#8fe06a', BARK = [0, '#a8845a', 0.5, '#6a4e36', 1, '#2e2016'];
+  function gkLeaf(c, x, y, len, w, ang, c0, c1, lw) {   // pointed leaf from its stem end along `ang`, with a midrib
+    local(c, x, y, ang, function () {
+      c.beginPath(); c.moveTo(0, 0); c.bezierCurveTo(len * 0.25, -w, len * 0.75, -w * 0.8, len, 0); c.bezierCurveTo(len * 0.75, w * 0.8, len * 0.25, w, 0, 0); c.closePath();
+      ink(c, lg(c, 0, -w, len, w, [0, c0, 1, c1]), lw === undefined ? 2.6 : lw);
+      line(c, [len * 0.1, 0, len * 0.88, 0]); c.strokeStyle = 'rgba(255,255,255,0.5)'; c.lineWidth = 0.9; c.stroke();
+    });
+  }
+  function gkThorn(c, x, y, len, w, ang, tip) {         // hooked thorn, base at (x,y)
+    local(c, x, y, ang, function () {
+      c.beginPath(); c.moveTo(-len * 0.18, -w); c.quadraticCurveTo(len * 0.5, -w * 0.7, len, 0); c.quadraticCurveTo(len * 0.45, w * 0.2, -len * 0.18, w); c.quadraticCurveTo(len * 0.05, 0, -len * 0.18, -w); c.closePath();
+      ink(c, lg(c, 0, 0, len, 0, [0, '#7a5a34', 0.55, '#ead9a8', 1, tip || '#fffbe6']), 2.6);
+    });
+  }
+  TINT.thornlash = '#3f8f2c';
+  GLYPH.thornlash = function (c) {
+    glow(c, 56, 44, 44, SAP, 0.34);
+    // the lash: a vine whipping up from the lower left
+    var v = cubic([4, 92, 30, 96, 66, 84, 80, 40], 22);
+    taper(c, v, 11, 4.4, INK); taper(c, v, 7.4, 2.2, '#3f8a30'); taper(c, cubic([5, 90.5, 30, 93.5, 64, 82, 78.6, 41], 22), 2, 0.6, '#a6e070');
+    gkLeaf(c, 26, 92, 13, 4.6, -2.2, '#9ad15a', '#2f6b2c', 2.2); gkLeaf(c, 52, 87, 12, 4.2, 0.9, '#7cc552', '#2f6b2c', 2.2);
+    // speed streaks
+    c.lineCap = 'round'; c.strokeStyle = 'rgba(220,255,190,0.6)';
+    var sk = [[30, 58, 46, 44, 2], [22, 40, 40, 25, 1.6], [50, 70, 62, 59, 1.6], [16, 22, 27, 13, 1.2]];
+    for (var i = 0; i < sk.length; i++) { c.lineWidth = sk[i][4]; line(c, [sk[i][0], sk[i][1], sk[i][2], sk[i][3]]); c.stroke(); }
+    // three thorns loosed along the arc
+    gkThorn(c, 34, 40, 30, 6.2, -0.72); gkThorn(c, 54, 52, 30, 6.2, -0.5); gkThorn(c, 60, 28, 32, 6.6, -0.95);
+    sparkle(c, 88, 12, 6, '#f4ffd8');
+  };
+  TINT.briar_swarm = '#7a2f2a';
+  GLYPH.briar_swarm = function (c) {
+    glow(c, 50, 50, 44, '#c8463a', 0.3);
+    // coiled bramble (two and a quarter turns), thorns pointing out along it
+    var pts = [], th = [], i, a, r, n = 60;
+    for (i = 0; i <= n; i++) { a = -0.6 + i / n * TAU * 2.25; r = 39 - 27 * i / n; pts.push(50 + Math.cos(a) * r, 51 + Math.sin(a) * r * 0.94); if (i % 5 === 2 && i < n - 4) th.push([a, r]); }
+    taper(c, pts, 10.5, 6, INK); taper(c, pts, 7, 3.2, '#4c6a2a');
+    c.save(); c.translate(-1, -1.2); taper(c, pts, 1.8, 0.8, '#a2c458'); c.restore();
+    for (i = 0; i < th.length; i++) {
+      a = th[i][0]; r = th[i][1] + 2.5;
+      gkThorn(c, 50 + Math.cos(a) * r, 51 + Math.sin(a) * r * 0.94, 13.5 - i * 0.45, 3.6, a + (i % 2 ? 0.5 : -0.4), '#e0362a');
+    }
+    // buds of blood at the heart of the coil
+    drop(c, 50, 53, 5.2, '#e0362a'); sparkle(c, 47.6, 50, 3.4, '#ffd8d0');
+    gkLeaf(c, 84, 78, 12, 4.4, 0.7, '#7cc552', '#2f5a24', 2.2); gkLeaf(c, 15, 22, 11, 4, -2.4, '#7cc552', '#2f5a24', 2.2);
+  };
+  TINT.strangleroot = '#6a4a26';
+  GLYPH.strangleroot = function (c) {
+    glow(c, 50, 58, 44, '#b98a4a', 0.3);
+    function root(p, w0, w1) { var q = cubic(p, 18); taper(c, q, w0 + 3.4, w1 + 2.6, INK); taper(c, q, w0, w1, '#7a5a34'); c.save(); c.translate(-0.9, -0.9); taper(c, q, w0 * 0.28, 0.5, '#c9a36a'); c.restore(); }
+    // roots behind the leg
+    root([82, 98, 92, 74, 72, 62, 60, 56], 8, 5); root([10, 98, 0, 70, 26, 66, 38, 52], 8, 5);
+    // armoured boot and shin, caught mid-stride
+    c.beginPath(); c.moveTo(38, 2); c.lineTo(62, 2); c.lineTo(60, 44); c.bezierCurveTo(62, 56, 76, 60, 86, 64); c.bezierCurveTo(92, 67, 92, 76, 86, 78); c.lineTo(38, 78); c.bezierCurveTo(33, 78, 32, 72, 34, 66); c.bezierCurveTo(38, 52, 38, 30, 38, 2); c.closePath();
+    ink(c, steel(c, 30, 4, 90, 80), 3.6);
+    rr(c, 33, 76, 57, 6.4, 2.4); ink(c, lg(c, 0, 76, 0, 83, [0, '#5a4630', 1, '#22180e']), 2.6);
+    c.strokeStyle = 'rgba(20,24,34,0.6)'; c.lineWidth = 1.4; line(c, [38.6, 20, 61, 20]); c.stroke(); line(c, [38.4, 42, 60.4, 42]); c.stroke(); line(c, [60, 58, 52, 74]); c.stroke();
+    c.strokeStyle = 'rgba(255,255,255,0.75)'; c.lineWidth = 1.8; line(c, [42, 6, 42, 40]); c.stroke();
+    // roots across the front, gripping
+    root([20, 100, 14, 78, 40, 74, 64, 60], 9, 4.6); root([64, 60, 74, 50, 56, 40, 36, 38], 4.6, 3.2); root([36, 38, 28, 30, 46, 24, 64, 26], 3.2, 2);
+    root([70, 100, 76, 86, 58, 84, 40, 68], 8, 4); root([40, 68, 30, 58, 34, 52, 44, 50], 4, 2.2);
+    root([46, 100, 44, 92, 52, 90, 56, 86], 5, 2.4);
+    gkThorn(c, 30, 76, 9, 3, -2.5); gkThorn(c, 62, 84, 9, 3, 0.5); gkThorn(c, 66, 52, 8, 2.6, -0.3);
+    gkLeaf(c, 64, 26, 11, 4, -0.5, '#9ad15a', '#2f6b2c', 2.2);
+    // broken earth
+    c.fillStyle = 'rgba(20,12,6,0.55)'; poly(c, [0, 100, 0, 92, 12, 95, 26, 90, 40, 96, 58, 92, 74, 96, 90, 91, 100, 94, 100, 100]); c.fill();
+  };
+  TINT.verdant_mend = '#58c46a';
+  GLYPH.verdant_mend = function (c) {
+    glow(c, 50, 42, 46, '#d8ff9a', 0.5);
+    rays(c, 50, 40, 16, 46, 12, '#f4ffd0', 0.3, 0.26, 0.09);
+    // open hand, palm up: fingers fanned to the right, thumb lifted on the left
+    var SKN = lg(c, 10, 50, 90, 96, [0, '#f6d3ae', 0.5, '#d9a274', 1, '#8a5636']), fg = [[60, 70, 86, 50, 9], [66, 76, 94, 63, 9.4], [66, 83, 93, 79, 9], [60, 89, 82, 92, 8], [30, 72, 13, 55, 9.6]], i;
+    for (i = 0; i < fg.length; i++) { line(c, [fg[i][0], fg[i][1], fg[i][2], fg[i][3]]); inkLine(c, i === 4 ? '#e6b88e' : '#d9a274', fg[i][4], { ink: 3.4 }); line(c, [fg[i][0], fg[i][1] - 1.6, fg[i][2] - 1, fg[i][3] - 1.6]); c.strokeStyle = 'rgba(255,236,214,0.55)'; c.lineWidth = 1.6; c.stroke(); }
+    c.beginPath(); c.moveTo(22, 70); c.bezierCurveTo(24, 62, 36, 60, 48, 62); c.bezierCurveTo(60, 62, 70, 66, 70, 78); c.bezierCurveTo(70, 92, 56, 97, 44, 96); c.bezierCurveTo(30, 95, 20, 84, 22, 70); c.closePath();
+    ink(c, SKN, 3.4);
+    c.beginPath(); c.moveTo(27, 76); c.bezierCurveTo(30, 86, 40, 91, 52, 90); c.strokeStyle = 'rgba(110,62,36,0.6)'; c.lineWidth = 1.5; c.lineCap = 'round'; c.stroke();
+    // little mound of soil and the sprout
+    c.beginPath(); c.ellipse(46, 75, 12, 5, 0, PI, TAU); c.closePath(); ink(c, '#4a321e', 2.2);
+    var st = cubic([46, 74, 44, 58, 52, 44, 50, 30], 12); taper(c, st, 6.4, 4.4, INK); taper(c, st, 3.4, 2, '#6fbf44');
+    gkLeaf(c, 50, 36, 27, 10.5, -0.5, '#d6ff9a', '#3f9a34', 3); gkLeaf(c, 50, 40, 24, 9.5, PI + 0.42, '#b6f07a', '#2f7a2c', 3);
+    gkLeaf(c, 50, 31, 15, 5.4, -PI / 2 - 0.1, '#eaffc0', '#5fae4a', 2.4);
+    glow(c, 50, 30, 16, '#f4ffd0', 0.6);
+    sparkle(c, 22, 30, 6, '#ffffff'); sparkle(c, 82, 26, 5, '#f4ffd8'); sparkle(c, 70, 44, 3.4, '#ffffff', 0.4);
+  };
+  TINT.slumberspore = '#7b6fc4';
+  GLYPH.slumberspore = function (c) {
+    glow(c, 40, 60, 46, '#b9a8ff', 0.32);
+    // crescent moon
+    layer(c, function (l) {
+      l.beginPath(); l.arc(74, 24, 17, 0, TAU); ink(l, lg(l, 58, 8, 90, 40, [0, '#fffbe0', 1, '#e0c06a']), 3.2);
+      l.globalCompositeOperation = 'destination-out'; l.beginPath(); l.arc(82.5, 18.5, 15.5, 0, TAU); l.fill(); l.globalCompositeOperation = 'source-over';
+    });
+    c.beginPath(); c.arc(82.5, 18.5, 15.5, 1.26, 3.3); c.strokeStyle = INK; c.lineWidth = 1.8; c.stroke();
+    glow(c, 68, 26, 20, '#fff2b0', 0.3);
+    // puffball: stubby stem, round warted cap split open at the crown
+    c.beginPath(); c.moveTo(22, 98); c.bezierCurveTo(26, 86, 26, 80, 24, 74); c.lineTo(48, 74); c.bezierCurveTo(46, 80, 46, 86, 50, 98); c.closePath();
+    ink(c, lg(c, 22, 74, 50, 98, [0, '#f2e8d8', 1, '#9a8a7a']), 3.2);
+    c.beginPath(); c.moveTo(6, 66); c.bezierCurveTo(4, 44, 22, 32, 30, 34); c.lineTo(33, 41); c.lineTo(37, 33); c.lineTo(41, 41); c.lineTo(45, 34);
+    c.bezierCurveTo(60, 36, 70, 50, 66, 68); c.bezierCurveTo(58, 82, 14, 82, 6, 66); c.closePath();
+    ink(c, rg(c, 28, 48, 3, 40, [0, '#f6ecff', 0.55, '#c2b0ea', 1, '#6a58a8']), 3.6);
+    c.fillStyle = 'rgba(255,255,255,0.55)'; var w = [[18, 52, 3.4], [28, 62, 2.6], [50, 58, 3], [14, 66, 2.2], [42, 70, 2.4], [56, 46, 2.2]];
+    for (var i = 0; i < w.length; i++) { c.beginPath(); c.arc(w[i][0], w[i][1], w[i][2], 0, TAU); c.fill(); }
+    c.beginPath(); c.moveTo(30, 35); c.lineTo(33, 42); c.lineTo(37, 34); c.lineTo(41, 42); c.lineTo(45, 35); c.lineTo(42, 46); c.lineTo(33, 46); c.closePath(); c.fillStyle = '#2a1c4a'; c.fill();
+    // spores drifting up toward the moon
+    var sp = [[38, 26, 4.2], [46, 14, 3.2], [28, 16, 2.6], [56, 30, 2.8], [52, 4, 2.2], [66, 48, 3.4], [80, 56, 2.6], [76, 70, 3.6], [90, 80, 2.4], [62, 84, 2.2], [20, 6, 1.8]];
+    taper(c, cubic([37, 38, 30, 22, 50, 18, 48, 2], 14), 5, 0.6, 'rgba(214,200,255,0.4)'); taper(c, cubic([42, 40, 64, 40, 70, 60, 90, 66], 14), 5, 0.6, 'rgba(214,200,255,0.4)');
+    for (i = 0; i < sp.length; i++) { glow(c, sp[i][0], sp[i][1], sp[i][2] * 3, '#d8ccff', 0.7); c.beginPath(); c.arc(sp[i][0], sp[i][1], sp[i][2], 0, TAU); ink(c, rg(c, sp[i][0] - 1, sp[i][1] - 1, 0.2, sp[i][2], [0, '#ffffff', 1, '#b6a2f2']), 1.6); }
+  };
+  TINT.wildstride = '#c9a03c';
+  GLYPH.wildstride = function (c) {
+    glow(c, 54, 46, 46, '#ffe08a', 0.36);
+    // speed lines + kicked-up leaves trailing behind
+    c.lineCap = 'round';
+    var sl = [[2, 34, 26, 34, 2.6], [0, 46, 20, 46, 3.4], [4, 58, 16, 58, 2.4], [8, 24, 22, 24, 1.6], [2, 70, 12, 70, 1.6]];
+    for (var i = 0; i < sl.length; i++) { line(c, [sl[i][0], sl[i][1], sl[i][2], sl[i][3]]); c.strokeStyle = 'rgba(255,244,200,0.7)'; c.lineWidth = sl[i][4]; c.stroke(); }
+    gkLeaf(c, 8, 84, 10, 3.6, -0.5, '#b6f07a', '#3f8a30', 2); gkLeaf(c, 20, 14, 9, 3.2, 0.3, '#ffe08a', '#b5742c', 2);
+    var F = lg(c, 10, 20, 90, 80, [0, '#fff6d4', 0.5, '#f0c860', 1, '#a86a1e']);
+    // far-side legs
+    poly(c, [56, 50, 68, 62, 64, 74, 68, 75, 74, 62, 64, 46]); ink(c, '#9a6a22', 2.8);
+    poly(c, [34, 52, 26, 66, 16, 76, 20, 79, 31, 69, 41, 55]); ink(c, '#9a6a22', 2.8);
+    // antlers
+    function beam(p, w) { c.beginPath(); c.moveTo(p[0], p[1]); for (var j = 2; j < p.length; j += 4) c.quadraticCurveTo(p[j], p[j + 1], p[j + 2], p[j + 3]); inkLine(c, '#fbf4e2', w, { ink: 2.6 }); }
+    beam([72, 22, 66, 14, 56, 9, 48, 9], 2.8); beam([66, 15, 64, 8, 66, 3], 2.2); beam([58, 10, 55, 5, 56, 1], 2); beam([73, 21, 76, 13, 73, 6], 2.4); beam([75, 14, 80, 10, 82, 5], 1.9);
+    // the stag, stretched out in full leap
+    c.beginPath(); c.moveTo(90, 31); c.lineTo(80, 24); c.lineTo(76, 17); c.lineTo(73, 24);
+    c.bezierCurveTo(69, 32, 63, 37, 55, 38); c.bezierCurveTo(45, 37, 35, 36, 27, 40); c.lineTo(20, 35); c.lineTo(22, 44);
+    c.bezierCurveTo(20, 50, 13, 55, 4, 58); c.lineTo(3, 63); c.lineTo(11, 62); c.bezierCurveTo(20, 60, 27, 57, 33, 54);
+    c.bezierCurveTo(42, 57, 52, 56, 60, 53); c.lineTo(76, 62); c.lineTo(91, 60); c.lineTo(92, 55); c.lineTo(79, 55); c.lineTo(70, 46);
+    c.bezierCurveTo(74, 43, 76, 40, 78, 36); c.lineTo(87, 37); c.closePath();
+    ink(c, F, 3.6);
+    c.beginPath(); c.moveTo(30, 42); c.bezierCurveTo(40, 40, 52, 41, 60, 42); c.strokeStyle = 'rgba(255,255,255,0.7)'; c.lineWidth = 1.6; c.stroke();
+    c.fillStyle = INK; c.beginPath(); c.arc(81.4, 28.6, 1.3, 0, TAU); c.fill();
+    poly(c, [20, 35, 22, 44, 26, 41]); c.fillStyle = '#fffbe6'; c.fill();
+    sparkle(c, 92, 12, 5, '#fffbe0');
+  };
+  TINT.barkhide = '#7a5a34';
+  GLYPH.barkhide = function (c) {
+    glow(c, 50, 50, 46, '#c9a36a', 0.3);
+    // shield of living bark
+    heater(c, 50, 8, 70, 86); ink(c, lg(c, 15, 8, 85, 94, BARK), 3.8);
+    c.save(); heater(c, 50, 8, 70, 86); c.clip();
+    // furrowed plates
+    var fx = [24, 34, 45, 57, 67, 77], i;
+    for (i = 0; i < fx.length; i++) {
+      c.beginPath(); c.moveTo(fx[i], 6); c.bezierCurveTo(fx[i] + 5, 28, fx[i] - 5, 50, fx[i] + (i % 2 ? 3 : -2), 96);
+      c.strokeStyle = 'rgba(26,16,8,0.85)'; c.lineWidth = 3; c.stroke();
+      c.save(); c.translate(1.8, 0); c.strokeStyle = 'rgba(214,176,124,0.55)'; c.lineWidth = 1.1; c.stroke(); c.restore();
+    }
+    c.strokeStyle = 'rgba(26,16,8,0.7)'; c.lineWidth = 1.6; c.lineCap = 'round';
+    var ck = [[28, 24, 33, 30], [38, 62, 44, 66], [60, 20, 66, 26], [70, 54, 75, 50], [48, 80, 54, 84], [27, 46, 31, 52]];
+    for (i = 0; i < ck.length; i++) { line(c, ck[i]); c.stroke(); }
+    // knot
+    for (i = 0; i < 3; i++) { c.beginPath(); c.ellipse(51, 44, 12 - i * 4, 15 - i * 5, 0.15, 0, TAU); c.strokeStyle = i === 2 ? 'rgba(18,10,4,0.95)' : 'rgba(26,16,8,0.8)'; c.lineWidth = i === 2 ? 4 : 2.2; c.stroke(); }
+    c.fillStyle = 'rgba(255,255,255,0.14)'; c.fillRect(0, 0, 40, 100);
+    // moss creeping up from the point
+    c.fillStyle = '#5f8a3a'; var ms = [[50, 90, 9], [40, 82, 6], [60, 83, 6.5], [50, 80, 5]];
+    for (i = 0; i < ms.length; i++) { c.beginPath(); c.arc(ms[i][0], ms[i][1], ms[i][2], 0, TAU); c.fill(); }
+    c.fillStyle = '#9ad15a'; for (i = 0; i < ms.length; i++) { c.beginPath(); c.arc(ms[i][0] - 1.6, ms[i][1] - 1.8, ms[i][2] * 0.42, 0, TAU); c.fill(); }
+    c.restore();
+    heater(c, 50, 8, 70, 86); c.strokeStyle = 'rgba(255,236,200,0.35)'; c.lineWidth = 1.2; c.stroke();
+    // a shoot breaking out at the shoulder
+    var st = cubic([74, 20, 80, 16, 82, 10, 80, 4], 8); taper(c, st, 5.4, 3.6, INK); taper(c, st, 2.8, 1.6, '#6fbf44');
+    gkLeaf(c, 80, 9, 15, 5.6, -0.25, '#d6ff9a', '#3f9a34', 2.6); gkLeaf(c, 79, 12, 13, 5, PI + 0.5, '#b6f07a', '#2f7a2c', 2.6);
+    sparkle(c, 22, 18, 5, '#fff2d0');
+  };
+
   /* ------------------------------------------------------------------ class crests */
   function crestBase(c, col, acc) {
     glow(c, 50, 48, 48, col, 0.34);
@@ -1453,6 +1620,33 @@
     skull(c, 50, 34, 12.6);
     glow(c, 44.7, 35.5, 6, '#8dff2a', 1); glow(c, 55.3, 35.5, 6, '#8dff2a', 1);
     c.fillStyle = '#eaffc0'; c.beginPath(); c.arc(44.7, 35.6, 1.5, 0, TAU); c.fill(); c.beginPath(); c.arc(55.3, 35.6, 1.5, 0, TAU); c.fill();
+  };
+
+  GLYPH['cls:grovekeeper'] = function (c, col, acc) {
+    crestBase(c, mix(col, '#12240c', 0.3), acc);
+    // antlers rising from the foot of the shield, framing the leaf
+    function antler(s) {
+      c.save(); c.translate(50, 0); c.scale(s, 1);
+      function beam(p, w) { c.beginPath(); c.moveTo(p[0], p[1]); for (var j = 2; j < p.length; j += 4) c.quadraticCurveTo(p[j], p[j + 1], p[j + 2], p[j + 3]); inkLine(c, lg(c, 0, 20, 0, 78, [0, '#fffbe8', 1, '#b9a67a']), w, { ink: 2.8 }); }
+      beam([-3, 78, -16, 72, -19, 54, -21, 38, -15, 24], 4.2);
+      beam([-18, 58, -25, 54, -26, 44], 2.8); beam([-20, 42, -26, 36, -24, 27], 2.6); beam([-17, 66, -10, 62, -9, 55], 2.6);
+      c.restore();
+    }
+    antler(1); antler(-1);
+    // oak leaf
+    glow(c, 50, 46, 20, acc, 0.5);
+    var R = [50, 22, 54, 27, 53, 32, 59, 33, 57, 39, 63, 42, 58, 47, 62, 53, 56, 55, 57, 61, 51.5, 62, 51.5, 71], i;
+    c.beginPath(); c.moveTo(50, 22);
+    for (i = 2; i < R.length - 2; i += 2) c.quadraticCurveTo(R[i], R[i + 1], (R[i] + R[i + 2]) / 2, (R[i + 1] + R[i + 3]) / 2);
+    c.lineTo(51.5, 71); c.lineTo(48.5, 71);
+    for (i = R.length - 4; i >= 2; i -= 2) c.quadraticCurveTo(100 - R[i], R[i + 1], 100 - (R[i] + R[i - 2]) / 2, (R[i + 1] + R[i - 1]) / 2);
+    c.closePath();
+    ink(c, lg(c, 38, 22, 62, 70, [0, mix(acc, '#ffffff', 0.6), 0.5, acc, 1, mix(acc, '#3a1c06', 0.55)]), 3.2);
+    c.strokeStyle = mix(acc, '#3a1c06', 0.7); c.lineWidth = 1.3; c.lineCap = 'round';
+    line(c, [50, 27, 50, 68]); c.stroke();
+    for (i = 0; i < 3; i++) { line(c, [50, 38 + i * 9, 57 - i, 33 + i * 9]); c.stroke(); line(c, [50, 38 + i * 9, 43 + i, 33 + i * 9]); c.stroke(); }
+    // seed of light at the root
+    glow(c, 50, 79, 9, '#d8ff9a', 0.9); c.beginPath(); c.arc(50, 79, 2.6, 0, TAU); ink(c, '#f4ffd8', 1.8);
   };
 
   /* ------------------------------------------------------------------ misc */

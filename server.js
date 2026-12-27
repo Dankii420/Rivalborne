@@ -12,8 +12,8 @@ const PORT = process.env.PORT || 3000;
 const ROOT = __dirname;
 const TICK_MS = 33, SNAP_EVERY = 2;          // 30 Hz simulation, 15 Hz snapshots
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css', '.png': 'image/png', '.json': 'application/json', '.ico': 'image/x-icon' };
-const CLASSES = ['vanguard', 'arcanist', 'shade', 'lightwarden', 'ranger', 'blightcaller'];
-const DPS = ['vanguard', 'arcanist', 'shade', 'ranger', 'blightcaller'];
+const CLASSES = ['vanguard', 'arcanist', 'shade', 'lightwarden', 'ranger', 'blightcaller', 'grovekeeper'];
+const DPS = ['vanguard', 'arcanist', 'shade', 'ranger', 'blightcaller', 'grovekeeper'];
 const ANIMS = ['idle', 'run', 'cast', 'attack', 'hit', 'stun', 'dead'];
 
 /* ---------- leaderboard storage ----------
@@ -326,6 +326,7 @@ function tick(room) {
 const SPOILS_OK = fs.existsSync(path.join(SRC, '85-spoils.js'));
 const TEST_HOOKS = !!process.env.RB_TEST;      // enables {t:'test'} messages for the automated online tests
 const TEST_SPEED = TEST_HOOKS ? Math.min(20, Math.max(1, +process.env.RB_SPEED || 1)) : 1;   // tests may run Spoils matches faster than real time
+const HEAR = { full: 420, max: 760, text: 560 };
 const SP_IN2 = 1900 * 1900, SP_OUT2 = 2050 * 2050, SP_EV2 = 1500 * 1500;
 let spScripts = null;
 function spoilsScripts() {
@@ -359,12 +360,12 @@ function startSpoils(room) {
   G.Vfx = { emit: (n, d) => {
     if (d.zone && !d.zone.zid) d.zone.zid = room.zid++;
     const q = evPos(d); if (q) room.lastPos = { x: q.x, y: q.y };
-    room.sev.push({ x: q ? q.x : null, y: q ? q.y : 0, ev: ['v', n, ser(d)] });
+    room.sev.push({ x: q ? q.x : null, y: q ? q.y : 0, ev: ['v', n, ser(d)], txt: n === 'text' && d.u ? [d.u, d.src || null] : null });
   } };
-  const snd = ev => { const q = room.lastPos; if (q) room.sev.push({ x: q.x, y: q.y, ev }); else if (GLOBAL[ev[1]]) room.sev.push({ x: null, y: 0, ev }); };
+  const snd = (ev, o) => { const q = (o && o.at) || room.lastPos; if (q) room.sev.push({ x: q.x, y: q.y, ev, snd: ev[0] === 's' ? 3 : 5 }); else if (GLOBAL[ev[1]]) room.sev.push({ x: null, y: 0, ev }); };
   G.Audio = {
-    play: (n, o) => { if (!DROP[n]) snd(['s', n, 0, o && o.vol != null ? o.vol : 1]); },
-    ability: (ab, ph, o) => { snd(['a', ab, ph, 0, (o && o.cls) || 0, o && o.vol != null ? o.vol : 1]); }
+    play: (n, o) => { if (!DROP[n]) snd(['s', n, 0, o && o.vol != null ? o.vol : 1], o); },
+    ability: (ab, ph, o) => { snd(['a', ab, ph, 0, (o && o.cls) || 0, o && o.vol != null ? o.vol : 1], o); }
   };
   // pick-up / level-up / kill-feed lines and their sounds go only to the player they are about
   const owner = u => { const p = u && u.pid ? room.players.get(u.pid) : null; return p && p.unit === u && p.pev ? p : null; };
@@ -442,7 +443,13 @@ function spSend(room) {
     const pr = S.projectiles.filter(near).map(q => [q.pid, q.kind, q.ab, r1(q.x), r1(q.y), q.target ? q.target.id : 0, q.src ? q.src.id : 0, q.speed]);
     const zs = S.zones.filter(near).map(z => [z.zid, r1(z.x), r1(z.y), z.r, r2(z.t), z.arm, z.dur, z.team, z.armed ? 1 : 0, z.ab, r1(z.x0 || z.x), r1(z.y0 || z.y)]);
     const ev = [];
-    for (let i = 0; i < sev.length; i++) { const e = sev[i]; if (e.x === null) ev.push(e.ev); else { const dx = e.x - u.x, dy = e.y - u.y; if (dx * dx + dy * dy < SP_EV2) ev.push(e.ev); } }
+    // sounds and combat numbers reach a player only from right beside them (or when they are part of it)
+    for (let i = 0; i < sev.length; i++) { const e = sev[i]; if (e.x === null) { ev.push(e.ev); continue; }
+      const dx = e.x - u.x, dy = e.y - u.y, d2 = dx * dx + dy * dy;
+      if (e.snd) { const d = Math.sqrt(d2), g = d <= HEAR.full ? 1 : d >= HEAR.max ? 0 : 1 - (d - HEAR.full) / (HEAR.max - HEAR.full); if (g <= 0) continue;
+        if (g >= 1) ev.push(e.ev); else { const c = e.ev.slice(); c[e.snd] = +(c[e.snd] * g).toFixed(2); ev.push(c); } }
+      else if (e.txt) { if (e.txt[0] === u || e.txt[1] === u || d2 < HEAR.text * HEAR.text) ev.push(e.ev); }
+      else if (d2 < SP_EV2) ev.push(e.ev); }
     for (let i = 0; i < p.pev.length; i++) ev.push(p.pev[i]);
     p.pev.length = 0;
     const msg = head + ',"u":[' + parts.join(',') + '],"me":' + JSON.stringify(me) + extra + (pr.length ? ',"p":' + JSON.stringify(pr) : '') + (zs.length ? ',"z":' + JSON.stringify(zs) : '') + (ev.length ? ',"e":' + JSON.stringify(ev) : '') + '}';

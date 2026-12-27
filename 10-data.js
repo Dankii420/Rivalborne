@@ -70,7 +70,17 @@
     auto: null,
     abilities: ['withering_curse', 'cinder_brand', 'lifeleech', 'unravel', 'terrify', 'umbral_ward', 'grave_pact']
   };
-  G.CLASS_ORDER = ['vanguard', 'arcanist', 'shade', 'lightwarden', 'ranger', 'blightcaller'];
+  G.CLASSES.grovekeeper = {
+    id: 'grovekeeper', name: 'Grovekeeper', role: 'Nature Hybrid', armor: 'Leather', difficulty: 2,
+    color: '#5fae4a', accent: '#d9b25f',
+    look: 'Wild forest mystic: antlered hood of woven bark and moss, a mantle of layered leaves over hide and living-wood armour, bare forearms wrapped in vines, a gnarled staff with a sprouting crown and a hanging amber lantern, drifting leaves and pollen motes.',
+    blurb: 'Thorns, briars and roots from range, with mending for yourself and allies. A sturdy all-rounder that wins slowly: no burst, but hard to pin down.',
+    hp: 15000, speed: 226,
+    resource: { name: 'Essence', color: '#7ddc6a', max: 100, start: 100, regen: 3.2 },
+    auto: null,
+    abilities: ['thornlash', 'briar_swarm', 'strangleroot', 'verdant_mend', 'slumberspore', 'wildstride', 'barkhide']
+  };
+  G.CLASS_ORDER = ['vanguard', 'arcanist', 'shade', 'lightwarden', 'ranger', 'blightcaller', 'grovekeeper'];
 
   /* ---- Auras (buffs / debuffs). Referenced by abilities via fx:{t:'aura', id} ----
      kind: 'buff'|'debuff'
@@ -119,6 +129,13 @@
     unshaken:       { name: 'Unshaken', kind: 'buff', dur: 6, dmgTaken: 0.6, noInterrupt: true, vis: 'steadfast', icon: 'unshaken' },
     hunters_remedy: { name: "Hunter's Remedy", kind: 'buff', dur: 5, hot: { amount: 200, every: 1 }, vis: 'bloom', icon: 'hunters_remedy' },
     grave_pact:     { name: 'Grave Pact', kind: 'buff', dur: 8, dmgTaken: 0.8, dotLeech: 0.35, vis: 'gravepact', icon: 'grave_pact' },
+
+    briar_swarm:    { name: 'Briar Swarm', kind: 'debuff', dur: 8, dot: { amount: 165, every: 1, school: 'nature' }, magic: true, vis: 'poison', icon: 'briar_swarm' },
+    strangleroot:   { name: 'Strangleroot', kind: 'debuff', dur: 3.5, cc: 'root', dr: 'root', dot: { amount: 90, every: 1, school: 'nature' }, magic: true, vis: 'iceroot', icon: 'strangleroot' },
+    verdant_mend:   { name: 'Verdant Mend', kind: 'buff', dur: 8, hot: { amount: 200, every: 1 }, magic: true, vis: 'bloom', icon: 'verdant_mend' },
+    slumberspore:   { name: 'Slumberspore', kind: 'debuff', dur: 4, cc: 'incap', dr: 'incap', breakOnDamage: true, magic: true, vis: 'amber', icon: 'slumberspore' },
+    wildstride:     { name: 'Wildstride', kind: 'buff', dur: 3, speed: 1.5, vis: 'haste', icon: 'wildstride' },
+    barkhide:       { name: 'Barkhide', kind: 'buff', dur: 6, dmgTaken: 0.55, hot: { amount: 120, every: 1 }, vis: 'wild', icon: 'barkhide' },
 
     /* creature-only effects (Spoils of War) */
     dazed:          { name: 'Dazed', kind: 'debuff', dur: 3, speed: 0.6, vis: 'slow', icon: 'brute_smash' },
@@ -272,6 +289,29 @@
       anim: 'cast', fx: [{ t: 'aura', id: 'umbral_ward', on: 'self' }],
       desc: 'Wrap yourself in living shadow that absorbs 1,900 damage for 8 sec.' },
 
+    /* ===== Grovekeeper (seventh slot = Barkhide, its defensive) ===== */
+    thornlash: { name: 'Thornlash', cls: 'grovekeeper', school: 'nature', target: 'enemy', range: 640, cast: 1.3, cd: 0, cost: 5,
+      anim: 'cast', proj: 'volley', projSpeed: 1300, fx: [{ t: 'dmg', amt: [850, 970] }],
+      desc: 'Whip a volley of hardened thorns at an enemy. Your bread-and-butter attack; you must stand still to cast it.' },
+    briar_swarm: { name: 'Briar Swarm', cls: 'grovekeeper', school: 'nature', target: 'enemy', range: 640, cast: 0, cd: 0, cost: 6,
+      anim: 'cast', fx: [{ t: 'dmg', amt: [120, 160] }, { t: 'aura', id: 'briar_swarm' }],
+      desc: 'Set a swarm of tearing briars on an enemy for 8 sec. Instant, so you can keep it up while moving.' },
+    strangleroot: { name: 'Strangleroot', cls: 'grovekeeper', school: 'nature', target: 'enemy', range: 600, cast: 1.2, cd: 18, cost: 8,
+      anim: 'cast', fx: [{ t: 'dmg', amt: [200, 260] }, { t: 'aura', id: 'strangleroot' }],
+      desc: 'Roots burst from the ground and hold an enemy in place for 3.5 sec, crushing it as they tighten.' },
+    verdant_mend: { name: 'Verdant Mend', cls: 'grovekeeper', school: 'nature', target: 'ally', range: 640, cast: 0, cd: 7, cost: 12,
+      anim: 'cast', fx: [{ t: 'heal', amt: [380, 460] }, { t: 'aura', id: 'verdant_mend' }],
+      desc: 'Instantly mend yourself or an ally a little, then for 200 more every second for 8 sec.' },
+    slumberspore: { name: 'Slumberspore', cls: 'grovekeeper', school: 'nature', target: 'enemy', range: 560, cast: 1.5, cd: 24, cost: 8,
+      anim: 'cast', fx: [{ t: 'aura', id: 'slumberspore' }],
+      desc: 'Breathe a cloud of sleeping spores over an enemy, putting it to sleep for 4 sec. Any damage wakes it.' },
+    wildstride: { name: 'Wildstride', cls: 'grovekeeper', school: 'nature', target: 'self', range: 0, cast: 0, cd: 16, cost: 0, offGcd: true,
+      anim: 'cast', fx: [{ t: 'breakroots' }, { t: 'aura', id: 'wildstride', on: 'self' }],
+      desc: 'Take on the swiftness of a stag: break free of roots and slows and run 50% faster for 3 sec.' },
+    barkhide: { name: 'Barkhide', cls: 'grovekeeper', school: 'nature', target: 'self', range: 0, cast: 0, cd: 45, cost: 0, offGcd: true,
+      anim: 'cast', fx: [{ t: 'aura', id: 'barkhide', on: 'self' }],
+      desc: 'Your skin hardens to living bark: take 45% less damage and mend each second for 6 sec.' },
+
     /* ===== Defensive seventh ability, one per class (key F) =====
        extra fx: {t:'heal', pct} heals a share of max health; {t:'cleanse', all|dots} strips debuffs from yourself.
        aura extras: immune (no damage, no new debuffs), dodge:<school>, noInterrupt, dotLeech (your DoT ticks heal you).
@@ -338,12 +378,13 @@
   G.CRIT = { chance: 0.14, mul: 1.5 };
   /* 1v1 duel tuning: damage multiplier for [attacker][defender], applied ONLY in the 1v1 bracket (2v2/3v3 untouched).
      Found by tools/duel.js, which searches for the value where bot-vs-bot duels come out even. */
-  G.DUEL = {vanguard:{arcanist:0.897,lightwarden:0.819,blightcaller:0.984,shade:0.909,ranger:1.143},
-    arcanist:{vanguard:1.115,lightwarden:0.829,blightcaller:0.946,shade:1.035,ranger:1.067},
-    lightwarden:{vanguard:1.221,arcanist:1.207,ranger:0.988,shade:1.186,blightcaller:1.165},
-    blightcaller:{vanguard:1.016,arcanist:1.058,ranger:1.013,shade:0.98,lightwarden:0.858},
-    shade:{ranger:1.209,vanguard:1.1,arcanist:0.967,lightwarden:0.843,blightcaller:1.02},
-    ranger:{shade:0.827,lightwarden:1.012,blightcaller:0.987,vanguard:0.875,arcanist:0.937}};
+  G.DUEL = {vanguard:{arcanist:0.902,shade:0.907,lightwarden:0.819,ranger:1.125,blightcaller:0.981,grovekeeper:0.949},
+    arcanist:{vanguard:1.108,shade:1.039,lightwarden:0.822,ranger:1.068,blightcaller:0.945,grovekeeper:0.95},
+    shade:{vanguard:1.103,arcanist:0.963,lightwarden:0.846,ranger:1.214,blightcaller:1.013,grovekeeper:0.978},
+    lightwarden:{vanguard:1.221,arcanist:1.217,shade:1.182,ranger:0.991,blightcaller:1.172,grovekeeper:1.255},
+    ranger:{vanguard:0.889,arcanist:0.936,shade:0.824,lightwarden:1.009,blightcaller:0.983,grovekeeper:1.108},
+    blightcaller:{vanguard:1.019,arcanist:1.059,shade:0.987,lightwarden:0.853,ranger:1.017,grovekeeper:1.073},
+    grovekeeper:{vanguard:1.053,arcanist:1.052,shade:1.022,lightwarden:0.797,ranger:0.902,blightcaller:0.932}};
   function fmt(n) { return String(Math.round(n / 5) * 5).replace(/\B(?=(\d{3})+(?!\d))/g, ','); }
   function rng(a) { return fmt(a[0] * G.DMG_MUL) + '–' + fmt(a[1] * G.DMG_MUL); }
   function numbersFor(list, out) {
@@ -383,7 +424,8 @@
     shade: ['Nyx', 'Sable', 'Vesk', 'Whisper', 'Corvin', 'Ashlen'],
     lightwarden: ['Seraphine', 'Aldous', 'Liora', 'Brother Cael', 'Merrow', 'Evandir'],
     ranger: ['Fenwick', 'Tamsin', 'Hale', 'Rowan Thorn', 'Kestrel', 'Bryn'],
-    blightcaller: ['Morwenna', 'Vexis', 'Old Garrow', 'Nethra', 'Silas Crane', 'Ysmere']
+    blightcaller: ['Morwenna', 'Vexis', 'Old Garrow', 'Nethra', 'Silas Crane', 'Ysmere'],
+    grovekeeper: ['Bramwen', 'Old Hollis', 'Fernaly', 'Thistle', 'Oakhand Rue', 'Maren Moss']
   };
   G.DIFFICULTY = {
     easy:   { label: 'Recruit',  react: 0.9,  mistake: 0.35, dmgMul: 0.8 },

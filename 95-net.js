@@ -412,6 +412,7 @@
         var name = ev[1], d = hyd(ev[2]);
         if (name === 'text') {
           d.mine = d.u === me || d.src === me;
+          if (S.mode && d.kind === 'cc' && d.u === me) return;      // the break-free panel already says it
           if (d.u && (d.kind === 'dmg' || d.kind === 'crit') && !d.dot) d.u.flash = 1;
         } else if (name === 'victory') d.team = T(d.team);
         else if (name === 'death' && d.u && !S.mode) {

@@ -1106,7 +1106,7 @@
   var off = null, offCtx = null;
   function draw(ctx, u, t, opts) {
     if (!u) return;
-    var cls = CFG[u.cls] ? u.cls : (u.cls === 'blightcaller' ? 'arcanist' : 'vanguard'), s = u.scale > 0 ? u.scale : 1, dir = u.dir === -1 ? -1 : 1;   // blightcaller has no 2D body rig: robed-caster stand-in
+    var cls = CFG[u.cls] ? u.cls : (u.cls === 'blightcaller' || u.cls === 'grovekeeper' ? 'arcanist' : 'vanguard'), s = u.scale > 0 ? u.scale : 1, dir = u.dir === -1 ? -1 : 1;   // blightcaller has no 2D body rig: robed-caster stand-in
     var alpha = opts && typeof opts.alpha === 'number' ? clamp(opts.alpha, 0, 1) : 1;
     if (alpha <= 0.003) return;
     t = t || 0;
@@ -1199,14 +1199,96 @@
     }
     c.strokeStyle = '#8f8263'; c.lineWidth = 1; c.beginPath(); c.moveTo(50, 29); c.lineTo(50, 40); c.stroke();
   }
+  /* Grovekeeper bust (100×100 space): antlered bark-and-moss hood, open face with leaf-paint, leaf mantle, staff lantern behind the shoulder */
+  function bustGrovekeeper(ctx, t) {
+    var c = ctx, i, sx, fl = 0.5 + 0.5 * sin(t * 2.1), bob = sin(t * 1.5) * 0.5, OLC = '#120c06';
+    function poly(pts, fill, lw) {
+      c.beginPath(); c.moveTo(pts[0], pts[1]); for (var j = 2; j < pts.length; j += 2) c.lineTo(pts[j], pts[j + 1]); c.closePath();
+      c.fillStyle = fill; c.fill(); if (lw !== 0) { c.lineWidth = lw || 1.6; c.strokeStyle = OLC; c.stroke(); }
+    }
+    function leaf(x, y, len, w, ang, fill, rib) {
+      c.save(); c.translate(x, y); c.rotate(ang);
+      c.beginPath(); c.moveTo(0, 0); c.bezierCurveTo(len * 0.25, -w, len * 0.75, -w * 0.8, len, 0); c.bezierCurveTo(len * 0.75, w * 0.8, len * 0.25, w, 0, 0); c.closePath();
+      c.fillStyle = fill; c.fill(); c.lineWidth = 1.3; c.strokeStyle = OLC; c.stroke();
+      c.beginPath(); c.moveTo(len * 0.12, 0); c.lineTo(len * 0.86, 0); c.lineWidth = 0.8; c.strokeStyle = rib || 'rgba(20,50,16,0.6)'; c.stroke();
+      c.restore();
+    }
+    function bone(pts, w) {
+      c.beginPath(); c.moveTo(pts[0], pts[1]); for (var j = 2; j < pts.length; j += 4) c.quadraticCurveTo(pts[j], pts[j + 1], pts[j + 2], pts[j + 3]);
+      c.lineWidth = w + 2.2; c.strokeStyle = OLC; c.stroke(); c.lineWidth = w; c.strokeStyle = '#e2d6b6'; c.stroke();
+      c.lineWidth = Math.max(0.6, w * 0.3); c.strokeStyle = 'rgba(255,252,236,0.75)'; c.stroke();
+    }
+    c.lineJoin = 'round'; c.lineCap = 'round';
+    // staff with a crooked top and the hanging amber lantern
+    c.save(); c.translate(86, 30);
+    var gr = c.createRadialGradient(-7, 4, 1, -7, 4, 19 + fl * 3);
+    gr.addColorStop(0, 'rgba(255,214,120,0.8)'); gr.addColorStop(0.4, 'rgba(255,170,60,0.3)'); gr.addColorStop(1, 'rgba(255,170,60,0)');
+    c.fillStyle = gr; c.fillRect(-32, -22, 50, 52);
+    c.beginPath(); c.moveTo(4, 76); c.quadraticCurveTo(-1, 40, 3, 8); c.quadraticCurveTo(4, -12, -4, -13); c.quadraticCurveTo(-8, -12, -7, -6);
+    c.strokeStyle = OLC; c.lineWidth = 5.4; c.stroke(); c.strokeStyle = '#6a4e36'; c.lineWidth = 3.4; c.stroke();
+    c.strokeStyle = '#8e6c48'; c.lineWidth = 1; c.beginPath(); c.moveTo(2.4, 70); c.quadraticCurveTo(-1.6, 40, 2, 10); c.stroke();
+    c.strokeStyle = OLC; c.lineWidth = 1; c.beginPath(); c.moveTo(-7, -6); c.lineTo(-7, -2); c.stroke();
+    c.beginPath(); c.moveTo(-7, -2.5); c.bezierCurveTo(-13, 0, -13, 9, -7, 11.5); c.bezierCurveTo(-1, 9, -1, 0, -7, -2.5); c.closePath();
+    c.fillStyle = '#ffb23e'; c.fill(); c.lineWidth = 1.3; c.strokeStyle = OLC; c.stroke();
+    c.beginPath(); c.ellipse(-7, 4.6, 2.4, 3.4 + fl * 0.5, 0, 0, TAU); c.fillStyle = '#fff2c4'; c.fill();
+    c.beginPath(); c.moveTo(-10.4, -1.2); c.lineTo(-3.6, -1.2); c.lineWidth = 2; c.strokeStyle = '#33241a'; c.stroke();
+    leaf(1, -9, 8, 2.6, -1.1, '#7cc552'); leaf(3, -4, 7, 2.4, -0.4, '#5fae4a'); leaf(-2, -13, 6.5, 2.2, -2.0, '#d9b25f', 'rgba(110,60,16,0.6)');
+    c.restore();
+    c.translate(0, bob);
+    // antlers
+    for (sx = -1; sx <= 1; sx += 2) {
+      c.save(); c.translate(50, 0); c.scale(sx, 1);
+      bone([13, 27, 22, 22, 25, 12, 26, 5, 22, 0], 3.2);
+      bone([20, 21, 30, 19, 33, 10], 2.3); bone([25, 12, 31, 8, 30, 1], 1.9); bone([15, 25, 14, 17, 18, 12], 2.0);
+      c.restore();
+    }
+    // shoulders: hide, bark pauldrons, leaf mantle
+    poly([0, 104, 4, 86, 18, 76, 38, 72, 62, 72, 82, 76, 96, 86, 100, 104], '#5c452c');
+    for (sx = -1; sx <= 1; sx += 2) {
+      c.beginPath(); c.ellipse(50 + sx * 36, 84, 15, 10, sx * 0.3, PI, TAU); c.lineTo(50 + sx * 36 + 15, 96); c.lineTo(50 + sx * 36 - 15, 96); c.closePath();
+      c.fillStyle = '#6a4e36'; c.fill(); c.lineWidth = 1.6; c.strokeStyle = OLC; c.stroke();
+      c.strokeStyle = '#8e6c48'; c.lineWidth = 1.2; for (i = -1; i <= 1; i++) { c.beginPath(); c.moveTo(50 + sx * 36 + i * 6, 76.5 + abs(i) * 2); c.lineTo(50 + sx * 36 + i * 7, 94); c.stroke(); }
+      c.beginPath(); c.arc(50 + sx * 41, 76.5, 2.6, PI, TAU); c.closePath(); c.fillStyle = '#d9552f'; c.fill(); c.lineWidth = 1; c.strokeStyle = OLC; c.stroke();
+    }
+    var LCOL = ['#2f6b2c', '#5fae4a', '#3f8a38', '#7cc552', '#d9b25f', '#5fae4a', '#2f6b2c', '#7cc552', '#3f8a38'];
+    for (i = 0; i < 9; i++) leaf(50 + (i - 4) * 8.6, 76 + abs(i - 4) * 0.9, 20 - abs(i - 4) * 0.8, 6.2, PI / 2 + (i - 4) * -0.2, LCOL[i], LCOL[i] === '#d9b25f' ? 'rgba(110,60,16,0.6)' : null);
+    for (i = 0; i < 7; i++) leaf(50 + (i - 3) * 7, 73 + abs(i - 3) * 0.6, 12, 4.6, PI / 2 + (i - 3) * -0.24, ['#7cc552', '#5fae4a', '#9ad15a', '#5fae4a', '#9ad15a', '#d9b25f', '#7cc552'][i]);
+    // hood: bark shell, dark lining, moss rim and cap
+    poly([26, 76, 22, 52, 27, 31, 38, 20, 50, 17, 62, 20, 73, 31, 78, 52, 74, 76, 62, 81, 38, 81], '#5b4330');
+    c.strokeStyle = '#33241a'; c.lineWidth = 1.2;
+    for (i = -1; i <= 1; i += 2) { c.beginPath(); c.moveTo(50 + i * 21, 34); c.quadraticCurveTo(50 + i * 25.5, 52, 50 + i * 23, 72); c.stroke(); c.beginPath(); c.moveTo(50 + i * 12, 20.5); c.quadraticCurveTo(50 + i * 17, 24, 50 + i * 19, 30); c.stroke(); }
+    c.beginPath(); c.moveTo(29, 31); c.quadraticCurveTo(37, 15, 50, 15.5); c.quadraticCurveTo(63, 15, 71, 31); c.quadraticCurveTo(60, 23, 50, 23.5); c.quadraticCurveTo(40, 23, 29, 31); c.closePath();
+    c.fillStyle = '#5f8a3a'; c.fill(); c.lineWidth = 1.4; c.strokeStyle = OLC; c.stroke();
+    poly([33, 73, 31, 51, 35, 35, 43, 27, 50, 25, 57, 27, 65, 35, 69, 51, 67, 73, 58, 78, 42, 78], '#150e08', 0);
+    c.strokeStyle = '#6f9c42'; c.lineWidth = 2.6; c.beginPath(); c.moveTo(33, 73); c.lineTo(31, 51); c.lineTo(35, 35); c.lineTo(43, 27); c.lineTo(50, 25); c.lineTo(57, 27); c.lineTo(65, 35); c.lineTo(69, 51); c.lineTo(67, 73); c.stroke();
+    c.fillStyle = '#93c552'; for (i = 0; i < 6; i++) { c.beginPath(); c.arc(36 + i * 5.6, 26.6 - sin(i / 5 * PI) * 5.2, 1.5, 0, TAU); c.fill(); }
+    // face
+    poly([38, 44, 39, 60, 43, 70, 50, 75, 57, 70, 61, 60, 62, 44, 57, 35, 43, 35], '#d9a274', 1.4);
+    c.fillStyle = 'rgba(120,70,40,0.35)'; c.beginPath(); c.moveTo(57, 36); c.lineTo(62, 44); c.lineTo(61, 60); c.lineTo(57, 70); c.lineTo(50, 75); c.lineTo(53, 66); c.lineTo(56, 52); c.closePath(); c.fill();
+    c.fillStyle = 'rgba(20,12,6,0.4)'; c.beginPath(); c.moveTo(38, 44); c.lineTo(43, 35); c.lineTo(57, 35); c.lineTo(62, 44); c.lineTo(50, 40.5); c.closePath(); c.fill();
+    for (sx = -1; sx <= 1; sx += 2) {
+      c.beginPath(); c.ellipse(50 + sx * 5.6, 49.5, 2.9, 1.9, 0, 0, TAU); c.fillStyle = '#f3efe6'; c.fill(); c.lineWidth = 0.9; c.strokeStyle = OLC; c.stroke();
+      c.beginPath(); c.arc(50 + sx * 5.4, 49.6, 1.6, 0, TAU); c.fillStyle = '#58b648'; c.fill(); c.beginPath(); c.arc(50 + sx * 5.4, 49.6, 0.7, 0, TAU); c.fillStyle = '#0c0c14'; c.fill();
+      c.strokeStyle = '#4a321e'; c.lineWidth = 1.7; c.beginPath(); c.moveTo(50 + sx * 2.4, 46.2); c.quadraticCurveTo(50 + sx * 6, 44.2, 50 + sx * 9.4, 46); c.stroke();
+      c.strokeStyle = '#5fae4a'; c.lineWidth = 1.5; c.beginPath(); c.moveTo(50 + sx * 4.2, 55.6); c.lineTo(50 + sx * 9.4, 54.2); c.stroke();
+      c.strokeStyle = '#9ad15a'; c.lineWidth = 1.2; c.beginPath(); c.moveTo(50 + sx * 5.2, 58.4); c.lineTo(50 + sx * 9, 57.4); c.stroke();
+    }
+    c.strokeStyle = 'rgba(110,62,36,0.9)'; c.lineWidth = 1.2; c.beginPath(); c.moveTo(50.4, 50); c.lineTo(51.6, 58.4); c.lineTo(48.8, 59.2); c.stroke();
+    c.strokeStyle = '#8a4a3a'; c.lineWidth = 1.5; c.beginPath(); c.moveTo(46, 64.6); c.quadraticCurveTo(50, 66.2, 54, 64.6); c.stroke();
+    // antler roots over the hood, charm
+    for (sx = -1; sx <= 1; sx += 2) { c.beginPath(); c.ellipse(50 + sx * 14, 26.6, 3.4, 2.4, sx * 0.6, 0, TAU); c.fillStyle = '#5f8a3a'; c.fill(); c.lineWidth = 1.1; c.strokeStyle = OLC; c.stroke(); }
+    c.strokeStyle = '#b9a070'; c.lineWidth = 0.8; c.beginPath(); c.moveTo(82.4, 11); c.lineTo(82.4, 19); c.stroke();
+    c.beginPath(); c.moveTo(82.4, 18); c.lineTo(84.4, 21.5); c.lineTo(82.4, 25); c.lineTo(80.4, 21.5); c.closePath(); c.fillStyle = '#ffb23e'; c.fill(); c.lineWidth = 0.9; c.strokeStyle = OLC; c.stroke();
+  }
+  var BUSTS = { blightcaller: bustBlightcaller, grovekeeper: bustGrovekeeper };   // classes painted as a dedicated bust (no 2D body rig)
   function drawPortrait(ctx, cls, x, y, size, t) {
-    if (cls === 'blightcaller') {
+    if (BUSTS[cls]) {
       t = t || 0;
       ctx.save();
       rrect(ctx, x, y, size, size, size * 0.12); ctx.clip();
       ctx.drawImage(getBackdrop(cls), x, y, size, size);
       ctx.translate(x, y); ctx.scale(size / 100, size / 100);
-      bustBlightcaller(ctx, t);
+      BUSTS[cls](ctx, t);
       ctx.restore();
       portraitFrame(ctx, cls, x, y, size);
       return;
