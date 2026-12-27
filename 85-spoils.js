@@ -323,6 +323,20 @@
     return { slot: i, replaced: old !== 'empty_slot' ? old : null, rank: 1 };
   };
   // move an ability to another key: swaps two hotbar slots (0..6; either may be empty)
+  // throw away an ability you do not want: it leaves the bar and lies on the ground where you stand, for anyone to take
+  // (you yourself will not pick it straight back up for a few seconds, so you can walk off it)
+  SP.drop = function (u, i) {
+    var L = u && u.loadout, S = G.state;
+    if (!L || !S || !S.mode || u.isMob || !u.alive || i !== (i | 0) || i < 0 || i >= SP.SLOTS || i >= L.length || L[i] === 'empty_slot' || S.sim !== 'fight') return false;
+    var id = L[i];
+    if (u.cast && u.cast.ab === id) return false;                 // not in the middle of casting it
+    L[i] = 'empty_slot'; if (u.ranks) delete u.ranks[id]; u.loadVer = (u.loadVer || 0) + 1;
+    if (TIER_OF[id]) {
+      var p = freeSpot(u.x + Math.cos(u.aim || 0) * 34, u.y + Math.sin(u.aim || 0) * 34, 26, 60);
+      S.loot.push({ id: S.lootId++, ab: id, tier: TIER_OF[id], x: p.x, y: p.y, t: 0, dur: 75, by: u.id, byT: S.t + 8 });
+    }
+    return id;
+  };
   SP.swap = function (u, i, j) {
     var L = u && u.loadout;
     if (!L || u.isMob || !u.alive || i !== (i | 0) || j !== (j | 0) || i === j || i < 0 || j < 0 || i >= SP.SLOTS || j >= SP.SLOTS || i >= L.length || j >= L.length) return false;
@@ -396,6 +410,7 @@
       for (j = 0; j < nFu; j++) {
         u = us[j];
         if (!u.alive || u.isMob || u.jz > 30 || G.dist2(u.x, u.y, L.x, L.y) > 44) continue;
+        if (L.by === u.id && L.byT > S.t) continue;               // you just dropped this one
         var got = SP.give(u, L.ab);
         if (got === -1) continue;
         S.loot.splice(i, 1);

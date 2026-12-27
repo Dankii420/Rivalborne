@@ -944,6 +944,12 @@
       if (e.type === 'keydown') bindKey(e);
       return;
     }
+    if (e.type === 'keydown' && (e.key === 'Delete' || e.key === 'Backspace') && PICK >= 0 && !DR) {      // a picked-up slot + Delete: throw the ability away
+      var pk = PICK, okp = false; e.preventDefault(); e.stopPropagation(); dndCancel();
+      try { okp = !!(G.Input && G.Input.dropSlot && G.Input.dropSlot(pk)); } catch (err) { okp = false; }
+      sfx(okp ? 'click' : 'error'); if (okp && H && H.player) buildSlots(H.player);
+      return;
+    }
     if (e.type === 'keydown' && e.key === 'Escape' && (DR || PICK >= 0)) {
       e.preventDefault(); e.stopPropagation(); if (e.stopImmediatePropagation) e.stopImmediatePropagation();
       dndCancel();
@@ -1527,7 +1533,7 @@
       }
       el('div', 'ac-tip-m', tip, abilityMeta({ cost: H.player.free ? 0 : (a.cost || 0), cast: a.cast || 0, range: a.range || 0, cd: H.sp ? s.tot : (a.cd || 0), offGcd: a.offGcd }, k));
       el('div', 'ac-tip-d', tip, a.desc || '');
-      if (H.sp && i < DND_N) el('div', 'ac-tip-x', tip, 'Drag to another slot to rearrange (or right-click it, then click a slot)');
+      if (H.sp && i < DND_N) el('div', 'ac-tip-x', tip, 'Drag to another slot to rearrange, or drag it off the bar to drop it (right-click, then click a slot, also works)');
     }
     tip.classList.add('ac-on');
     var bar = H.bar, left = s.el.offsetLeft + s.el.offsetWidth / 2 - tip.offsetWidth / 2;
@@ -1590,10 +1596,15 @@
     if (!DR || ev.pointerId !== DR.pid) return;
     if (!DR.on) { DR = null; return; }                           // never moved: let the click through
     ev.stopPropagation();
-    var from = DR.from, to = DR.over, same = DR.h === H;
+    var from = DR.from, to = DR.over, same = DR.h === H, off = false, br;
+    try { br = H && H.bar && H.bar.getBoundingClientRect(); off = !!br && to < 0 && (ev.clientY < br.top - 40 || ev.clientX < br.left - 60 || ev.clientX > br.right + 60); } catch (e) { off = false; }
     dndBlock = performance.now() + 350;
     dndCancel();
     if (same && to >= 0 && to !== from) dndSwap(from, to);
+    else if (same && off) {            // dragged well clear of the bar: throw the ability away
+      var okd = false; try { okd = !!(G.Input && G.Input.dropSlot && G.Input.dropSlot(from)); } catch (e2) { okd = false; }
+      sfx(okd ? 'click' : 'error'); if (okd && H && H.player) buildSlots(H.player);
+    }
   }
   function dndPick(i, s) {                                        // right-click: pick a slot up / put it back
     if (!H || !H.sp || DR) return;

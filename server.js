@@ -621,6 +621,11 @@ wss.on('connection', ws => {
         if (Number.isInteger(m.a) && Number.isInteger(m.b) && m.a >= 0 && m.a <= 6 && m.b >= 0 && m.b <= 6) room.G.Spoils.swap(u, m.a, m.b);
         p.loadVerSent = -1; break;
       }
+      case 'drop': {   // Spoils of War: throw an ability away (it becomes a loot orb at the fighter's feet)
+        const u = p.unit; if (!u || !room || !room.G || !room.G.Spoils || !room.G.state || room.G.state.mode !== 'spoils') break;
+        if (Number.isInteger(m.i) && m.i >= 0 && m.i <= 6 && room.G.Spoils.drop) room.G.Spoils.drop(u, m.i);
+        p.loadVerSent = -1; break;
+      }
       case 'jump': { const u = p.unit; if (u && room && room.G) room.G.Combat.jump(u); break; }
       case 'dodge': { /* the dodge roll was removed from the game; ignore the message */ break; }
       case 'test': { if (TEST_HOOKS) { try { testHook(p, m); } catch (e) { console.error('test hook error', e); } } break; }

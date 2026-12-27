@@ -271,6 +271,20 @@
       if (G.Net && G.Net.active) G.Net.send({ t: 'swap', a: a, b: b });
       return true;
     },
+    // Spoils of War: throw away the ability in a loadout slot
+    dropSlot: function (i) {
+      var S = G.state, p = S && S.player;
+      if (!p || !p.loadout || !G.Spoils || !G.Spoils.drop || i < 0 || i > 6) return false;
+      if (p.queued) p.queued = null;
+      var online = G.Net && G.Net.active, id;
+      if (online) {                       // the server owns loot: empty the slot here for instant feedback, the orb comes from the server
+        id = p.loadout[i]; if (!id || id === 'empty_slot' || !p.alive) return false;
+        p.loadout[i] = 'empty_slot'; if (p.ranks) delete p.ranks[id]; p.loadVer = (p.loadVer || 0) + 1;
+        G.Net.send({ t: 'drop', i: i });
+      } else { id = G.Spoils.drop(p, i); if (!id) return false; }
+      safe('ui.announce', function () { G.UI && G.UI.announce && G.UI.announce('Dropped ' + G.ABILITIES[id].name, 'bad'); });
+      return true;
+    },
     useSlot: function (i, fromQueue) {
       var S = G.state, p = S && S.player;
       if (!p || !p.alive || S.phase === 'menu') return;
@@ -357,8 +371,24 @@
     if (act === 'attack') { G.Input.attack(); return; }
     if (act === 'jump') { if (C.jump(p)) { if (G.Net && G.Net.active) G.Net.send({ t: 'jump' }); safe('audio', function () { G.Audio && G.Audio.play('jump', { vol: 0.5 }); }); airborne = true; } return; }
     if (act === 'target') {
-      var es = C.enemies(p).sort(function (a, b) { return G.dist(p, a) - G.dist(p, b); });
-      if (es.length) { var k = es.indexOf(p.target); p.target = es[(k + 1) % es.length]; }
+      // Target the enemy nearest the mouse cursor. If that one is already the target, take the next nearest instead,
+      // so repeated presses flip between the two enemies closest to the cursor. (Click empty ground to clear.)
+      var es = C.enemies(p), cx = mouse.inside ? mouse.cx : cssW / 2, cy = mouse.inside ? mouse.cy : cssH * 0.42, list = [], i2, e2, a2, dd;
+      for (i2 = 0; i2 < es.length; i2++) {
+        e2 = es[i2]; if (e2.hidden || G.dist(p, e2) > 1500) continue;
+        a2 = project(e2.x, 46 * (e2.scale || 1) + (e2.z || 0), e2.y);
+        if (!a2.vis || a2.x < -40 || a2.y < -40 || a2.x > cssW + 40 || a2.y > cssH + 40) continue;
+        dd = (a2.x - cx) * (a2.x - cx) + (a2.y - cy) * (a2.y - cy);
+        list.push({ u: e2, d: dd });
+      }
+      if (!list.length) {                 // nobody on screen: fall back to whoever is nearest in the world
+        for (i2 = 0; i2 < es.length; i2++) if (!es[i2].hidden && G.dist(p, es[i2]) <= 1500) list.push({ u: es[i2], d: G.dist(p, es[i2]) });
+      }
+      if (!list.length) return;
+      list.sort(function (a, b) { return a.d - b.d; });
+      var was = p.target;
+      p.target = (list[0].u === p.target && list.length > 1) ? list[1].u : list[0].u;
+      if (p.target !== was && G.Net && G.Net.active && p.autoOn) G.Net.send({ t: 'atk', on: 1, tg: p.target.id });   // keep attacking the new target online
       return;
     }
     if (act.indexOf('ally') === 0) {
@@ -394,17 +424,18 @@
     return proj;
   }
   function pickUnit(S, mx, my) {
-    var best = null, bd = 1e9, p = S.player;
+    var best = null, bd = 1e9, p = S.player, near = 1e9, nearU = null;
     for (var i = 0; i < S.units.length; i++) {
       var u = S.units[i];
-      if (!u.alive || (p && !C.visible(p, u)) || u === p) continue;
+      if (!u.alive || u.hidden || (p && !C.visible(p, u)) || u === p) continue;
       var a = project(u.x, 46 + (u.z || 0), u.y);
       if (!a.vis) continue;
-      var hw = Math.max(16, 30 * a.s), hh = Math.max(26, 58 * a.s);
+      var sc = u.scale > 1 ? u.scale : 1, hw = Math.max(18, 34 * a.s * sc), hh = Math.max(28, 62 * a.s * sc);        // big creatures have a bigger click box
       var dx = Math.abs(mx - a.x), dy = Math.abs(my - a.y);
       if (dx < hw && dy < hh) { var d = dx / hw + dy / hh; if (d < bd) { bd = d; best = u; } }
+      else if (!best && dx < hw * 1.7 && dy < hh * 1.35) { var d2 = 10 + dx / hw + dy / hh; if (d2 < near) { near = d2; nearU = u; } }   // a near miss still counts if nothing was hit
     }
-    return best;
+    return best || nearU;
   }
   function updateMouseWorld() {
     groundPlane.constant = -((G.state && G.state.player && G.state.player.z) || 0);   // aim on the plane the player stands on
