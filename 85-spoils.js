@@ -96,7 +96,7 @@
   };
 
   // every unit gets the same fields in the same order, so the engine's hot loops see one object layout (several times faster with ~130 units)
-  var FIELDS = ['autoKeepT', 'stealthHit', 'gvx', 'gvy', 'isMob', 'elite', 'kind', 'home', 'pid', 'speed', 'loadout', 'free', 'auto', 'glide', 'sp', 'spi', 'level', 'xp', 'lvlMul', 'ranks', 'baseHp',
+  var FIELDS = ['autoKeepT', 'stealthHit', 'gvx', 'gvy', 'isMob', 'elite', 'kind', 'home', 'pid', 'speed', 'loadout', 'free', 'auto', 'glide', 'sp', 'spi', 'level', 'xp', 'lvlMul', 'ranks', 'baseHp', 'fullT',
     'loadVer', 'noDrop', 'ooc', 'autoKeepT', 'stealthGrace', 'faceYaw', 'testImmortal', 'asleep', 'camp', 'look', 'ms'];
   function shape(u) { for (var i = 0; i < FIELDS.length; i++) if (!(FIELDS[i] in u)) u[FIELDS[i]] = undefined; return u; }
 
@@ -313,7 +313,8 @@
       return { slot: i, replaced: null, rank: u.ranks[id] };
     }
     i = L.indexOf('empty_slot');
-    if (i < 0) {                       // full: swap out the lowest tier, if the new one is better
+    if (i < 0) {                       // full: people keep what they hold (drop one to make room); bots, who cannot drop, trade up their lowest tier
+      if (lead(u)) return -2;
       var worst = -1, wt = 9;
       for (var k = 0; k < L.length; k++) { var t = TIER_IDX[TIER_OF[L[k]]]; if (t < wt) { wt = t; worst = k; } }
       if (worst < 0 || wt >= mine) return -1;
@@ -413,6 +414,10 @@
         if (!u.alive || u.isMob || u.jz > 30 || G.dist2(u.x, u.y, L.x, L.y) > 44) continue;
         if (L.by === u.id && L.byT > S.t) continue;               // you just dropped this one
         var got = SP.give(u, L.ab);
+        if (got === -2) {                                          // a full bar: say so (not more than every 4 s) and leave the orb
+          if (!(u.fullT > S.t)) { u.fullT = S.t + 4; feed(S, 'Bar full \u2014 drop an ability to pick up ' + A[L.ab].name, 'bad', u); }
+          continue;
+        }
         if (got === -1) continue;
         S.loot.splice(i, 1);
         if (lead(u)) {
@@ -1064,6 +1069,7 @@
       'Glide in for about ' + Math.round(G.GLIDE.prep - 2) + ' seconds and steer with WASD to pick where you land. Nobody can be hit in the air.',
       'You land with only a basic attack. Creatures and chests give abilities from every class in ' + SP.TIERS.length + ' rarities: walk over a glowing orb to take it.',
       SP.SLOTS + ' slots to fill. Extra copies rank an ability up to rank ' + SP.MAX_RANK + ' (+' + pgPct(SP.RANK_BONUS) + ' each). Nothing costs a resource, only cooldowns.',
+      'A full bar keeps what it has: drag an ability off the bar to drop it and make room for a new one.',
       'Creatures, chests and rivals give experience: each level (up to ' + SP.MAX_LEVEL + ') adds ' + pgPct(SP.LEVEL_HP) + ' health and ' + pgPct(SP.LEVEL_DMG) + ' damage.',
       'Better chests arrive as the match goes on: ' + pgWaves() + '.',
       'The Ashstorm starts closing after ' + SP.STORM.wait + ' seconds and burns everything outside its ring. Last team standing wins.'
