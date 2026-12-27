@@ -7,6 +7,7 @@
   var ANIMS = ['idle', 'run', 'cast', 'attack', 'hit', 'stun', 'dead'];
   var ws = null, room = null, myPid = 0, myId = 0, myTeam = 0;
   var S = null, units = {}, projs = {}, zones = {}, me = null, loot = {};
+  var CHEST_KINDS = ['wooden', 'iron', 'gilded', 'radiant'];   // same order as G.Spoils.CHEST_KINDS (the server sends the index)
   var FAR = 1e5;   // Spoils of War: units the server is not sending us (too far away) are parked out of sight here
   var ackTp = 0, sendT = 0, driftT = 0, lastCfg = { cls: 'vanguard', bracket: 2, difficulty: 'normal' };
   var els = {}, pendingJoin = null, myName = 'Player';
@@ -364,7 +365,7 @@
       units: [], player: null, projectiles: [], zones: [], winner: null, done: false,
       cfg: { mode: 'spoils', teamSize: m.teamSize, cls: mineA[2], difficulty: 'normal' }, diff: { dmgMul: 1 }, resultShown: true,
       loot: [], lootId: 1, feed: [], teamSize: m.teamSize, nTeams: m.nTeams, teamsLeft: m.nTeams, placement: 0,
-      chests: (m.chests || []).map(function (c) { return { id: c[0], x: c[1], y: c[2], kind: c[3] ? 'gilded' : 'wooden', open: false, rot: c[4] }; }),
+      chests: (m.chests || []).map(function (c) { return { id: c[0], x: c[1], y: c[2], kind: CHEST_KINDS[c[3]] || 'wooden', open: false, openT: 0, rot: c[4], bornT: 0 }; }),
       storm: { x: st.x || 0, y: st.y || 0, r: st.r, r0: st.r0, r1: st.r1, wait: st.wait, dur: st.dur, tick: 0 }
     };
     m.units.slice().sort(function (a, b) { return T(a[1]) - T(b[1]) || (b[0] === myId) - (a[0] === myId); }).forEach(function (a) {
@@ -464,7 +465,7 @@
         u.hp = st[0]; u.maxHp = st[1];
         var alive = !!(st[3] & 1), gl = !!(st[3] & 8);
         if (u.alive && !alive) { u.deadT = 0; u.selected = false; }
-        u.alive = alive; u.stealth = !!(st[3] & 2); u.dashing = !!(st[3] & 4);
+        u.alive = alive; u.stealth = !!(st[3] & 2); u.dashing = !!(st[3] & 4); u.autoOn = !!(st[3] & 16);
         if (u.glide && !gl) { u.jz = 0; u.vz = 0; }
         u.glide = gl ? 190 : 0;
         var an = ANIMS[st[4]] || 'idle';
@@ -495,6 +496,11 @@
       if (!loot[q[0]]) { loot[q[0]] = { id: q[0], ab: q[1], tier: G.Spoils ? G.Spoils.tierOf(q[1]) : 'common', x: q[2], y: q[3], t: q[4], dur: q[5] }; S.loot.push(loot[q[0]]); }
     }
     if (m.lr) for (i = 0; i < m.lr.length; i++) { q = loot[m.lr[i]]; if (q) { delete loot[m.lr[i]]; var li = S.loot.indexOf(q); if (li >= 0) S.loot.splice(li, 1); } }
+    if (m.ca) for (i = 0; i < m.ca.length; i++) {             // chests that arrived mid-match (bornT drives the arrival animation)
+      q = m.ca[i];
+      for (var cj = 0; cj < S.chests.length; cj++) if (S.chests[cj].id === q[0]) break;
+      if (cj === S.chests.length) S.chests.push({ id: q[0], x: q[1], y: q[2], kind: CHEST_KINDS[q[3]] || 'wooden', open: false, openT: 0, rot: q[4], bornT: S.t });
+    }
     if (m.co) for (i = 0; i < m.co.length; i++) for (var ci = 0; ci < S.chests.length; ci++) if (S.chests[ci].id === m.co[i] && !S.chests[ci].open) { S.chests[ci].open = true; S.chests[ci].openT = S.t; }
     snapWorld(m);
     if (wasSim !== 'over' && S.sim === 'over') {
@@ -518,7 +524,7 @@
       var alive = !!(a[11] & 1);
       if (u.alive && !alive) { u.deadT = 0; u.selected = false; }
       var wasStealth = u.stealth;
-      u.alive = alive; u.stealth = !!(a[11] & 2); u.dashing = !!(a[11] & 4);
+      u.alive = alive; u.stealth = !!(a[11] & 2); u.dashing = !!(a[11] & 4); u.autoOn = !!(a[11] & 16);
       void wasStealth;   // target stays locked through stealth; the server stops auto-attack
       var an = ANIMS[a[12]] || 'idle';
       if (u === me && alive && (an === 'idle' || an === 'run')) { /* decided locally from real movement */ }
@@ -632,15 +638,17 @@
           var rf = Math.min(1, rl.t / C.DODGE_DUR), re = 1 - (1 - rf) * (1 - rf), step = (re - rl.e) * C.DODGE_DIST; rl.e = re;
           me.x += rl.dx * step; me.y += rl.dy * step;
           if (rf >= 1) me.roll = null;
-        } else if (mx || my) { var sp = (me.speed || G.CLASSES[me.cls].speed) * cc.slow * (me.glide ? 2.6 : 1); me.x += mx * sp * dt; me.y += my * sp * dt; }
+        } else if (me.glide) G.glideMove(me, mx, my, (me.speed || G.CLASSES[me.cls].speed) * 2.6, dt);
+        else if (mx || my) { var sp = (me.speed || G.CLASSES[me.cls].speed) * cc.slow; me.x += mx * sp * dt; me.y += my * sp * dt; }
         collide(me);
         var ddx = me.x - me.sx, ddy = me.y - me.sy;
         if (ddx * ddx + ddy * ddy > 200 * 200) { driftT += dt; if (driftT > 0.7) { me.x = me.sx; me.y = me.sy; driftT = 0; } } else driftT = 0;
       }
       if (me.glide) {                      // Spoils of War drop-in: steer freely, the server owns the descent
         var gz = Math.max(0, me.sz - G.groundH(me.sx, me.sy));
-        me.jz = Math.max(0, me.jz - me.glide * dt); me.vz = 0;
-        if (Math.abs(me.jz - gz) > 70) me.jz = gz;
+        me.jz = Math.max(0, me.jz - G.glideRate(me) * dt); me.vz = 0;
+        me.jz += (gz - me.jz) * Math.min(1, dt * 3);          // ease toward the server's height instead of snapping
+        if (Math.abs(me.jz - gz) > 160) me.jz = gz;
       } else if (!me.dashing && (me.jz > 0 || me.vz > 0)) { me.jz += me.vz * dt; me.vz -= 980 * dt; if (me.jz <= 0) { me.jz = 0; me.vz = 0; } }
       me.z = G.groundH(me.x, me.y) + me.jz;
       if (dt > 0) { var nvx = (me.x - ox) / dt, nvy = (me.y - oy) / dt; me.vx += (nvx - me.vx) * Math.min(1, dt * 14); me.vy += (nvy - me.vy) * Math.min(1, dt * 14); }

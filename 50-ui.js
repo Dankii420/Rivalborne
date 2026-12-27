@@ -764,6 +764,7 @@
       [['Scroll'], 'Zoom in and out'],
       [['Space'], 'Jump'],
       [['Right-click'], 'Target an enemy and start auto-attacking'],
+      [['T'], 'Auto-attack on / off (also starts when you use an attack)'],
       [['Click', 'Tab'], 'Target an enemy. It stays locked until you click empty ground'],
       [['F1', 'F2', 'F3'], 'Select a friendly (for heals)'],
       [['1', '2', '3', '4', 'Q', 'E'], 'Use your abilities'],
@@ -1444,7 +1445,16 @@
     /* action bar */
     var ab = el('div', 'ac-ab', hudEl);
     H.cast = buildCast(ab);
-    if (sp) H.hint = node(el('div', 'ac-ab-hint', ab, 'Defeat creatures or open chests, then walk over the glowing orbs to gain abilities'));
+    if (sp) H.hint = node(el('div', 'ac-ab-hint', ab, 'Right-click a creature (or press T) to attack it. Defeat creatures or open chests, then walk over the glowing orbs to gain abilities'));
+    // auto-attack indicator: shows whether you are swinging, and doubles as a button (same as the T key)
+    var pau = p.auto || clsOf(p.cls).auto;
+    if (pau) {
+      var aa = el('button', null, ab); aa.type = 'button';
+      aa.style.cssText = 'pointer-events:auto;cursor:pointer;display:block;margin:0 auto .35em;padding:.28em .9em;font:inherit;font-size:max(10.5px,.82em);font-weight:800;letter-spacing:.14em;border-radius:.25em;border:1px solid #5b5240;background:rgba(10,9,12,.78);color:#9d957f;transition:color .12s,border-color .12s,box-shadow .12s';
+      aa.title = 'Auto-attack. Starts when you right-click an enemy, press T, or use an attack on your target.';
+      aa.addEventListener('click', function () { aa.blur(); if (G.Input && G.Input.attack) G.Input.attack(); });
+      H.auto = { el: aa, v: null, range: pau.range, melee: pau.kind === 'melee' };
+    }
     var bar = el('div', 'ac-panel ac-ab-bar', ab);
     H.bar = bar;
     H.tip = el('div', 'ac-panel ac-tip', bar);
@@ -1476,9 +1486,9 @@
     if (H.hint) sClass(H.hint, 'ac-on', owned === 0);
   }
   function drawMinimap(state, p) {
-    var c = H.mmCtx, W = 320, k = W / 4000, us = state.units, i, u, st = state.storm, x, y, r, d2, R2 = 900 * 900;
+    var c = H.mmCtx, W = 320, HALF = (G.ARENA && G.ARENA.rx) || 4000, k = W / (HALF * 2), us = state.units, i, u, st = state.storm, x, y, r, d2, R2 = 900 * 900;
     if (!c) return;
-    function mx(v) { return (v + 2000) * k; }
+    function mx(v) { return (v + HALF) * k; }
     c.setTransform(1, 0, 0, 1, 0, 0);
     c.fillStyle = '#1b1a16'; c.fillRect(0, 0, W, W);
     if (st) {
@@ -1496,7 +1506,9 @@
       if (ch[i].open) continue;
       x = mx(ch[i].x); y = mx(ch[i].y);
       c.fillStyle = '#000'; c.fillRect(x - 5, y - 5, 10, 10);
-      c.fillStyle = ch[i].kind === 'gilded' ? '#ffd24a' : '#b07a3c'; c.fillRect(x - 3.5, y - 3.5, 7, 7);
+      var ck = ch[i].kind, cs = ck === 'radiant' ? 5.5 : ck === 'gilded' ? 4.5 : ck === 'iron' ? 4 : 3;      // rarer chests draw bigger and brighter
+      c.fillStyle = ck === 'radiant' ? '#ffad33' : ck === 'gilded' ? '#c78bff' : ck === 'iron' ? '#6fb8ff' : '#a8824e'; c.fillRect(x - cs, y - cs, cs * 2, cs * 2);
+      if (ck === 'radiant') { c.strokeStyle = '#fff3cf'; c.lineWidth = 1.5; c.strokeRect(x - cs, y - cs, cs * 2, cs * 2); }
     }
     var lo = state.loot || [];
     for (i = 0; i < lo.length; i++) {
@@ -1527,6 +1539,24 @@
     c.restore();
   }
 
+  function updAuto(p) {
+    var a = H.auto; if (!a) return;
+    var tg = p.target && p.target.alive ? p.target : null, st, txt, col, bd, glow = 'none';
+    if (!p.alive) { st = 0; txt = 'AUTO-ATTACK'; }
+    else if (p.stealth) { st = 1; txt = 'HIDDEN \u00B7 AUTO-ATTACK OFF'; }
+    else if (!p.autoOn) { st = 2; txt = tg ? 'AUTO-ATTACK OFF \u00B7 PRESS T OR RIGHT-CLICK' : 'AUTO-ATTACK OFF \u00B7 T'; }
+    else if (!tg) { st = 3; txt = 'AUTO-ATTACK \u00B7 NO TARGET'; }
+    else {
+      var dx = tg.x - p.x, dy = tg.y - p.y, far = dx * dx + dy * dy > (a.range + 6) * (a.range + 6);
+      if (far) { st = 4; txt = 'AUTO-ATTACK \u00B7 ' + (a.melee ? 'GET CLOSER' : 'OUT OF RANGE'); }
+      else { st = 5; txt = 'AUTO-ATTACKING'; }
+    }
+    if (a.v === st + txt) return;
+    a.v = st + txt; a.el.textContent = txt;
+    col = st === 5 ? '#fff1c2' : st === 4 ? '#ffb07a' : '#9d957f'; bd = st === 5 ? '#e6c574' : st === 4 ? '#c8703a' : '#5b5240';
+    if (st === 5) glow = '0 0 .7em rgba(230,197,116,.45)';
+    a.el.style.color = col; a.el.style.borderColor = bd; a.el.style.boxShadow = glow;
+  }
   function updSlots(p, checkState) {
     var i, s, cd, tot, frac, isG, a, k, gcd = p.gcd || 0, gmax = p.gcdMax || 1, r, st;
     var q = p.queued ? p.queued.slot : -1;
@@ -1633,6 +1663,7 @@
     var pr = p.pressed;
     if (pr && pr.t !== H.pressT) { H.pressT = pr.t; flashSlot(pr.slot); }
     updSlots(p, (H.frame % 3) === 0);
+    updAuto(p);
     updCast(H.cast, p);
 
     /* crowd-control warning */

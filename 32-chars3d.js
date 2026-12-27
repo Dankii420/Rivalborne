@@ -2319,6 +2319,16 @@
     A[ARML + 2] += (lerp(1.0, 0.5, rise) - A[ARML + 2]) * lw * 0.7; A[ARMR + 2] += (lerp(-1.0, -0.5, rise) - A[ARMR + 2]) * lw * 0.7;
     A[EX + 2] *= 1 - lw;
   }
+  // Spoils of War drop-in: a spread-eagle dive — arms swept wide and a little back, legs trailing, back arched, head up
+  var GLIDE_T = [[ARML, 0.38], [ARML + 2, 1.18], [ARMR, 0.38], [ARMR + 2, -1.18], [FOREL, -0.28], [FORER, -0.28], [LEGL, 0.3], [LEGR, 0.22], [LEGL + 2, 0.14], [LEGR + 2, -0.14],
+    [SHINL, 0.32], [SHINR, 0.48], [FOOTL, 0.55], [FOOTR, 0.55], [SPINE, -0.2], [CHEST, -0.14], [HEAD, -0.5]];
+  function poseGlide(A, w, t, bank) {
+    var fl = Math.sin(t * 9.5) * 0.045, fl2 = Math.sin(t * 7.3 + 1.7) * 0.04, i, c, v;
+    for (i = 0; i < GLIDE_T.length; i++) { c = GLIDE_T[i][0]; v = GLIDE_T[i][1]; A[c] += (v - A[c]) * w; }
+    A[ARML + 2] += (fl - bank * 0.3) * w; A[ARMR + 2] += (fl2 - bank * 0.3) * w;      // wind buffeting; the inside arm dips into a turn
+    A[LEGL] += fl2 * w; A[LEGR] -= fl * w; A[SPINE + 2] += -0.18 * bank * w; A[HEAD + 2] += 0.22 * bank * w;
+    A[ROOTP + 1] *= 1 - w;
+  }
   // dodge roll: tight tuck (the tumble itself is a whole-body rotation applied in update())
   function poseRoll(A, w) {
     KA.fill(0); crouch(KA, 1.05); KA[SPINE] = 0.6; KA[CHEST] = 0.45; KA[HEAD] = 0.5; KA[ROOTP + 1] += 6;
@@ -2633,6 +2643,16 @@
     }
     if (ud.rootK > 0 && act !== 'dead' && act !== 'stun') poseRoot(P, smooth(ud.rootK) * (act === 'none' ? 1 : 0.35), t, ud.seed, legW);
     if (ud.air > 0 && act !== 'dead') poseAir(P, smooth(ud.air), ud.rise, act === 'none' ? 1 : 0.25, ud.flipOn ? sin(sat(ud.flipF) * PI) : 0);
+    // drop-in glide: dive head-first, bank into turns, then flare upright over the last couple of hundred units before touchdown
+    ud.glW = clamp((ud.glW || 0) + ((u.glide > 0 && jz > 0.5 && !dead) ? dt / 0.45 : -dt / 0.32), 0, 1);
+    var glP = 0, glB = 0;
+    if (ud.glW > 0) {
+      var glFl = smooth(sat((jz - 30) / 300)), glG = smooth(ud.glW) * (0.12 + 0.88 * glFl), glS = (vx * cy + vy * sy) / 600, glL = (vx * sy - vy * cy) / 600;
+      ud.glB = (ud.glB || 0) + (clamp(glL, -1, 1) - (ud.glB || 0)) * min(1, dt * 3.5);
+      ud.glS = (ud.glS || 0) + (clamp(glS, -0.6, 1) - (ud.glS || 0)) * min(1, dt * 3);
+      poseGlide(P, glG, t, ud.glB);
+      glP = (0.92 + 0.3 * ud.glS) * glG; glB = 0.62 * ud.glB * glG;
+    } else { ud.glB = 0; ud.glS = 0; }
     if (ud.rollW > 0) poseRoll(P, smooth(ud.rollW));
     if (ud.bt < ud.bd) {
       ud.bt += dt; w = smooth(ud.bt / ud.bd);
@@ -2643,7 +2663,7 @@
     var live = act === 'dead' ? 0 : 1, fxp = ud.fx, fzp = ud.fz;
     if (live) {
       w = act === 'stun' ? 0.3 : 1;
-      P[ROOT] += 0.15 * leanF * w; P[ROOT + 2] -= 0.13 * leanS * w; P[SPINE] += 0.05 * leanF * w; P[HEAD] -= 0.08 * leanF * w;
+      P[ROOT] += 0.15 * leanF * w * (1 - ud.glW) + glP; P[ROOT + 2] -= 0.13 * leanS * w * (1 - ud.glW) + glB; P[SPINE] += 0.05 * leanF * w; P[HEAD] -= 0.08 * leanF * w;
       if (ud.land > 0) { k = sin(PI * Math.pow(1 - ud.land, 0.55)); crouch(P, 0.42 * k, 1); P[SPINE] += 0.2 * k; P[HEAD] -= 0.12 * k; P[ARML + 2] += 0.2 * k; P[ARMR + 2] -= 0.2 * k; }
       if (ud.stag > 0) {      // stagger: knocked off balance away from the blow, arms thrown out, then recovered
         k = 1 - ud.stag; k = (k < 0.25 ? eOut(k / 0.25) : 1 - smooth((k - 0.25) / 0.75)) * ud.stagA;

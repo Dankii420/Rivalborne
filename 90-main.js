@@ -190,7 +190,7 @@
   var ERR = {
     cd: 'Not ready yet', gcd: 'Not ready yet', notarget: 'No target', range: 'Out of range', tooclose: 'Too close',
     los: 'Target not in line of sight', cc: "Can't do that right now", silenced: 'Silenced', casting: 'Already casting',
-    phase: 'The gates are still closed', moving: "Can't cast while moving"
+    phase: 'The gates are still closed', moving: "Can't cast while moving", stealthAtk: 'Hidden \u2014 use an ability to strike from stealth'
   };
   function playerErr(reason, p) {
     var msg = reason === 'res' ? 'Not enough ' + G.CLASSES[p.cls].resource.name : ERR[reason];
@@ -218,6 +218,19 @@
       if (!p || !u || !u.alive) return;
       if (u.team === p.team) p.friend = u;
       else if (C.visible(p, u)) p.target = u;
+    },
+    // auto-attack on/off for the local player (also told to the server in online matches). on === undefined toggles.
+    attack: function (on) {
+      var S = G.state, p = S && S.player;
+      if (!p || !p.alive || S.phase === 'menu') return;
+      if (on === undefined) on = !p.autoOn;
+      if (on) {
+        if (!(p.target && p.target.alive)) p.target = nearestEnemy(p);
+        if (!p.target) { playerErr('notarget', p); return; }
+        if (p.stealth) { playerErr('stealthAtk', p); return; }
+        C.startAttack(p);
+      } else C.stopAttack(p);
+      if (G.Net && G.Net.active) G.Net.send({ t: 'atk', on: on ? 1 : 0, tg: on && p.target ? p.target.id : 0 });
     },
     useSlot: function (i, fromQueue) {
       var S = G.state, p = S && S.player;
@@ -256,6 +269,7 @@
     keys[code] = true;
     if (e.repeat || !p) return;
     if (SLOT_CODES[code] != null) { G.Input.useSlot(SLOT_CODES[code]); return; }
+    if (code === 'KeyT') { G.Input.attack(); return; }
     if (code === 'Space') { if (C.jump(p)) { if (G.Net && G.Net.active) G.Net.send({ t: 'jump' }); safe('audio', function () { G.Audio && G.Audio.play('jump', { vol: 0.5 }); }); airborne = true; } return; }
     if (code === 'Tab') {
       var es = C.enemies(p).sort(function (a, b) { return G.dist(p, a) - G.dist(p, b); });
@@ -265,7 +279,7 @@
       var u = team[+code.charAt(1) - 1];
       if (u && u.alive) p.friend = u;
     } else if (code === 'Escape') {
-      if (p.cast) { C.stopCast(p); if (G.Net && G.Net.active) G.Net.send({ t: 'stop' }); } else { p.target = null; p.friend = null; }
+      if (p.cast) { C.stopCast(p); if (G.Net && G.Net.active) G.Net.send({ t: 'stop' }); } else { p.target = null; p.friend = null; G.Input.attack(false); }
     }
   }
   function onKeyUp(e) { keys[e.code] = false; }
@@ -335,15 +349,14 @@
     if (document.pointerLockElement === canvas) { try { document.exitPointerLock(); } catch (err) { } }
     try { canvas.releasePointerCapture(e.pointerId); } catch (err) { }
     var S = G.state;
-    if (mouse.moved <= 5 && S && S.player && S.phase !== 'menu' && (mouse.button === 0 || mouse.button === 2)) {
+    // a click is a press that barely moved (right-clicks get more slack: the right button also turns the camera, and hands wobble)
+    if (mouse.moved <= (mouse.button === 2 ? 14 : 5) && S && S.player && S.phase !== 'menu' && (mouse.button === 0 || mouse.button === 2)) {
       var u = pickUnit(S, mouse.cx, mouse.cy), p = S.player;
       if (u) {
         G.Input.setTarget(u);
-        if (mouse.button === 2 && u.team !== p.team && p.target === u) {     // right-click an enemy: target it and start auto-attacking
-          C.startAttack(p);
-          if (G.Net && G.Net.active) G.Net.send({ t: 'atk' });
-        }
-      } else if (mouse.button === 0) { p.target = null; p.autoOn = false; }   // left-click empty ground: clear your target
+        if (mouse.button === 2 && u.team !== p.team && p.target === u) G.Input.attack(true);     // right-click an enemy: target it and start auto-attacking
+      } else if (mouse.button === 2) { if (p.target && p.target.alive) G.Input.attack(true); }      // right-click anywhere else: attack the target you already have
+      else if (mouse.button === 0) { p.target = null; G.Input.attack(false); }   // left-click empty ground: clear your target
     }
   }
   function onWheel(e) {
@@ -403,6 +416,7 @@
       var cp = Math.cos(cam.pitch), sp = Math.sin(cam.pitch);
       lookX = p.x + rx * 14 + fx * 30; lookY = 92 + (p.z || 0); lookZ = p.y + rz * 14 + fz * 30;
       var d = cam.dist;
+      if (p.glide) d += 300 * Math.min(1, (p.jz || 0) / 800);     // dropping in: the camera hangs further back at altitude and closes in for the landing
       // the camera may sit up to ~270 units outside the floor (the wall and stands are see-through from behind);
       // beyond that, shorten the boom
       for (var k = 0; k < 16; k++) {

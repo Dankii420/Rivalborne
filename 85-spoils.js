@@ -22,15 +22,15 @@
   };
   // chance (in %) that a drop is of each tier: [common, rare, epic, legendary]
   SP.DROP = {
-    creature: { chance: 0.9, count: 1, odds: [55, 30, 12, 3] },       // ordinary creatures: 90% to drop one ability
-    elite: { chance: 1, count: 2, odds: [10, 40, 35, 15] },           // elites always drop two
+    creature: { chance: 0.55, count: 1, odds: [62, 30, 7, 1] },       // ordinary creatures: 55% to drop one ability, mostly common or rare
+    elite: { chance: 1, count: 2, odds: [5, 35, 40, 20] },           // elites always drop two
     fighter: { chance: 1, count: 1, odds: [0, 0, 0, 0] }              // a fallen rival drops the best ability they carried
   };
   var TIER_OF = {}, TIER_IDX = { common: 0, rare: 1, epic: 2, legendary: 3 };
   SP.TIERS.forEach(function (t) { SP.LIST[t.id].forEach(function (id) { TIER_OF[id] = t.id; }); });
   SP.tierOf = function (id) { return TIER_OF[id] || null; };
   SP.tierInfo = function (id) { var t = TIER_OF[id]; return t ? SP.TIERS[TIER_IDX[t]] : null; };
-  SP.SLOTS = 7; SP.CAMPS = 18; SP.CHESTS = 26;
+  SP.SLOTS = 7; SP.CAMPS = 44; SP.CHESTS = 96; SP.ELITES = 8;      // CHESTS = the most chests a match can ever hold (the renderer pools this many)
   SP.TEAM_SIZES = [{ size: 1, name: 'Solo', sub: '12 fighters, every one for themselves' }, { size: 2, name: 'Duos', sub: '6 teams of two' }, { size: 3, name: 'Trios', sub: '4 teams of three' }, { size: 4, name: 'Squads', sub: '3 teams of four' }];
   SP.NAME = 'Spoils of War';
   SP.MAX_RANK = 3; SP.RANK_BONUS = 0.15;          // a second and third copy of an ability rank it up: +15% damage/healing each
@@ -38,12 +38,33 @@
   SP.XP = { creature: 45, elite: 160, chest: 50, fighter: 150 };
   SP.XP_SHARE = [1, 0.7, 0.55, 0.45];              // each of 1/2/3/4 team-mates in range gets this share of a reward
   SP.xpFor = function (level) { return 50 + 30 * level; };       // xp needed to go from `level` to the next
-  SP.CHEST = { wooden: { count: 1, odds: [35, 40, 20, 5] }, gilded: { count: 2, odds: [0, 35, 45, 20] } };
-  // the Ashstorm: full map for `wait` seconds, closes to radius r1 over `dur`, then collapses to nothing (which ends any match by ~6 minutes)
-  SP.STORM = { r0: 3000, r1: 320, wait: 75, dur: 210, collapse: 5 };
-  SP.CALM = 75;                                   // bots leave rivals alone this long unless provoked or bumped into
+  // chests, from plain to precious. odds = [common, rare, epic, legendary] in %, count = abilities inside
+  SP.CHEST_KINDS = ['wooden', 'iron', 'gilded', 'radiant'];
+  SP.CHEST = {
+    wooden: { name: 'Wooden', count: 1, odds: [70, 25, 5, 0], xp: 1 },
+    iron: { name: 'Iron', count: 1, odds: [20, 55, 20, 5], xp: 1.5 },
+    gilded: { name: 'Gilded', count: 2, odds: [0, 40, 45, 15], xp: 2 },
+    radiant: { name: 'Radiant', count: 2, odds: [0, 10, 50, 40], xp: 3 }
+  };
+  // a match starts with only CHEST_START wooden chests, far apart. Better ones arrive in waves inside the storm ring:
+  // `count` chests of `kind` every `every` seconds, first at `from` seconds, `waves` times (16 + 24 + 15 + 8 = 63 chests at most)
+  SP.CHEST_START = 16;
+  SP.CHEST_WAVES = [
+    { kind: 'iron', from: 75, every: 40, count: 4, waves: 6, reach: 1 },
+    { kind: 'gilded', from: 170, every: 40, count: 3, waves: 5, reach: 0.8 },
+    { kind: 'radiant', from: 270, every: 45, count: 2, waves: 4, reach: 0.55 }      // reach: how far out from the middle of the ring they may land
+  ];
+  // creatures grow with the match so they stay worth fighting: +10% health, damage and experience per minute, up to +60%
+  SP.mobScale = function (time) { return 1 + Math.min(0.6, Math.max(0, time) / 600); };
+  SP.AGGRO = { creature: 230, elite: 300, assist: 220, notice: 0.5 };   // creatures only attack what comes this close in plain sight (or hurts them or a camp-mate)
+  // the Ashstorm: full map for `wait` seconds, closes to radius r1 over `dur` (eased: fast across the outskirts, slow near the end),
+  // then collapses to nothing at `collapse` units a second (which ends any match by ~8.7 minutes)
+  SP.STORM = { r0: 5700, r1: 320, wait: 90, dur: 380, collapse: 6, ease: 0.6 };
+  SP.SLEEP = 1700;                                // creatures farther than this from every fighter stand idle (no thinking, no movement)
+  SP.CALM = 90;                                   // bots leave rivals alone this long unless provoked or bumped into
   var MOB_TEAM = 20;
 
+  function sd0(u, st) { return G.dist2(u.x, u.y, st.x, st.y); }
   function rollTier(odds) {
     var r = Math.random() * 100, i;
     for (i = 0; i < 4; i++) { if (r < odds[i]) return SP.TIERS[i].id; r -= odds[i]; }
@@ -52,9 +73,9 @@
 
   /* ------------------------------------------------------------------ creatures */
   var MOBS = {
-    raider: { name: 'Ashfang Raider', cls: 'vanguard', hp: 3600, speed: 185, scale: 0.86, auto: { kind: 'melee', range: 100, swing: 1.9, dmg: [150, 190], school: 'physical', gain: 0 } },
-    stalker: { name: 'Mire Stalker', cls: 'shade', hp: 3000, speed: 210, scale: 0.84, auto: { kind: 'melee', range: 100, swing: 1.3, dmg: [115, 145], school: 'physical', gain: 0 } },
-    poacher: { name: 'Thornback Poacher', cls: 'ranger', hp: 2800, speed: 180, scale: 0.86, auto: { kind: 'ranged', range: 520, swing: 2.1, dmg: [165, 205], school: 'physical', gain: 0, proj: 'arrow', projSpeed: 1400 } },
+    raider: { name: 'Ashfang Raider', cls: 'vanguard', hp: 4500, speed: 185, scale: 0.86, auto: { kind: 'melee', range: 100, swing: 1.9, dmg: [165, 205], school: 'physical', gain: 0 } },
+    stalker: { name: 'Mire Stalker', cls: 'shade', hp: 3800, speed: 210, scale: 0.84, auto: { kind: 'melee', range: 100, swing: 1.3, dmg: [125, 158], school: 'physical', gain: 0 } },
+    poacher: { name: 'Thornback Poacher', cls: 'ranger', hp: 3500, speed: 180, scale: 0.86, auto: { kind: 'ranged', range: 520, swing: 2.1, dmg: [178, 220], school: 'physical', gain: 0, proj: 'arrow', projSpeed: 1400 } },
     warlord: { name: 'Gravemaw Warlord', cls: 'vanguard', hp: 12000, speed: 200, scale: 1.34, elite: true, kit: ['crippling_sweep', 'bull_rush'], auto: { kind: 'melee', range: 112, swing: 1.8, dmg: [320, 390], school: 'physical', gain: 0 } },
     seer: { name: 'Hollow Seer', cls: 'blightcaller', hp: 10000, speed: 175, scale: 1.3, elite: true, kit: ['withering_curse', 'lifeleech'], auto: { kind: 'ranged', range: 560, swing: 2.0, dmg: [230, 280], school: 'shadow', gain: 0, proj: 'shadowbolt', projSpeed: 1100 } }
   };
@@ -64,6 +85,11 @@
     lightwarden: { kind: 'ranged', range: 560, swing: 1.8, dmg: [250, 300], school: 'holy', gain: 0, proj: 'holybolt', projSpeed: 1300 },
     blightcaller: { kind: 'ranged', range: 560, swing: 1.8, dmg: [250, 300], school: 'shadow', gain: 0, proj: 'shadowbolt', projSpeed: 1100 }
   };
+
+  // every unit gets the same fields in the same order, so the engine's hot loops see one object layout (several times faster with ~130 units)
+  var FIELDS = ['autoKeepT', 'stealthHit', 'gvx', 'gvy', 'isMob', 'elite', 'kind', 'home', 'pid', 'speed', 'loadout', 'free', 'auto', 'glide', 'sp', 'spi', 'level', 'xp', 'lvlMul', 'ranks', 'baseHp',
+    'loadVer', 'noDrop', 'ooc', 'autoKeepT', 'stealthGrace', 'faceYaw', 'testImmortal', 'asleep', 'camp'];
+  function shape(u) { for (var i = 0; i < FIELDS.length; i++) if (!(FIELDS[i] in u)) u[FIELDS[i]] = undefined; return u; }
 
   function freeSpot(x, y, pad) {
     var obs = G.OBSTACLES, i, guard = 0, moved = true;
@@ -98,11 +124,11 @@
     }
     var a0 = Math.random() * G.TAU;
     for (i = 0; i < nTeams; i++) {
-      var ang = a0 + i * G.TAU / nTeams, bx = Math.cos(ang) * 1500, by = Math.sin(ang) * 1500;
+      var ang = a0 + i * G.TAU / nTeams, bx = Math.cos(ang) * 3100, by = Math.sin(ang) * 3100;
       for (j = 0; j < size; j++) {
         var seat = seats ? seats[i][j] : null, me = !seats && !cfg.noPlayer && i === 0 && j === 0;
         var cls = me ? (G.CLASSES[cfg.cls] ? cfg.cls : 'vanguard') : seat && G.CLASSES[seat.cls] ? seat.cls : G.pick(G.CLASS_ORDER);
-        var u = mkUnit(cls, i, 0, 1, me, me ? 'You' : seat ? seat.name : nm(cls));
+        var u = shape(mkUnit(cls, i, 0, 1, me, me ? 'You' : seat ? seat.name : nm(cls)));
         if (seat) { u.human = true; u.pid = seat.pid || null; }
         var sp = freeSpot(bx - Math.sin(ang) * (j - (size - 1) / 2) * 90, by + Math.cos(ang) * (j - (size - 1) / 2) * 90, 60);
         u.x = sp.x; u.y = sp.y; u.aim = ang + Math.PI; u.dir = Math.cos(u.aim) >= 0 ? 1 : -1;
@@ -117,31 +143,62 @@
       }
     }
     S.nF = S.units.length;             // fighters come first in S.units; creatures follow
-    // creature camps: twos and threes scattered over the map, elites nearer the middle
+    // creature camps: twos and threes scattered over the map, elites nearer the middle. Every fourth camp roams between a few waypoints.
     var camps = [], tries = 0;
-    while (camps.length < SP.CAMPS && tries++ < 900) {
-      var cx = (Math.random() * 2 - 1) * 1700, cy = (Math.random() * 2 - 1) * 1700, ok = Math.sqrt(cx * cx + cy * cy) > 520;
+    while (camps.length < SP.CAMPS && tries++ < 1500) {
+      var cx = (Math.random() * 2 - 1) * 3600, cy = (Math.random() * 2 - 1) * 3600, ok = Math.sqrt(cx * cx + cy * cy) > 520;
       for (i = 0; ok && i < camps.length; i++) if (G.dist2(cx, cy, camps[i].x, camps[i].y) < 430) ok = false;
-      for (i = 0; ok && i < S.units.length; i++) if (G.dist2(cx, cy, S.units[i].x, S.units[i].y) < 420) ok = false;
-      if (ok) camps.push({ x: cx, y: cy });
+      for (i = 0; ok && i < S.units.length; i++) if (G.dist2(cx, cy, S.units[i].x, S.units[i].y) < 600) ok = false;
+      if (ok) camps.push({ x: cx, y: cy, mobs: [], pts: null, wi: 0, moveT: 20 + Math.random() * 30 });
     }
-    function mob(kind, x, y) {
-      var d = MOBS[kind], sp = freeSpot(x, y, 50), u = mkUnit(d.cls, MOB_TEAM, 0, 1, false, d.name);
+    S.camps = camps;
+    function mob(kind, x, y, camp) {
+      var d = MOBS[kind], sp = freeSpot(x, y, 50), u = shape(mkUnit(d.cls, MOB_TEAM, 0, 1, false, d.name));
       u.x = sp.x; u.y = sp.y; u.isMob = true; u.elite = !!d.elite; u.kind = kind; u.scale = d.scale;
-      u.hp = u.maxHp = d.hp; u.speed = d.speed; u.auto = d.auto; u.free = true; u.loadout = (d.kit || []).slice();
-      u.home = { x: sp.x, y: sp.y }; u.aim = Math.random() * G.TAU; u.sp = { think: Math.random() * 0.5 }; u.spi = S.units.length;
+      u.hp = u.maxHp = u.baseHp = d.hp; u.speed = d.speed; u.auto = d.auto; u.free = true; u.loadout = (d.kit || []).slice(); u.lvlMul = 1;
+      u.home = { x: sp.x, y: sp.y }; u.aim = Math.random() * G.TAU; u.dir = Math.cos(u.aim) >= 0 ? 1 : -1; u.sp = { think: Math.random() * 0.5, pause: Math.random() * 5 }; u.spi = S.units.length;
+      u.camp = camp; camp.mobs.push(u);
       S.units.push(u);
     }
     var kinds = ['raider', 'stalker', 'poacher'];
-    camps.forEach(function (c, n) { mob(G.pick(kinds), c.x - 45, c.y); mob(G.pick(kinds), c.x + 45, c.y + 30); if (n % 2) mob(G.pick(kinds), c.x, c.y - 60); });
-    for (i = 0; i < 4; i++) { var ea = a0 + 0.6 + i * G.TAU / 4; mob(i % 2 ? 'seer' : 'warlord', Math.cos(ea) * 420, Math.sin(ea) * 420); }
-    // treasure chests: walk into one to open it. Gilded ones sit near the middle.
+    camps.forEach(function (c, n) {
+      mob(G.pick(kinds), c.x - 45, c.y, c); mob(G.pick(kinds), c.x + 45, c.y + 30, c); if (n % 2) mob(G.pick(kinds), c.x, c.y - 60, c);
+      if (n % 4 === 3) {
+        c.pts = [{ x: c.x, y: c.y }];
+        for (var w = 0; w < 2; w++) { var wa0 = Math.random() * G.TAU, wr0 = 320 + Math.random() * 200; c.pts.push(freeSpot(G.clamp(c.x + Math.cos(wa0) * wr0, -3700, 3700), G.clamp(c.y + Math.sin(wa0) * wr0, -3700, 3700), 80)); }
+      }
+    });
+    for (i = 0; i < SP.ELITES; i++) {
+      var ea = a0 + 0.6 + i * G.TAU / 4 + (i >= 4 ? 0.78 : 0), er = i < 4 ? 420 : 1700, ec = { x: Math.cos(ea) * er, y: Math.sin(ea) * er, mobs: [], pts: null, wi: 0, moveT: 0, elite: true };
+      mob(i % 2 ? 'seer' : 'warlord', ec.x, ec.y, ec);
+    }
+    // treasure: only a few wooden chests to begin with, far apart and away from where anyone starts. Better chests arrive later (CHEST_WAVES).
     tries = 0;
-    while (S.chests.length < SP.CHESTS && tries++ < 900) {
-      var gilded = S.chests.length < 5, rr = gilded ? 300 + Math.random() * 450 : 700 + Math.random() * 1150, ca = Math.random() * G.TAU;
+    while (S.chests.length < SP.CHEST_START && tries++ < 1500) {
+      var rr = 700 + Math.random() * 3000, ca = Math.random() * G.TAU;
       var cp = freeSpot(Math.cos(ca) * rr, Math.sin(ca) * rr, 70), far = true;
-      for (i = 0; far && i < S.chests.length; i++) if (G.dist2(cp.x, cp.y, S.chests[i].x, S.chests[i].y) < 330) far = false;
-      if (far) S.chests.push({ id: S.chests.length + 1, x: cp.x, y: cp.y, kind: gilded ? 'gilded' : 'wooden', open: false, rot: Math.random() * G.TAU });
+      for (i = 0; far && i < S.chests.length; i++) if (G.dist2(cp.x, cp.y, S.chests[i].x, S.chests[i].y) < 1000) far = false;
+      for (i = 0; far && i < S.nF; i++) if (G.dist2(cp.x, cp.y, S.units[i].x, S.units[i].y) < 700) far = false;
+      if (far) S.chests.push({ id: S.chests.length + 1, x: cp.x, y: cp.y, kind: 'wooden', open: false, openT: 0, rot: Math.random() * G.TAU, bornT: 0 });
+    }
+    S.chestWave = SP.CHEST_WAVES.map(function () { return 0; });
+    // where each bot team comes down: beside the nearest creature camp no other team is heading for (outside its aggro range)
+    var taken = [];
+    for (i = 0; i < nTeams; i++) {
+      var tb = null, ts = 1e9, f0 = null;
+      for (j = 0; j < S.nF; j++) if (S.units[j].team === i) { f0 = S.units[j]; break; }
+      if (!f0) continue;
+      camps.forEach(function (c) {
+        var dd = G.dist2(c.x, c.y, f0.x, f0.y), q;
+        if (dd > 2300 || dd < 380) return;
+        for (q = 0; q < taken.length; q++) if (G.dist2(c.x, c.y, taken[q].x, taken[q].y) < 900) return;
+        dd += Math.sqrt(c.x * c.x + c.y * c.y) * 0.15 + (c.pts ? 300 : 0);
+        if (dd < ts) { ts = dd; tb = c; }
+      });
+      if (!tb) continue;
+      taken.push(tb);
+      var k2 = 0, ta = Math.atan2(f0.y - tb.y, f0.x - tb.x);
+      for (j = 0; j < S.nF; j++) if (S.units[j].team === i) { var la = ta + (k2 - (size - 1) / 2) * 0.22; S.units[j].sp.land = freeSpot(tb.x + Math.cos(la) * 400, tb.y + Math.sin(la) * 400, 40); k2++; }
     }
     S.units.forEach(function (u) { u.gz = 0; u.z = u.jz || 0; });
     return S;
@@ -155,6 +212,25 @@
   function dropLoot(S, x, y, id) {
     var a = Math.random() * G.TAU, r = 26 + Math.random() * 40, p = freeSpot(x + Math.cos(a) * r, y + Math.sin(a) * r, 26);
     S.loot.push({ id: S.lootId++, ab: id, tier: TIER_OF[id], x: p.x, y: p.y, t: 0, dur: 75 });
+  }
+  // a line and a sound for every human in the match (one local player offline, each player's own client online)
+  function tellAll(S, text, sound) {
+    var nF = S.nF || S.units.length, i, told = false;
+    for (i = 0; i < nF; i++) { var pl = S.units[i]; if (!lead(pl)) continue; told = true; feed(S, text, 'good', pl); if (sound && pl.alive) psfx(sound, pl, 0.6); }
+    if (!told && !SP.feedFor && S.player) feed(S, text, 'good', S.player);
+  }
+  function spawnChest(S, wv) {
+    var st = S.storm, lim = Math.min(st.r - 220, 3800) * (wv.reach || 1), nF = S.nF || S.units.length, t, i;
+    if (lim < 120 || S.chests.length >= SP.CHESTS) return null;
+    for (t = 0; t < 24; t++) {
+      var a = Math.random() * G.TAU, r = lim * Math.sqrt(Math.random()), p = freeSpot(st.x + Math.cos(a) * r, st.y + Math.sin(a) * r, 70), ok = sd0(p, st) < st.r - 150;
+      for (i = 0; ok && i < nF; i++) if (S.units[i].alive && G.dist2(p.x, p.y, S.units[i].x, S.units[i].y) < 300) ok = false;
+      for (i = 0; ok && i < S.chests.length; i++) if (!S.chests[i].open && G.dist2(p.x, p.y, S.chests[i].x, S.chests[i].y) < Math.min(420, lim * 0.3)) ok = false;
+      if (!ok) continue;
+      var c = { id: S.chests.length + 1, x: p.x, y: p.y, kind: wv.kind, open: false, openT: 0, rot: Math.random() * G.TAU, bornT: S.t };
+      S.chests.push(c); return c;
+    }
+    return null;
   }
   // experience: the killer's team-mates nearby share it (see XP_SHARE)
   SP.addXp = function (S, src, amt) {
@@ -177,7 +253,7 @@
   SP.onKill = function (u, src) {
     var S = G.state, i;
     if (!S || !S.mode || u.noDrop) return;
-    SP.addXp(S, src, u.isMob ? (u.elite ? SP.XP.elite : SP.XP.creature) : SP.XP.fighter);
+    SP.addXp(S, src, u.isMob ? (u.elite ? SP.XP.elite : SP.XP.creature) * (u.lvlMul || 1) : SP.XP.fighter);
     if (u.isMob) {
       var d = SP.DROP[u.elite ? 'elite' : 'creature'];
       if (Math.random() < d.chance) for (i = 0; i < d.count; i++) dropLoot(S, u.x, u.y, G.pick(SP.LIST[rollTier(d.odds)]));
@@ -231,11 +307,25 @@
   /* ------------------------------------------------------------------ per-frame rules: storm, pickups, win check */
   SP.update = function (S, dt) {
     var us = S.units, i, j, u, st = S.storm;
-    if (S.sim === 'prep') { for (i = 0; i < us.length; i++) if (us[i].glide) us[i].lastHurt = S.t; return; }
+    if (S.sim === 'prep') {
+      // the drop: bots steer toward the landing spot picked for their team (or stay in formation with a human team-mate)
+      var nF0 = S.nF || us.length;
+      for (i = 0; i < nF0; i++) {
+        u = us[i]; if (!u.glide) continue;
+        u.lastHurt = S.t;
+        if (lead(u) || !u.alive || !u.sp || !u.sp.land) continue;
+        var tx = u.sp.land.x, ty = u.sp.land.y, hl = null;
+        for (j = 0; j < nF0; j++) if (us[j].team === u.team && us[j].alive && lead(us[j]) && (!hl || us[j].spi < hl.spi)) hl = us[j];
+        if (hl) { var sl = (u.spi % 4) - 1.5; tx = hl.x + Math.cos(u.spi * 2.4) * 95 + sl * 20; ty = hl.y + Math.sin(u.spi * 2.4) * 95; }
+        var gx = tx - u.x, gy = ty - u.y, gd = Math.sqrt(gx * gx + gy * gy), gs = (u.speed || 232) * 2.6 * dt;
+        if (gd > 14) { if (gs > gd) gs = gd; u.x += gx / gd * gs; u.y += gy / gd * gs; u.aim = Math.atan2(gy, gx); u.dir = gx >= 0 ? 1 : -1; G.clampArena(u, 60); }
+      }
+      return;
+    }
     if (S.sim !== 'fight') return;
     // the Ashstorm closes in
     var k = G.clamp((S.time - st.wait) / st.dur, 0, 1);
-    st.r = st.r0 + (st.r1 - st.r0) * k;
+    st.r = st.r0 + (st.r1 - st.r0) * Math.pow(k, SP.STORM.ease || 1);   // eased: sweeps the empty outskirts quickly, then tightens slowly
     if (S.time > st.wait + st.dur) st.r = Math.max(0, st.r1 - (S.time - st.wait - st.dur) * SP.STORM.collapse);
     st.tick += dt;
     if (st.tick >= 1) {
@@ -250,12 +340,22 @@
         if (u.hp <= 0) E.kill(u, null);
       }
     }
+    // better chests arrive in waves (CHEST_WAVES), inside the ring and away from fighters
+    var nFu = S.nF || us.length, cw = S.chestWave || (S.chestWave = SP.CHEST_WAVES.map(function () { return 0; }));
+    for (i = 0; i < SP.CHEST_WAVES.length; i++) {
+      var wv = SP.CHEST_WAVES[i];
+      if (cw[i] >= wv.waves || S.time < wv.from + cw[i] * wv.every) continue;
+      cw[i]++;
+      var made = 0;
+      for (j = 0; j < wv.count; j++) if (spawnChest(S, wv)) made++;
+      if (made) tellAll(S, SP.CHEST[wv.kind].name + ' chests have appeared', 'trap');
+    }
     // loot: walk over an orb to take it
     for (i = S.loot.length - 1; i >= 0; i--) {
       var L = S.loot[i]; L.t += dt;
       if (L.t > L.dur) { S.loot.splice(i, 1); continue; }
       if (L.t < 0.5) continue;
-      for (j = 0; j < us.length; j++) {
+      for (j = 0; j < nFu; j++) {
         u = us[j];
         if (!u.alive || u.isMob || u.jz > 30 || G.dist2(u.x, u.y, L.x, L.y) > 44) continue;
         var got = SP.give(u, L.ab);
@@ -272,13 +372,13 @@
     // chests: the first fighter to walk into one opens it
     for (i = 0; i < S.chests.length; i++) {
       var ch = S.chests[i]; if (ch.open) continue;
-      for (j = 0; j < us.length; j++) {
+      for (j = 0; j < nFu; j++) {
         u = us[j];
         if (!u.alive || u.isMob || u.jz > 30 || G.dist2(u.x, u.y, ch.x, ch.y) > 52) continue;
         ch.open = true; ch.openT = S.t;
         var cd = SP.CHEST[ch.kind];
         for (var q = 0; q < cd.count; q++) dropLoot(S, ch.x, ch.y, G.pick(SP.LIST[rollTier(cd.odds)]));
-        SP.addXp(S, u, SP.XP.chest * (ch.kind === 'gilded' ? 2 : 1));
+        SP.addXp(S, u, SP.XP.chest * (cd.xp || 1));
         if (lead(u)) psfx('trap', u, 0.8);
         break;
       }
@@ -366,12 +466,31 @@
     return G.clampArena(p, 70);
   }
 
+  // obstacles bucketed on a coarse grid: steering only looks at the rocks and trees within reach instead of all ~380
+  var GRID = null, GCELL = 320, GREACH = 260;
+  function nearObs(x, y) {
+    var obs = G.OBSTACLES, g = GRID, i, a, b2;
+    if (!g || g.obs !== obs || g.n !== obs.length) {
+      var half = Math.max(G.ARENA.rx, G.ARENA.ry) + GCELL, n = Math.ceil(half * 2 / GCELL);
+      g = GRID = { obs: obs, n: obs.length, half: half, w: n, cells: [] };
+      for (i = 0; i < n * n; i++) g.cells.push([]);
+      for (i = 0; i < obs.length; i++) {
+        var x0 = G.clamp(Math.floor((obs[i].x - GREACH + half) / GCELL), 0, n - 1), x1 = G.clamp(Math.floor((obs[i].x + GREACH + half) / GCELL), 0, n - 1);
+        var y0 = G.clamp(Math.floor((obs[i].y - GREACH + half) / GCELL), 0, n - 1), y1 = G.clamp(Math.floor((obs[i].y + GREACH + half) / GCELL), 0, n - 1);
+        for (a = x0; a <= x1; a++) for (b2 = y0; b2 <= y1; b2++) g.cells[b2 * g.w + a].push(obs[i]);
+      }
+    }
+    var cx = Math.floor((x + g.half) / GCELL), cy = Math.floor((y + g.half) / GCELL);
+    cx = cx < 0 ? 0 : cx >= g.w ? g.w - 1 : cx; cy = cy < 0 ? 0 : cy >= g.w ? g.w - 1 : cy;
+    return g.cells[cy * g.w + cx];
+  }
+
   function moveTo(u, x, y, stop, S) {
     var b = u.sp, dx = x - u.x, dy = y - u.y, d = Math.sqrt(dx * dx + dy * dy), t = S.t;
     if (!(d > (stop || 12))) { u.move.x = u.move.y = 0; b.ml = 0; return true; }
     dx /= d; dy /= d;
     // steer round rocks and trees: push sideways from anything directly ahead
-    var obs = G.OBSTACLES, i, ax = 0, ay = 0;
+    var obs = nearObs(u.x, u.y), i, ax = 0, ay = 0;
     for (i = 0; i < obs.length; i++) {
       var ox = obs[i].x - u.x, oy = obs[i].y - u.y;
       if (ox > 260 || ox < -260 || oy > 260 || oy < -260) continue;
@@ -486,7 +605,6 @@
     if (kindOf(bid).heal && A[bid].cast > 0) b.healT = S.t + A[bid].cast + 2.5;
     return true;
   }
-  function sd0(u, st) { return G.dist2(u.x, u.y, st.x, st.y); }
 
   var MATES = [], FOES = [];
   SP.think = function (u, S, dt) {
@@ -496,24 +614,84 @@
     if (b.think > 0) { if (b.dest) moveTo(u, b.dest.x, b.dest.y, b.stop, S); return; }
     var st = S.storm, sd = sd0(u, st);
 
-    /* ---- creatures: guard a spot, chase what comes close, give up past the leash and walk home mending ---- */
+    /* ---- creatures: stroll around their camp, notice what comes close, chase it, give up past the leash and walk home mending ---- */
     if (u.isMob) {
-      b.think = 0.3;
+      var D = MOBS[u.kind], camp = u.camp, AG = SP.AGGRO, nF1 = S.nF || us.length;
+      b.think = 0.27 + Math.random() * 0.06;
       var tg = u.target && u.target.alive && !u.target.isMob ? u.target : null, hd = G.dist2(u.x, u.y, u.home.x, u.home.y);
+      // nobody within SLEEP of this creature: it stands still and does nothing until someone comes near (too far away for anyone to see)
+      var awake = !!tg || b.reset || S.t - u.lastHurt < 4;
+      for (i = 0; !awake && i < nF1; i++) { o = us[i]; if (o.alive && !o.isMob) { var sx = o.x - u.x, sy = o.y - u.y; if (sx < SP.SLEEP && sx > -SP.SLEEP && sy < SP.SLEEP && sy > -SP.SLEEP) awake = true; } }
+      if (!awake && sd <= st.r) {
+        u.asleep = true; u.target = null; b.ntg = null; b.dest = null; u.move.x = u.move.y = 0;
+        if (u.hp < u.maxHp) u.hp = u.maxHp;
+        b.think = 0.7 + Math.random() * 0.5;
+        return;
+      }
+      u.asleep = false;
       if (tg && (hd > 700 || G.dist(u, tg) > 820 || !C.visible(u, tg) || sd > st.r - 40)) { tg = null; b.reset = true; }
-      if (!tg && !b.reset) {
-        var best = null, bd = u.elite ? 380 : 320, nF0 = S.nF || us.length;
-        for (i = 0; i < nF0; i++) { o = us[i]; if (!o.alive || o.isMob || o.jz > 60 || !C.visible(u, o)) continue; d = G.dist(u, o); if (d < bd) { bd = d; best = o; } }
-        if (!best && u.lastHitBy && u.lastHitBy.alive && !u.lastHitBy.isMob && S.t - u.lastHurt < 3 && C.visible(u, u.lastHitBy) && G.dist(u, u.lastHitBy) < 800) best = u.lastHitBy;
-        tg = best;
+      if (b.reset) {                    // leashed: walk home mending and ignore everything until back
+        u.target = null; b.ntg = null; u.speed = D.speed; b.dest = u.home; b.stop = 20;
+        if (u.hp < u.maxHp) u.hp = Math.min(u.maxHp, u.hp + u.maxHp * 0.1);
+        if (moveTo(u, u.home.x, u.home.y, 20, S)) { b.reset = false; b.ip = null; b.pause = S.t + 1 + Math.random() * 2; }
+        return;
+      }
+      if (!tg) {
+        if (b.ntg) {                    // the "notice" beat: turn to face the intruder for a moment, then charge
+          o = b.ntg;
+          if (!o.alive || G.dist(u, o) > 560 || !C.visible(u, o)) b.ntg = null;
+          else if (S.t >= b.nT || S.t - u.lastHurt < 1) { tg = o; b.ntg = null; }
+          else { u.aim = Math.atan2(o.y - u.y, o.x - u.x); u.dir = o.x >= u.x ? 1 : -1; u.move.x = u.move.y = 0; b.dest = null; b.think = 0.1; return; }
+        }
+        if (!tg) {
+          var cand = null, bd = u.elite ? AG.elite : AG.creature, quick = false;
+          if (u.lastHitBy && u.lastHitBy.alive && !u.lastHitBy.isMob && S.t - u.lastHurt < 3 && C.visible(u, u.lastHitBy) && G.dist(u, u.lastHitBy) < 800) tg = u.lastHitBy;   // hurt: no hesitation
+          else {
+            for (i = 0; i < nF1; i++) { o = us[i]; if (!o.alive || o.isMob || o.jz > 60 || !C.visible(u, o)) continue; d = G.dist(u, o); if (d < bd && C.los(u.x, u.y, o.x, o.y)) { bd = d; cand = o; } }
+            if (!cand && camp) for (i = 0; i < camp.mobs.length; i++) {   // a camp-mate close by is in a fight: join in (only this camp, never a chain)
+              o = camp.mobs[i];
+              if (o !== u && o.alive && o.target && o.target.alive && !o.target.isMob && !(o.sp && o.sp.reset) && G.dist(u, o) < AG.assist && C.visible(u, o.target)) { cand = o.target; quick = true; break; }
+            }
+            if (cand) { b.ntg = cand; b.nT = S.t + (quick ? AG.notice * 0.5 : AG.notice); u.speed = D.speed; b.ip = null; b.dest = null; u.move.x = u.move.y = 0; u.aim = Math.atan2(cand.y - u.y, cand.x - u.x); u.dir = cand.x >= u.x ? 1 : -1; b.think = 0.1; return; }
+          }
+        }
       }
       u.target = tg;
       if (!tg) {
-        b.dest = u.home; b.stop = 20;
-        if (b.reset && u.hp < u.maxHp) u.hp = Math.min(u.maxHp, u.hp + u.maxHp * 0.1);
-        if (moveTo(u, u.home.x, u.home.y, 20, S)) { b.reset = false; if (u.hp < u.maxHp && S.t - u.lastHurt > 3) u.hp = Math.min(u.maxHp, u.hp + u.maxHp * 0.1); }
+        // ---- idle: grow with the match, mend, and potter about the camp
+        var ms = SP.mobScale(S.time);
+        if (ms - (u.lvlMul || 1) > 0.03 && S.t - u.lastHurt > 6) { u.lvlMul = ms; u.maxHp = u.baseHp * ms; u.hp = u.maxHp; }
+        if (u.hp < u.maxHp && S.t - u.lastHurt > 4) u.hp = Math.min(u.maxHp, u.hp + u.maxHp * 0.1);
+        if (camp && camp.pts && S.t > camp.moveT) {                       // roaming camps drift on to their next waypoint together
+          var busy0 = false; for (i = 0; i < camp.mobs.length; i++) { o = camp.mobs[i]; if (o.alive && (o.target || (o.sp && (o.sp.reset || o.sp.ntg)))) busy0 = true; }
+          camp.moveT = S.t + 26 + Math.random() * 20;
+          if (!busy0) {
+            var np = camp.pts[(camp.wi + 1) % camp.pts.length];
+            if (sd0(np, st) < st.r - 200) {
+              camp.wi = (camp.wi + 1) % camp.pts.length;
+              for (i = 0; i < camp.mobs.length; i++) { o = camp.mobs[i]; o.home.x += np.x - camp.x; o.home.y += np.y - camp.y; if (o.sp) { o.sp.ip = null; o.sp.pause = S.t + Math.random() * 1.5; } }
+              camp.x = np.x; camp.y = np.y; hd = G.dist2(u.x, u.y, u.home.x, u.home.y);
+            }
+          }
+        }
+        if (S.t < (b.pause || 0)) { u.move.x = u.move.y = 0; b.dest = null; return; }
+        var IR = u.elite ? 240 : 140;
+        if (!b.ip || S.t > b.ipT) {
+          var ix, iy, mate = camp && camp.mobs.length > 1 && Math.random() < 0.15 ? camp.mobs[Math.floor(Math.random() * camp.mobs.length)] : null;
+          if (hd > IR + 60) { ix = u.home.x; iy = u.home.y; }
+          else if (mate && mate !== u && mate.alive && G.dist(mate, u) < 400) { ix = mate.x + (Math.random() < 0.5 ? -48 : 48); iy = mate.y + 30; }
+          else { var ia = Math.random() * G.TAU, ir = Math.sqrt(Math.random()) * IR; ix = u.home.x + Math.cos(ia) * ir; iy = u.home.y + Math.sin(ia) * ir; }
+          b.ip = freeSpot(ix, iy, 44); b.ipT = S.t + 10;
+        }
+        u.speed = hd > IR + 200 ? D.speed * 0.6 : (u.elite ? 70 : 82);     // a slow walk
+        b.dest = b.ip; b.stop = 14;
+        if (moveTo(u, b.ip.x, b.ip.y, 14, S)) {
+          b.ip = null; b.dest = null; b.pause = S.t + 1.5 + Math.random() * 4.5;
+          if (Math.random() < 0.6) { u.aim = Math.random() * G.TAU; u.dir = Math.cos(u.aim) >= 0 ? 1 : -1; }
+        }
         return;
       }
+      u.speed = D.speed; b.ip = null;
       useKit(u, tg, S);
       if (u.cast) return;
       b.dest = tg; b.stop = u.auto.kind === 'melee' ? 70 : (C.los(u.x, u.y, tg.x, tg.y) ? 430 : 70);
@@ -526,7 +704,7 @@
     b.think = 0.12 + react * 0.45 + Math.random() * 0.06;
     var p = hpP(u), melee = u.auto && u.auto.kind === 'melee', nF = S.nF || us.length, pl = S.player, hurt = S.t - u.lastHurt < 3;
     if (b.kv !== (u.loadVer || 0)) { b.kv = u.loadVer || 0; b.own = owned(u); b.tools = false; for (i = 0; i < u.loadout.length; i++) if (u.loadout[i] !== 'empty_slot' && kindOf(u.loadout[i]).tool) b.tools = true; }
-    var own = b.own, late = S.time > st.wait + st.dur * 0.6 || (S.teamsLeft <= Math.min(3, S.nTeams - 2) && S.time > 150), fin = (S.teamsLeft <= 2 && S.time > (S.nTeams <= 4 ? 245 : 190)) || S.time > st.wait + st.dur * 0.9, early = S.time < SP.CALM || own < 2;
+    var own = b.own, late = S.time > st.wait + st.dur * 0.65 || (S.teamsLeft <= Math.min(3, S.nTeams - 2) && S.time > (S.nTeams <= 4 ? 330 : 280)), fin = (S.teamsLeft <= 2 && S.time > (S.nTeams <= 4 ? 390 : 340)) || S.time > st.wait + st.dur * 0.9, early = S.time < SP.CALM || own < 2;
 
     // who is around: team-mates and visible rival fighters
     var nm = 0, nf = 0, anchor = null, ally = null, ap = 0.999, nA = 0, nE = 0;
@@ -648,14 +826,14 @@
       return;
     }
     else {
-      // 6. farm: creatures (weak and near first; elites once there is a kit), chests, otherwise roam the safe zone
+      // 6. farm: creatures (weak and near first; elites once there is a kit), chests, otherwise travel to the next camp or chest
       if (b.rest ? p > 0.72 : (p < 0.42 && !hurt)) b.rest = !b.rest;
       var foe = null, fs = 1e9, pt = human && anchor.target && anchor.target.alive && anchor.target.isMob && S.t - anchor.lastDealt < 5 ? anchor.target : null;
       if (!hide && !(b.rest && !hurt)) for (i = nF; i < us.length; i++) {
         o = us[i];
         if (!o.alive || !o.isMob) continue;
         var mx = o.x - u.x, my = o.y - u.y;
-        if (mx > 1500 || mx < -1500 || my > 1500 || my < -1500) continue;
+        if (mx > 1700 || mx < -1700 || my > 1700 || my < -1700) continue;
         d = Math.sqrt(mx * mx + my * my);
         var mine = o.target === u || (o === u.lastHitBy && hurt);
         if (sd0(o, st) > st.r - 80) continue;
@@ -687,9 +865,29 @@
       if (u.cast) return;
       if (anchor) { b.dest = anchor; b.stop = human ? 170 : 240; moveTo(u, anchor.x, anchor.y, b.stop, S); return; }
       if (b.rest && !late) { b.dest = null; u.move.x = u.move.y = 0; return; }
-      if (!b.wander || G.dist2(u.x, u.y, b.wander.x, b.wander.y) < 90 || sd0(b.wander, st) > st.r - 220) {
-        var wa = Math.random() * G.TAU, wr = Math.random() * Math.max(60, st.r - 320) * (late ? 0.5 : 0.85);
-        b.wander = G.clampArena({ x: st.x + Math.cos(wa) * wr, y: st.y + Math.sin(wa) * wr }, 90);
+      // travel with a purpose: the nearest unopened chest or creature camp inside the ring (leaning inward); late on, the middle
+      if (!b.wander || S.t > (b.wT || 0) || G.dist2(u.x, u.y, b.wander.x, b.wander.y) < 90 || sd0(b.wander, st) > st.r - 220) {
+        var wb = null, ws = 1e9, wd, wc;
+        if (!late && !b.rest) {
+          for (i = 0; i < S.chests.length; i++) {
+            wc = S.chests[i]; if (wc.open) continue;
+            wd = sd0(wc, st); if (wd > st.r - 260) continue;
+            wd = G.dist2(u.x, u.y, wc.x, wc.y) + wd * 0.3 - (b.wander === wc ? 300 : 0);
+            if (wd < ws) { ws = wd; wb = wc; }
+          }
+          for (i = nF; i < us.length; i++) {
+            o = us[i]; if (!o.alive || !o.isMob || (o.elite && own < 3)) continue;
+            wd = sd0(o.home, st); if (wd > st.r - 260) continue;
+            wd = G.dist2(u.x, u.y, o.home.x, o.home.y) + wd * 0.3 + 150 - (b.wander === o.home ? 300 : 0);
+            if (wd < ws) { ws = wd; wb = o.home; }
+          }
+        }
+        if (wb) b.wander = wb;
+        else {
+          var wa = Math.random() * G.TAU, wr = Math.random() * Math.max(60, Math.min(st.r - 320, late ? 700 : 1500)) * (late ? 0.5 : 0.85);
+          b.wander = G.clampArena({ x: st.x + Math.cos(wa) * wr, y: st.y + Math.sin(wa) * wr }, 90);
+        }
+        b.wT = S.t + 3;
       }
       b.dest = b.wander; b.stop = 40; moveTo(u, b.wander.x, b.wander.y, 40, S);
       return;
@@ -710,6 +908,7 @@
   SP.buildPage = function (root, api) {
     if (typeof document === 'undefined' || !root) return;
     function el(tag, css, parent, text) { var e = document.createElement(tag); if (css) e.style.cssText = css; if (text != null) e.textContent = text; if (parent) parent.appendChild(e); return e; }
+    function fmtT(sec) { return Math.floor(sec / 60) + ':' + (sec % 60 < 10 ? '0' : '') + (sec % 60); }
     var size = 1;
     try { size = G.clamp(+window.localStorage.getItem('rb_spoils_size') || 1, 1, 4); } catch (e) { /* ignore */ }
     root.textContent = '';
@@ -728,13 +927,15 @@
 
     /* spoils of war */
     var s = card(SP.NAME, 'Game mode \u00B7 new');
-    el('p', 'color:#d8cfb8;line-height:1.5;margin:0 0 .8em', s, 'Twelve fighters drop from the sky into The Shattered Reach. You land with nothing but a basic attack. Hunt the creatures that roam the map: they drop abilities from every class, in four rarities. Build your own kit, outlast the closing Ashstorm, and be the last team standing.');
+    el('p', 'color:#d8cfb8;line-height:1.5;margin:0 0 .8em', s, 'Twelve fighters drop from the sky into The Shattered Reach, a wide wilderness. You land with nothing but a basic attack. Creatures wander their camps and leave you alone until you come close: hunt them, because they drop abilities from every class, in four rarities. Explore for chests, build your own kit, outlast the closing Ashstorm, and be the last team standing.');
     var ul = el('ul', 'color:#bfb69f;line-height:1.55;margin:0 0 1em;padding-left:1.2em;font-size:.95em', s);
     ['Steer with WASD while you fall, then walk over a glowing orb to take the ability.',
       'Seven slots (1 2 3 4 Q E F). When full, a better rarity replaces your weakest.',
       'Abilities cost nothing here; only cooldowns limit you.',
-      'Open chests for more abilities. A second and third copy of an ability rank it up (+15% each).',
-      'Creatures, chests and rivals give experience: each level (up to 10) adds 6% health and 5% damage.',
+      'Only ' + SP.CHEST_START + ' wooden chests exist at the start, far apart. ' + SP.CHEST_WAVES.map(function (w) { return SP.CHEST[w.kind].name + ' chests appear from ' + fmtT(w.from); }).join(', ') + ', always inside the ring.',
+      'A second and third copy of an ability rank it up (+' + Math.round(SP.RANK_BONUS * 100) + '% each).',
+      'Creatures grow about 10% tougher each minute (up to +60%) and give more experience for it.',
+      'Creatures, chests and rivals give experience: each level (up to ' + SP.MAX_LEVEL + ') adds ' + Math.round(SP.LEVEL_HP * 100) + '% health and ' + Math.round(SP.LEVEL_DMG * 100) + '% damage.',
       'Defeating a creature heals you. A fallen rival drops their best ability.',
       'Out of combat for 6 seconds, you mend 3% health a second.',
       'Outside the storm ring you burn. It starts closing after ' + SP.STORM.wait + ' seconds and leaves nowhere to hide after about ' + Math.round((SP.STORM.wait + SP.STORM.dur + SP.STORM.r1 / SP.STORM.collapse) / 60) + ' minutes.'].forEach(function (t) { el('li', '', ul, t); });
@@ -775,6 +976,20 @@
         r.title = A[id].desc;
       });
     });
-    el('div', 'color:#9d957f;font-size:.9em;margin-top:.9em;line-height:1.5', t, 'An ordinary creature has a ' + Math.round(SP.DROP.creature.chance * 100) + '% chance to drop one ability. Elites (the Gravemaw Warlord and the Hollow Seer, near the middle of the map) always drop two. Unbound (R) is always on your bar.');
+    el('div', 'color:#9d957f;font-size:.9em;margin-top:.9em;line-height:1.5', t, 'An ordinary creature has a ' + Math.round(SP.DROP.creature.chance * 100) + '% chance to drop one ability. The ' + SP.ELITES + ' elites (Gravemaw Warlords and Hollow Seers: half of them close to the middle of the map, half farther out) always drop ' + SP.DROP.elite.count + '. A fallen rival drops the best ability they carried. Unbound (R) is always on your bar.');
+    /* chests */
+    var cc = card('Chests', 'Wooden first, better ones later');
+    cc.style.gridColumn = '1 / -1';
+    var cb = el('div', 'display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:.9em', cc), CCOL = { wooden: '#b07a3c', iron: '#9fb0c0', gilded: '#ffd24a', radiant: '#b8f2ff' };
+    SP.CHEST_KINDS.forEach(function (kind) {
+      var cd = SP.CHEST[kind], wv = null, col = CCOL[kind] || '#c9a24a';
+      SP.CHEST_WAVES.forEach(function (w) { if (w.kind === kind) wv = w; });
+      var c = el('div', 'border:1px solid ' + col + '66;border-top:3px solid ' + col + ';border-radius:.25em;padding:.7em .8em;background:rgba(0,0,0,.28)', cb);
+      el('div', 'font-weight:800;letter-spacing:.14em;text-transform:uppercase;color:' + col, c, cd.name);
+      el('div', 'color:#e2d9c3;font-size:.95em;margin:.2em 0', c, cd.count + (cd.count > 1 ? ' abilities' : ' ability') + ' inside');
+      el('div', 'color:#bfb69f;font-size:.9em;line-height:1.5', c, SP.TIERS.map(function (ti, ix) { return cd.odds[ix] ? ti.name + ' ' + cd.odds[ix] + '%' : ''; }).filter(function (x) { return x; }).join('  \u00B7  '));
+      el('div', 'color:#9d957f;font-size:.86em;margin-top:.35em;line-height:1.45', c, wv ? 'From ' + fmtT(wv.from) + ': ' + wv.count + ' more every ' + wv.every + ' seconds (' + wv.waves + ' waves), inside the storm ring.' : SP.CHEST_START + ' on the map when you land, far apart. No more of them appear.');
+    });
+
   };
 })();

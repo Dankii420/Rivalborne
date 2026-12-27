@@ -179,7 +179,16 @@
     startDash(u, p.x, p.y, Math.max(120, d / u.rollDur), 'roll', null);
     return true;
   };
-  C.startAttack = function (u) { if (u && u.alive && u.target && !u.stealth) u.autoOn = true; };
+  // Auto-attack for player-controlled units is a stance you switch on. It starts when you: right-click an enemy, press the
+  // attack key, use any hostile ability on your target, or are struck by your target. It stays on through a target's death
+  // for a few seconds, so picking the next target keeps you swinging. Stealth always switches it off.
+  function engage(u) {
+    if (!u.alive || !u.target || u.stealth) return false;
+    if (!u.autoOn) { u.autoOn = true; if (u.swingT > 0.25) u.swingT = 0.25; }     // the first swing comes promptly
+    return true;
+  }
+  C.startAttack = function (u) { return !!u && engage(u); };
+  C.stopAttack = function (u) { if (u) { u.autoOn = false; u.autoKeepT = 0; } };
   C.jump = function (u) {
     if (!u || !u.alive || u.dash || u.jz > 0 || u.ccs.stun || u.ccs.incap || u.ccs.root) return false;
     u.vz = 340; u.jz = 0.01;
@@ -214,7 +223,10 @@
     u.animAb = ab.id;      // which ability the current attack/cast animation belongs to (for ability-specific animation)
     if (t && t !== u) face(u, t);
     u.lastAct = ab.id;
-    if (ab.target === 'enemy' && hasFx(ab, 'dmg')) u.autoOn = true;     // attacking starts auto-attack
+    var harmless = false;                                               // crowd control that damage would break does not start a fight
+    if (ab.target === 'enemy' && !hasFx(ab, 'dmg')) { for (var hi = 0; hi < ab.fx.length; hi++) { var ha = ab.fx[hi].t === 'aura' && AU[ab.fx[hi].id]; if (ha && ha.breakOnDamage) harmless = true; } }
+    if (ab.target === 'enemy' && !harmless && !ab.keepStealth) engage(u);          // any hostile ability on your target starts auto-attack
+    else if (ab.target === 'self' && hasFx(ab, 'aoe') && u.target && G.dist(u, u.target) <= G.MELEE + 60) engage(u);   // so does a swing around you with your target in reach
     if (ab.proj) {
       spawnProj(u, ab, t, ctx);
       emit('launch', { u: u, ab: ab.id, kind: ab.proj });
@@ -406,12 +418,18 @@
     tgt.lastHurt = S.t;
     var mine = src.isPlayer || tgt.isPlayer;
     if (!dot) {
+      // struck by an enemy: a player-controlled unit answers back (targets the attacker if it had no target, and starts swinging)
+      if ((tgt.isPlayer || tgt.human) && tgt.alive && src.alive && src.team !== tgt.team && src !== tgt) {
+        if (!tgt.target && tgt.isPlayer && C.visible(tgt, src)) tgt.target = src;
+        if (tgt.target === src) { tgt.stealthHit = true; }
+      }
       removeAuras(tgt, function (x) { return x.def.breakOnDamage; }, false, true);
       tgt.flash = 1;
       if (dealt > tgt.maxHp * 0.04 && tgt.animLock <= 0 && !tgt.cast) lockAnim(tgt, 'hit', 0.18);
       sfx(crit ? 'crit' : 'hit', tgt, mine ? 0.9 : 0.5);
     }
     if (tgt.stealth) breakStealth(tgt);
+    if (tgt.stealthHit) { tgt.stealthHit = false; if (tgt.hp > 0) engage(tgt); }
     var rc = G.CLASSES[tgt.cls].resource;
     if (rc.onHitTaken && !dot) tgt.res = Math.min(tgt.maxRes, tgt.res + rc.onHitTaken);
     if (dealt > 0) emit('text', { x: tgt.x, y: tgt.y - 96, str: String(dealt), kind: crit ? 'crit' : 'dmg', mine: mine, u: tgt, src: src, dot: !!dot });
@@ -495,7 +513,7 @@
     if (def.stealth) {
       tgt.stealth = true; sfx('stealth', tgt);
       tgt.stealthGrace = S.t + 1.5;
-      tgt.autoOn = false;   // entering stealth stops auto-attack; your target stays locked
+      tgt.autoOn = false; tgt.autoKeepT = 0;   // entering stealth stops auto-attack; your target stays locked
       var us = S.units;
       for (var k = 0; k < us.length; k++) {
         if (us[k].team !== tgt.team && us[k].target === tgt) { us[k].target = null; if (us[k].cast && us[k].cast.target === tgt) stopCast(us[k]); }
@@ -698,7 +716,8 @@
     } else u.oocT = 0;
     // target validity
     if (u.target && (!u.target.alive || !C.visible(u, u.target))) { u.target = null; }
-    if (!u.target) u.autoOn = false;
+    if (!u.target) { if (u.autoOn) { u.autoOn = false; u.autoKeepT = S.t + 6; } }
+    else if (!u.autoOn && u.autoKeepT > S.t && (u.isPlayer || u.human) && u.target.team !== u.team) { if (engage(u)) u.autoKeepT = 0; }   // picked a new target soon after the last one fell: keep attacking
     if (u.friend && !u.friend.alive) u.friend = null;
 
     // movement
@@ -724,15 +743,16 @@
       }
       if (cc.root) { mx = my = 0; }
       if ((mx || my) && u.cast && !cc.fear) stopCast(u, false);
-      if (mx || my) {
-        var sp = (u.speed || cls.speed) * cc.slow * (u.glide ? 2.6 : 1);
+      if (u.glide) G.glideMove(u, mx, my, (u.speed || cls.speed) * 2.6, dt);        // gliding: steer with momentum
+      else if (mx || my) {
+        var sp = (u.speed || cls.speed) * cc.slow;
         u.x += mx * sp * dt; u.y += my * sp * dt;
       }
     }
     // jumping (cosmetic hop, like any MMO): simple ballistic arc while not dashing
     if (u.glide) {                       // loot mode drop-in: a steady, steerable descent
-      u.jz -= u.glide * dt; u.vz = 0;
-      if (u.jz <= 0) { u.jz = 0; u.glide = 0; emit('blink', { u: u, ab: 'vault', x0: u.x, y0: u.y, x1: u.x, y1: u.y }); sfx('land', u, 0.7); }
+      u.jz -= G.glideRate(u) * dt; u.vz = 0;
+      if (u.jz <= 0) { u.jz = 0; u.glide = 0; u.gvx = u.gvy = 0; emit('blink', { u: u, ab: 'vault', x0: u.x, y0: u.y, x1: u.x, y1: u.y }); sfx('land', u, 0.7); }
     } else if (!u.dash && (u.jz > 0 || u.vz > 0)) {
       u.jz += u.vz * dt; u.vz -= 980 * dt;
       if (u.jz <= 0) { u.jz = 0; u.vz = 0; }

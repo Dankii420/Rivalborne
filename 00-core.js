@@ -45,13 +45,13 @@
   (function () {
     var seed = 90210, obs = [], i, tries = 0;
     function rnd() { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; }
-    while (obs.length < 96 && tries++ < 4000) {
-      var x = (rnd() * 2 - 1) * 1880, y = (rnd() * 2 - 1) * 1880, k = rnd(), kind = k < 0.5 ? 'tree' : k < 0.86 ? 'rock' : 'pillar';
+    while (obs.length < 380 && tries++ < 20000) {
+      var x = (rnd() * 2 - 1) * 3880, y = (rnd() * 2 - 1) * 3880, k = rnd(), kind = k < 0.5 ? 'tree' : k < 0.86 ? 'rock' : 'pillar';
       var r = kind === 'tree' ? 20 + rnd() * 8 : kind === 'rock' ? 46 + rnd() * 48 : 40, ok = Math.sqrt(x * x + y * y) > 240;
       for (i = 0; ok && i < obs.length; i++) { var dx = obs[i].x - x, dy = obs[i].y - y, m = obs[i].r + r + 110; if (dx * dx + dy * dy < m * m) ok = false; }
       if (ok) obs.push({ id: obs.length, x: Math.round(x), y: Math.round(y), r: Math.round(r), h: kind === 'tree' ? 260 + rnd() * 120 : kind === 'rock' ? r * (1.1 + rnd() * 0.9) : 250, kind: kind, rot: rnd() * 6.283, v: rnd() });
     }
-    G.MAPS.wilds = { id: 'wilds', name: 'The Shattered Reach', arena: { rx: 2000, ry: 2000, square: true }, obstacles: obs, spawnX: 1500, penX: 0, flat: true, big: true, height: function () { return 0; } };
+    G.MAPS.wilds = { id: 'wilds', name: 'The Shattered Reach', arena: { rx: 4000, ry: 4000, square: true }, obstacles: obs, spawnX: 3200, penX: 0, flat: true, big: true, height: function () { return 0; } };
   })();
   G.MAP_ORDER = ['crown', 'sanctum'];
   G.map = G.MAPS.crown;
@@ -60,6 +60,14 @@
     var m = G.MAPS[id] || G.MAPS.crown;
     G.map = m; G.ARENA = m.arena; G.OBSTACLES = m.obstacles;
     return m;
+  };
+  /* The Spoils of War drop-in glide, shared by the rules engine and the online client's prediction so both agree:
+     a fast dive from altitude that flares out near the ground, and steering with momentum (no instant direction changes). */
+  G.glideRate = function (u) { var k = (u.jz || 0) / 1000; return (u.glide || 0) * (0.5 + 1.25 * (k < 0 ? 0 : k > 1 ? 1 : k)); };   // descent in units/s
+  G.glideMove = function (u, mx, my, sp, dt) {
+    var a = dt * 2.4; if (a > 1) a = 1;
+    u.gvx = (u.gvx || 0) + (mx * sp - (u.gvx || 0)) * a; u.gvy = (u.gvy || 0) + (my * sp - (u.gvy || 0)) * a;
+    u.x += u.gvx * dt; u.y += u.gvy * dt;
   };
   G.UNIT_R = 18;        // unit collision radius
   G.UNIT_H = 84;        // approx drawn height of a character at scale 1 (feet at y, head at y-84)

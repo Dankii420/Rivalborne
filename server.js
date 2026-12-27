@@ -268,7 +268,7 @@ function snapshot(room) {
     const auras = u.auras.map(a => [a.id, r2(a.t), a.dur, a.src ? a.src.id : 0, a.absorb || 0]);
     const cds = {}; for (const k in u.cds) if (u.cds[k] > 0) cds[k] = r1(u.cds[k]);
     return [u.id, r1(u.x), r1(u.y), r1(u.z || 0), Math.round(u.vx), Math.round(u.vy), r2(u.aim), u.dir, Math.round(u.hp), r1(u.res), Math.round(u.absorb),
-      (u.alive ? 1 : 0) | (u.stealth ? 2 : 0) | (u.dash ? 4 : 0), ANIMS.indexOf(u.anim), r2(u.animT), u.attackDur, u.target ? u.target.id : 0, r2(u.gcd), u.tp,
+      (u.alive ? 1 : 0) | (u.stealth ? 2 : 0) | (u.dash ? 4 : 0) | (u.autoOn ? 16 : 0), ANIMS.indexOf(u.anim), r2(u.animT), u.attackDur, u.target ? u.target.id : 0, r2(u.gcd), u.tp,
       u.cast ? [u.cast.ab, r2(u.cast.t), u.cast.dur, u.cast.target ? u.cast.target.id : 0] : 0, auras, cds, [u.dr.stun.n, u.dr.incap.n, u.dr.root.n], r2(u.rollT), r2(u.rollYaw), Math.round(u.stam), u.animAb || 0];
   });
   S.projectiles.forEach(p => { if (!p.pid) p.pid = room.pidn++; });
@@ -377,7 +377,9 @@ function startSpoils(room) {
   const S = G.Engine.newMatch({ mode: 'spoils', teamSize: size, difficulty: room.difficulty, noPlayer: true, slots }, false);
   const st = S.storm;
   const units = S.units.map(x => [x.id, x.team, x.cls, x.name, Math.round(x.maxHp), x.human ? 1 : 0, r1(x.x), r1(x.y), (x.isMob ? 1 : 0) | (x.elite ? 2 : 0), x.scale || 1, x.kind || 0, x.speed || 0, r1(x.jz || 0), r2(x.aim)]);
-  const chests = S.chests.map(c => [c.id, r1(c.x), r1(c.y), c.kind === 'gilded' ? 1 : 0, r2(c.rot)]);
+  const chestRec = c => [c.id, r1(c.x), r1(c.y), Math.max(0, G.Spoils.CHEST_KINDS.indexOf(c.kind)), r2(c.rot)];   // kind: 0 wooden, 1 iron, 2 gilded, 3 radiant
+  const chests = S.chests.map(chestRec);
+  room.chestRec = chestRec; room.chestSent = S.chests.length;
   const now = Date.now();
   room.players.forEach(p => {
     const u = S.units.find(x => x.pid === p.pid);
@@ -392,7 +394,7 @@ function startSpoils(room) {
 // one unit → [motion JSON, state JSON, state key]. Motion and state are sent separately and only when they differ from what
 // that client last got; the key leaves out values that merely count up/down (the client advances those itself).
 function spRec(S, u) {
-  const fl = (u.alive ? 1 : 0) | (u.stealth ? 2 : 0) | (u.dash ? 4 : 0) | (u.glide ? 8 : 0), an = ANIMS.indexOf(u.anim), loop = u.anim === 'idle' || u.anim === 'run' || u.anim === 'dead';
+  const fl = (u.alive ? 1 : 0) | (u.stealth ? 2 : 0) | (u.dash ? 4 : 0) | (u.glide ? 8 : 0) | (u.autoOn ? 16 : 0), an = ANIMS.indexOf(u.anim), loop = u.anim === 'idle' || u.anim === 'run' || u.anim === 'dead';
   const m = '[' + r1(u.x) + ',' + r1(u.y) + ',' + r1(u.z || 0) + ',' + Math.round(u.vx) + ',' + Math.round(u.vy) + ',' + r2(u.aim) + ',' + u.dir + ']';
   const hp = Math.round(u.hp), mhp = Math.round(u.maxHp), ab = Math.round(u.absorb), tg = u.target ? u.target.id : 0, c = u.cast, ctg = c && c.target ? c.target.id : 0;
   let ak = '';
@@ -407,13 +409,14 @@ function spSend(room) {
   S.projectiles.forEach(p => { if (!p.pid) p.pid = room.pidn++; });
   S.zones.forEach(z => { if (!z.zid) z.zid = room.zid++; });
   // loot and chests change rarely: everyone gets the same small deltas
-  let la, lr, co;
+  let la, lr, co, ca;   // ca = chests that appeared since the last snapshot (later waves)
+  if (S.chests.length > room.chestSent) { ca = S.chests.slice(room.chestSent).map(room.chestRec); room.chestSent = S.chests.length; }
   const cur = new Set();
   S.loot.forEach(L => { cur.add(L.id); if (!room.lootIds.has(L.id)) (la || (la = [])).push([L.id, L.ab, r1(L.x), r1(L.y), r1(L.t), L.dur]); });
   room.lootIds.forEach(id => { if (!cur.has(id)) (lr || (lr = [])).push(id); });
   room.lootIds = cur;
   S.chests.forEach(c => { if (c.open && !room.chestOpen.has(c.id)) { room.chestOpen.add(c.id); (co || (co = [])).push(c.id); } });
-  const head = JSON.stringify({ t: 's', n: room.tick, ph: S.sim, pt: r2(S.phaseT), tm: r1(S.time), w: S.winner, sr: Math.round(S.storm.r), tl: S.teamsLeft, la, lr, co }).slice(0, -1);
+  const head = JSON.stringify({ t: 's', n: room.tick, ph: S.sim, pt: r2(S.phaseT), tm: r1(S.time), w: S.winner, sr: Math.round(S.storm.r), tl: S.teamsLeft, la, lr, co, ca }).slice(0, -1);
   const recs = new Array(n);
   for (let i = 0; i < n; i++) recs[i] = spRec(S, us[i]);
   const sev = room.sev;
@@ -495,15 +498,16 @@ function tickSpoils(room) {
       stopMatch(room); broadcastRoom(room);
     }
   } catch (e) { console.error('spoils tick error', e); }
+  const tk = Date.now() - now; room.tickSum = (room.tickSum || 0) + tk; room.tickN = (room.tickN || 0) + 1; if (tk > (room.tickMax || 0)) room.tickMax = tk;   // tick cost, read by the test hooks
 }
 // test-only helpers (RB_TEST=1): give an ability, drop loot at your feet, grant xp, move the clock, kill fighters, read byte counters
 function testHook(p, m) {
   const room = p.room, u = p.unit;
   if (!room || !room.G || !u) return;
   const G = room.G, S = G.state;
-  if (m.op === 'stats') return send(p.ws, { t: 'stats', bytes: p.bytes || 0, secs: (Date.now() - (p.bytesT || Date.now())) / 1000, units: S.units.length, seen: p.seen ? p.seen.size : 0 });
+  if (m.op === 'stats') return send(p.ws, { t: 'stats', tickMs: room.tickN ? room.tickSum / room.tickN : 0, tickMax: room.tickMax || 0, bytes: p.bytes || 0, secs: (Date.now() - (p.bytesT || Date.now())) / 1000, units: S.units.length, seen: p.seen ? p.seen.size : 0 });
   if (!S.mode) return;
-  if (m.op === 'reset') { p.bytes = 0; p.bytesT = Date.now(); }
+  if (m.op === 'reset') { p.bytes = 0; p.bytesT = Date.now(); room.tickSum = room.tickN = room.tickMax = 0; }
   else if (m.op === 'give') G.Spoils.give(u, String(m.ab));
   else if (m.op === 'loot' && G.ABILITIES[m.ab] && G.Spoils.tierOf(m.ab)) S.loot.push({ id: S.lootId++, ab: m.ab, tier: G.Spoils.tierOf(m.ab), x: u.x, y: u.y, t: 0.4, dur: 75 });
   else if (m.op === 'xp') G.Spoils.addXp(S, u, +m.n || 100);
@@ -606,7 +610,12 @@ wss.on('connection', ws => {
         break;
       }
       case 'stop': { const u = p.unit; if (u && room && room.G) room.G.Combat.stopCast(u); break; }
-      case 'atk': { const u = p.unit; if (u && room && room.G) room.G.Combat.startAttack(u); break; }
+      case 'atk': {
+        const u = p.unit; if (!u || !room || !room.G) break;
+        if (m.on === 0) { room.G.Combat.stopAttack(u); break; }
+        if (m.tg) { const tg = room.G.state && room.G.state.units.find(x => x.id === (m.tg | 0)); if (tg && tg.alive && tg.team !== u.team && room.G.Combat.visible(u, tg)) u.target = tg; }
+        room.G.Combat.startAttack(u); break;
+      }
       case 'jump': { const u = p.unit; if (u && room && room.G) room.G.Combat.jump(u); break; }
       case 'dodge': { /* the dodge roll was removed from the game; ignore the message */ break; }
       case 'test': { if (TEST_HOOKS) { try { testHook(p, m); } catch (e) { console.error('test hook error', e); } } break; }

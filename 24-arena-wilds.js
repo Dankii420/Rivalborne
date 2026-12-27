@@ -2,7 +2,7 @@
    API (same shape as the other arena modules, self-contained: own sky, fog, lights):
      G.Arenas.wilds.build(scene, renderer, opts) · update(dt, t, state, camera, focus) · setQuality(q) · menuOrbit(t, camera) · stats()
      extra: verify() → {n, maxPos, maxR} deviation of every obstacle visual from its collider (for tests).
-   Everything is generated from G.MAPS.wilds (flat square ±2000, circular colliders: tree / rock / pillar).
+   Everything is generated from G.MAPS.wilds (flat square ±G.MAPS.wilds.arena.rx, 4000 by default, circular colliders: tree / rock / pillar).
    Sim (x, y) → three.js (x, height, z = y). Also renders the mode's dynamic things: the Ashstorm wall (S.storm),
    loot orbs (S.loot) and treasure chests (S.chests). */
 (function () {
@@ -11,7 +11,8 @@
   G.Arenas = G.Arenas || {};
   var A = G.Arenas.wilds = {};
   var T3 = window.THREE, PI = Math.PI, TAU = PI * 2;
-  var HALF = 2000, MACRO = 5000, TILE = 300, STORM_H = 900;
+  var HALF = 4000, MACRO = 10000, TILE = 300, STORM_H = 900, DRESS_L = 3200;      // HALF / MACRO are re-derived from the map in build()
+  var NLOOT = 96, NCHEST = 96, NGLOW = 192;
   var W = null;                       // everything built
   var ANISO = 8;
   var FOG = 0xb09a8c, FOG_OUT = 0x8f7f78, ZENITH = 0x343c58, SUNC = 0xffd2a0;
@@ -104,16 +105,21 @@
   function tris(geo) { return (geo.index ? geo.index.count : geo.attributes.position.count) / 3; }
 
   // ------------------------------------------------------------------ paths (shared by the ground texture and the dressing)
-  function makePaths() {
-    var R = rng(4411), paths = [], i, j, a, pts, r, n = 6;
+  function ringR(base, a) { return base * (1 + 0.065 * Math.sin(a * 3 + 1 + base) + 0.03 * Math.sin(a * 5 + 2.2)); }
+  function makePaths() {            // 8 spokes from the shrine to the wall + two ring roads
+    var R = rng(4411), paths = [], i, j, a, pts, r, n = 8, K = HALF / 4000, steps = 26, rings = [1700 * K, 3200 * K];
     for (i = 0; i < n; i++) {
-      a = i / n * TAU + 0.35 + (R() - 0.5) * 0.3; pts = [];
-      for (j = 0; j <= 12; j++) { r = 215 + j * 148; a += (R() - 0.5) * 0.16; pts.push([Math.cos(a) * r, Math.sin(a) * r]); }
-      paths.push({ pts: pts, w: 44 });
+      a = i / n * TAU + 0.35 + (R() - 0.5) * 0.2; pts = [];
+      for (j = 0; j <= steps; j++) { r = 215 + j * (HALF * 0.97 - 215) / steps; a += (R() - 0.5) * 0.085; pts.push([Math.cos(a) * r, Math.sin(a) * r]); }
+      paths.push({ pts: pts, w: i % 2 ? 38 : 46 });
     }
-    pts = [];
-    for (j = 0; j <= 40; j++) { a = j / 40 * TAU; r = 1080 + Math.sin(a * 3 + 1) * 130 + Math.sin(a * 5 + 2.2) * 60; pts.push([Math.cos(a) * r, Math.sin(a) * r]); }
-    paths.push({ pts: pts, w: 36 });
+    for (i = 0; i < rings.length; i++) {
+      pts = [];
+      for (j = 0; j <= 96; j++) { a = j / 96 * TAU; r = ringR(rings[i], a); pts.push([Math.cos(a) * r, Math.sin(a) * r]); }
+      paths.push({ pts: pts, w: i ? 40 : 36 });
+    }
+    paths.ruins = [];
+    for (i = 0; i < 4; i++) { a = 0.35 + PI / 8 + i * PI / 2; r = ringR(rings[0], a); paths.ruins.push([Math.cos(a) * r, Math.sin(a) * r, 150 + (i % 2) * 20, i * 1.3]); }
     return paths;
   }
   function pathDist(paths, x, y) {
@@ -181,11 +187,12 @@
   }
   /* macro map over the central MACRO×MACRO units: R = dirt (paths + bare patches), G = brightness variation, B = gravel */
   function texMacro(paths, obstacles) {
-    var S = 768, k = S / MACRO, cv = canvas(S, S), c = cv.getContext('2d'), i, j, p;
+    var S = 1024, k = S / MACRO, f = 0.1536 / k, cv = canvas(S, S), c = cv.getContext('2d'), i, j, p;
     function px(v) { return (v + MACRO / 2) * k; }
     c.fillStyle = '#000'; c.fillRect(0, 0, S, S);
     c.globalCompositeOperation = 'lighter'; c.lineCap = 'round'; c.lineJoin = 'round';
-    try { c.filter = 'blur(2px)'; } catch (e) { }
+    var cvOut = cv, cOut = c; cv = canvas(S, S); c = cv.getContext('2d'); c.fillStyle = '#000'; c.fillRect(0, 0, S, S);      // draw sharp, blur once (a filter per draw call is very slow)
+    c.globalCompositeOperation = 'lighter'; c.lineCap = 'round'; c.lineJoin = 'round';
     c.strokeStyle = '#ff0000';
     for (i = 0; i < paths.length; i++) {
       p = paths[i].pts; c.lineWidth = paths[i].w * 2 * k; c.beginPath();
@@ -198,16 +205,21 @@
       c.beginPath(); c.arc(px(o.x), px(o.y), (o.kind === 'rock' ? o.r * 1.55 : o.r * 2.7) * k, 0, TAU); c.fill();
     }
     c.beginPath(); c.arc(px(0), px(0), 262 * k, 0, TAU); c.fill();
+    for (i = 0; paths.ruins && i < paths.ruins.length; i++) { c.beginPath(); c.arc(px(paths.ruins[i][0]), px(paths.ruins[i][1]), paths.ruins[i][2] * 1.12 * k, 0, TAU); c.fill(); }
     c.fillStyle = '#500000';
     for (i = 0; i < obstacles.length; i++) { if (obstacles[i].kind !== 'tree') continue; c.beginPath(); c.arc(px(obstacles[i].x), px(obstacles[i].y), obstacles[i].r * 2.6 * k, 0, TAU); c.fill(); }
-    try { c.filter = 'none'; } catch (e) { }
-    c.globalCompositeOperation = 'source-over';
-    var img = c.getImageData(0, 0, S, S), d = img.data, n = lattice(21), n2 = lattice(33), x, y, q, v, e, bare;
+    try { cOut.filter = 'blur(2px)'; } catch (e) { }
+    cOut.drawImage(cv, 0, 0);
+    try { cOut.filter = 'none'; } catch (e) { }
+    cv = cvOut; c = cOut; c.globalCompositeOperation = 'source-over';
+    var img = c.getImageData(0, 0, S, S), d = img.data, n = lattice(21), n2 = lattice(33), x, y, q, v, e, bare, X, Y;
     for (y = 0; y < S; y++) for (x = 0; x < S; x++) {
       q = (y * S + x) * 4;
-      var nb = n2(x / 14, y / 14);
-      v = (n(x / 52, y / 52) * 0.6 + n(x / 23 + 9, y / 23 + 4) * 0.4) * 0.62 + nb * 0.38;
-      bare = sstep(0.62, 0.76, n2(x / 39 + 11, y / 39 + 5) * 0.7 + nb * 0.3) * 0.75;
+      X = x * f; Y = y * f;                 // noise in the same world scale whatever the map size
+      var nb = n2(X / 14, Y / 14), big = n(X / 170 + 3.3, Y / 170 + 7.7);
+      v = (n(X / 52, Y / 52) * 0.6 + n(X / 23 + 9, Y / 23 + 4) * 0.4) * 0.5 + nb * 0.3 + big * 0.2;
+      v = clamp(0.5 + (v - 0.5) * 1.12, 0, 1);
+      bare = sstep(0.62, 0.76, n2(X / 39 + 11, Y / 39 + 5) * 0.7 + nb * 0.3 + (big - 0.5) * 0.18) * 0.75;
       e = sstep(0.42, 0.5, Math.max(Math.abs(x - S / 2), Math.abs(y - S / 2)) / S);      // fade to neutral at the texture edge
       d[q] = Math.max(d[q], bare * 255) * (1 - e);
       d[q + 1] = (v + (0.5 - v) * e) * 255;
@@ -348,6 +360,30 @@
       extensions: { derivatives: true }
     });
   }
+  function matRune() {            // flat additive ground rune (radiant chests) / landing flash ring; instance colour = tint × strength
+    return new T3.ShaderMaterial({
+      vertexShader: GLOW_V,
+      fragmentShader: [
+        'varying vec2 vUv; varying vec3 vCol;',
+        'void main(){ vec2 p = vUv * 2.0 - 1.0; float r = length(p), a = atan(p.y, p.x);',
+        ' float ring = smoothstep(0.035, 0.0, abs(r - 0.92)) + smoothstep(0.02, 0.0, abs(r - 0.66)) * 0.8 + smoothstep(0.015, 0.0, abs(r - 0.3)) * 0.6;',
+        ' float tk = smoothstep(0.42, 0.5, abs(fract(a * 12.0 / 6.2832) - 0.5)) * step(0.66, r) * step(r, 0.92);',
+        ' float star = smoothstep(0.03, 0.0, abs(r * cos(mod(a, 2.0944) - 1.0472) - 0.33)) * step(r, 0.66);',
+        ' float star2 = smoothstep(0.03, 0.0, abs(r * cos(mod(a + 1.0472, 2.0944) - 1.0472) - 0.33)) * step(r, 0.66);',
+        ' float g = ring + tk * 0.7 + (star + star2) * 0.75 + 0.1 * smoothstep(0.95, 0.2, r);',
+        ' gl_FragColor = vec4(vCol * g * step(r, 0.97), 1.0);',
+        ' #include <tonemapping_fragment>',
+        ' #include <encodings_fragment>',
+        '}'].join('\n'),
+      blending: T3.AdditiveBlending, transparent: true, depthWrite: false, side: T3.DoubleSide, fog: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4
+    });
+  }
+  var CHK = {          // chest kinds: mesh key, scale, glow tier, disc radius / strength, beam width / height / strength
+    wooden: { k: 'w', s: 1, tier: null, disc: 0, dI: 0, bw: 0, bh: 0, bI: 0 },
+    iron: { k: 'i', s: 1, tier: 'rare', disc: 40, dI: 0.4, bw: 7, bh: 120, bI: 0.5 },
+    gilded: { k: 'g', s: 1, tier: 'legendary', disc: 62, dI: 0.85, bw: 22, bh: 200, bI: 0.75 },
+    radiant: { k: 'r', s: 1.25, tier: 'legendary', disc: 104, dI: 0.95, bw: 34, bh: 520, bI: 1.15, rune: 1 }
+  };
   var NOISE3 = [
     'float h31(vec3 p){ p = fract(p * vec3(0.1031, 0.1030, 0.0973)); p += dot(p, p.yxz + 33.33); return fract((p.x + p.y) * p.z); }',
     'float n3(vec3 p){ vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);',
@@ -373,6 +409,8 @@
         ' vec3 em = hot * (0.07 + streak * 1.25 + baseGlow * 1.7 + n2 * 0.08) + vec3(1.0, 0.62, 0.25) * sparks * 2.6;',
         ' em *= uGain; body *= mix(0.8, 1.0, uGain);      // seen from inside the ring the wall is dimmer, so it frames the fight instead of glaring',
         ' vec3 col = mix(uAsh, uB * 0.22, n2 * 0.8) * body + em * top * 0.8;',
+        ' float fd = 1.0 - 0.72 * smoothstep(1600.0, 7500.0, distance(vW, cameraPosition));      // far side of the huge ring sinks into the haze',
+        ' col *= fd; body *= fd;',
         ' gl_FragColor = vec4(col, body);',
         ' #include <tonemapping_fragment>',
         ' #include <encodings_fragment>',
@@ -436,7 +474,7 @@
     return merged([{ g: g, c: 0x5a4332, c2: 0x8a7256, flat: true }]);
   }
   function geoTier(seed) {
-    var g = new T3.ConeGeometry(1, 1, 13, 3, true), p = g.attributes.position, i, x, y, z, a, k, r;
+    var g = new T3.ConeGeometry(1, 1, 13, 2, true), p = g.attributes.position, i, x, y, z, a, k, r;
     g.translate(0, 0.5, 0);
     for (i = 0; i < p.count; i++) {
       x = p.getX(i); y = p.getY(i); z = p.getZ(i); r = Math.sqrt(x * x + z * z); if (r < 1e-4) continue;
@@ -447,6 +485,7 @@
     return merged([{ g: g, c: 0x60783f, c2: 0xdfe6a8, flat: true }]);
   }
   function geoRock() { var g = new T3.IcosahedronGeometry(1, 2); if (g.index) g = g.toNonIndexed(); displace(g, 0.13, 1.7, 1.25); return merged([{ g: g, c: 0x6d6862, c2: 0xb4aea4 }]); }
+  function geoRockLo() { var g = new T3.IcosahedronGeometry(1, 1); if (g.index) g = g.toNonIndexed(); displace(g, 0.13, 1.7, 1.25); return merged([{ g: g, c: 0x6d6862, c2: 0xb4aea4 }]); }
   function geoPebble() { var g = new T3.IcosahedronGeometry(1, 0); if (g.index) g = g.toNonIndexed(); displace(g, 0.18, 4.1, 1.1); return merged([{ g: g, c: 0x7b756d, c2: 0xb8b2a6 }]); }
   function geoBlock() {
     var g = new T3.BoxGeometry(1, 1, 1, 2, 3, 2).toNonIndexed(), p = g.attributes.position, i, x, y, z;
@@ -513,23 +552,69 @@
     ]);
   }
   /* chest: ~46 wide (x), 28 deep (z), 31 tall, front = +Z. Returns {body, lid}; the lid's origin is its hinge. */
-  function geoChest(gilded) {
-    var wood = gilded ? 0xb07a16 : 0x6b4526, wood2 = gilded ? 0xf2c14a : 0x9a6a3c, metal = gilded ? 0xfff0b0 : 0x3d3b3f, metal2 = gilded ? 0xfff6d0 : 0x77747a, lock = gilded ? 0xb9e6ff : 0xc9a03c;
+  var CHEST_PAL = {          // wood, wood top, band, band top, lock, inside
+    wooden: [0x6b4526, 0x9a6a3c, 0x3d3b3f, 0x77747a, 0xc9a03c, 0x1c130c],
+    iron: [0x2b2f38, 0x4d5564, 0x15171c, 0x8d98ad, 0x7fc4ff, 0x0c1420],
+    gilded: [0xb07a16, 0xf2c14a, 0xfff0b0, 0xfff6d0, 0xb9e6ff, 0xffd45a],
+    radiant: [0xd9cba6, 0xfffbe8, 0xffcf5a, 0xfff3c0, 0xb667ff, 0xe9c8ff]
+  };
+  function geoChest(kind) {
+    var pal = CHEST_PAL[kind] || CHEST_PAL.wooden, wood = pal[0], wood2 = pal[1], metal = pal[2], metal2 = pal[3], lock = pal[4];
     var body = [], lid = [], i, x;
     body.push({ g: new T3.BoxGeometry(44, 18, 26), m: mat4(0, 9, 0), c: wood, c2: wood2 });
     body.push({ g: new T3.BoxGeometry(46, 2.2, 28), m: mat4(0, 1.1, 0), c: metal, c2: metal2 });
     body.push({ g: new T3.BoxGeometry(46, 2, 28), m: mat4(0, 17.2, 0), c: metal, c2: metal2 });
     for (i = -1; i <= 1; i++) body.push({ g: new T3.BoxGeometry(3.4, 18.4, 27.4), m: mat4(i * 17, 9.2, 0), c: metal, c2: metal2 });
-    body.push({ g: new T3.BoxGeometry(41, 1, 23), m: mat4(0, 17.6, 0), c: gilded ? 0xffd45a : 0x1c130c });        // inside (visible when open)
-    function arch(r, len, col, col2, px) { var g = new T3.CylinderGeometry(r, r, len, 10, 1, false, 0, PI); return { g: g, m: mat4(px, 0, 13, PI, 0, PI / 2), c: col, c2: col2 }; }
+    body.push({ g: new T3.BoxGeometry(41, 1, 23), m: mat4(0, 17.6, 0), c: pal[5] });        // inside (visible when open)
+    function arch(r, len, col, col2, px, open) { var g = new T3.CylinderGeometry(r, r, len, 7, 1, !!open, 0, PI); return { g: g, m: mat4(px, 0, 13, PI, 0, PI / 2), c: col, c2: col2 }; }
     lid.push(arch(13, 44, wood, wood2, 0));
-    for (i = -1; i <= 1; i++) lid.push(arch(13.8, 3.4, metal, metal2, i * 17));
+    for (i = -1; i <= 1; i++) lid.push(arch(13.8, 3.4, metal, metal2, i * 17, true));
     lid.push(arch(13.5, 1.4, metal, metal2, -22.3)); lid.push(arch(13.5, 1.4, metal, metal2, 22.3));
     lid.push({ g: new T3.BoxGeometry(46, 1.6, 28), m: mat4(0, 0.6, 13), c: metal, c2: metal2 });
     lid.push({ g: new T3.BoxGeometry(6.5, 8, 2.4), m: mat4(0, -1.5, 27.4), c: lock });
     lid.push({ g: new T3.BoxGeometry(2, 2.6, 2.8), m: mat4(0, -2.2, 27.6), c: 0x16110c });
+    if (kind === 'radiant') { lid.push({ g: new T3.OctahedronGeometry(5.2, 0), m: mat4(0, 16.5, 13, 0.4, 0, 0, 1, 1.5, 1), c: 0xb667ff, c2: 0xffd98a, flat: true }); lid.push({ g: new T3.BoxGeometry(8, 9.5, 2.8), m: mat4(0, -1.5, 27.6), c: 0xb667ff, c2: 0xe2b8ff }); }
     x = merged(lid);
     return { body: merged(body), lid: x };
+  }
+
+  /* dressing material patch: instances live in one DRESS_L × DRESS_L tile that the vertex shader wraps around uCtr (the focus),
+     so one draw call covers "everything near the player" on any map size. The macro map hides instances on roads / stone. */
+  function wrapMat(m, U, kr, kb, sway, upn) {
+    var prev = m.onBeforeCompile, L = DRESS_L.toFixed(1);
+    m.onBeforeCompile = function (sh, r) {
+      if (prev) prev(sh, r);
+      sh.uniforms.uCtr = U.uCtr; sh.uniforms.uMacroV = U.uMacro; sh.uniforms.uTime = U.uTime;
+      if (upn) sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\n normal = normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz);');
+      var pv = T3.ShaderChunk.project_vertex.replace('instanceMatrix * mvPosition', '(instanceMatrix * mvPosition + vec4(wOff, 0.0))');
+      var wv = T3.ShaderChunk.worldpos_vertex.replace('instanceMatrix * worldPosition', '(instanceMatrix * worldPosition + vec4(wOff, 0.0))');
+      sh.vertexShader = 'uniform float uTime; uniform vec2 uCtr; uniform sampler2D uMacroV; vec3 wOff;\n' + sh.vertexShader.replace('#include <begin_vertex>', [
+        '#include <begin_vertex>',
+        'wOff = vec3(0.0);',
+        '#ifdef USE_INSTANCING',
+        ' { vec2 ip = vec2(instanceMatrix[3][0], instanceMatrix[3][2]);',
+        '   vec2 wp = uCtr + mod(ip - uCtr + ' + L + ' * 0.5, ' + L + ') - ' + L + ' * 0.5;',
+        '   wOff = vec3(wp.x - ip.x, 0.0, wp.y - ip.y);',
+        '   float kk = 1.0 - smoothstep(' + L + ' * 0.34, ' + L + ' * 0.47, length(wp - uCtr));',
+        '   vec3 mac = texture2D(uMacroV, clamp(wp / ' + MACRO.toFixed(1) + ' + 0.5, 0.002, 0.998)).rgb;',
+        '   kk *= (1.0 - smoothstep(' + (kr - 0.08).toFixed(3) + ', ' + (kr + 0.04).toFixed(3) + ', mac.r)) * (1.0 - smoothstep(' + (kb - 0.1).toFixed(3) + ', ' + (kb + 0.05).toFixed(3) + ', mac.b));',
+        '   kk *= step(max(abs(wp.x), abs(wp.y)), ' + (HALF + 120).toFixed(1) + ');',
+        '   transformed *= kk;',
+        sway ? '   float ph = wp.x * 0.021 + wp.y * 0.017; transformed.x += (sin(uTime * 1.9 + ph) + 0.5 * sin(uTime * 3.7 + ph * 1.7)) * position.y * 0.13 * kk;' : '',
+        ' }',
+        '#endif'].join('\n')).replace('#include <project_vertex>', pv).replace('#include <worldpos_vertex>', wv);
+    };
+    var key = 'wildsWrap|' + kr + '|' + kb + '|' + (sway ? 1 : 0) + '|' + (upn ? 1 : 0) + '|' + HALF;
+    m.customProgramCacheKey = function () { return key; };
+    return m;
+  }
+  /* a geometry that shares another one's buffers but has its own (world-space) bounding sphere, so three can frustum-cull a chunk */
+  function shareGeo(geo, cx, cy, cz, rad) {
+    var g = new T3.BufferGeometry(), k;
+    for (k in geo.attributes) g.setAttribute(k, geo.attributes[k]);
+    if (geo.index) g.setIndex(geo.index);
+    g.boundingSphere = new T3.Sphere(new T3.Vector3(cx, cy, cz), rad);
+    return g;
   }
 
   // ------------------------------------------------------------------ build
@@ -537,16 +622,31 @@
     var MAP = G.MAPS && G.MAPS.wilds;
     if (!T3 || !MAP || !scene) return;
     opts = opts || {};
+    HALF = (MAP.arena && +MAP.arena.rx > 0) ? +MAP.arena.rx : 4000; MACRO = HALF * 2.5;
     try { ANISO = Math.min(8, renderer.capabilities.getMaxAnisotropy()); } catch (e) { ANISO = 4; }
     _m = new T3.Matrix4(); _m2 = new T3.Matrix4(); _m3 = new T3.Matrix4(); _q = new T3.Quaternion(); _p = new T3.Vector3(); _s = new T3.Vector3(); _ax = new T3.Vector3(0, 1, 0); _c = new T3.Color(); _v = new T3.Vector3();
     SUN_DIR = new T3.Vector3(-0.56, 0.6, -0.46).normalize();
-    W = { scene: scene, renderer: renderer, q: 2, obs: MAP.obstacles || [], counts: {}, tri: {} };
-    var obs = W.obs, R = rng(20261), i, j, o, a, d, x, z, s, n, T0 = performance.now();
+    W = { scene: scene, renderer: renderer, q: 2, obs: MAP.obstacles || [], counts: {}, tri: {}, casters: [], refs: [], half: HALF };
+    var obs = W.obs, R = rng(20261), i, j, o, a, d, x, z, s, n, ci, T0 = performance.now();
     W.prof = {}; function mark(k) { W.prof[k] = Math.round(performance.now() - T0); }
     var root = W.root = new T3.Group(); root.name = 'wilds'; scene.add(root);
+    var CH = 3, cell = HALF * 2 / CH;
+    function bucket(list) {
+      var B = [], k; for (k = 0; k < CH * CH; k++) B.push([]);
+      list.forEach(function (ob) { B[clamp(Math.floor((ob.y + HALF) / cell), 0, CH - 1) * CH + clamp(Math.floor((ob.x + HALF) / cell), 0, CH - 1)].push(ob); });
+      return B;
+    }
+    function chunkInst(geo, mat, cnt, c, cast, pad) {
+      var g = shareGeo(geo, -HALF + (c % CH + 0.5) * cell, 150, -HALF + (Math.floor(c / CH) + 0.5) * cell, cell * 0.7072 + pad);
+      var m = inst(g, mat, cnt, cast, true); m.frustumCulled = true; root.add(m); if (cast) W.casters.push(m); return m;
+    }
+    function sideInst(geo, mat, cnt, side, cast, recv, depth) {          // side 0: -z, 1: +x, 2: +z, 3: -x
+      var dd = HALF + depth * 0.5, g = shareGeo(geo, side === 1 ? dd : side === 3 ? -dd : 0, 200, side === 0 ? -dd : side === 2 ? dd : 0, HALF + depth + 700);
+      var m = inst(g, mat, Math.max(1, cnt), cast, recv); m.frustumCulled = true; m.count = 0; root.add(m); if (cast) W.casters.push(m); return m;
+    }
 
     // ---- sky, fog, light
-    scene.background = lin(FOG_OUT); scene.fog = new T3.Fog(new T3.Color(FOG_OUT), 1100, 4100);      // three applies fog after tone mapping + encoding, so this is the on-screen colour
+    scene.background = lin(FOG_OUT); scene.fog = new T3.Fog(new T3.Color(FOG_OUT), 1300, 1300 + HALF * 1.35);      // three applies fog after tone mapping + encoding, so this is the on-screen colour
     W.sky = new T3.Mesh(new T3.SphereGeometry(11000, 32, 16), matSky()); W.sky.renderOrder = -10; W.sky.frustumCulled = false; root.add(W.sky);
     W.hemi = new T3.HemisphereLight(lin(0xb4c0e0), lin(0x6f5c48), 0.95); root.add(W.hemi);
     var sun = W.sun = new T3.DirectionalLight(lin(SUNC), 2.5);
@@ -563,183 +663,199 @@
     var mBark = new T3.MeshStandardMaterial({ map: texBark(), vertexColors: true, roughness: 0.95 });
 
     mark('tex');
-    // ---- ground
-    var gm = W.mGround = matGround(tGrass, tDirt, tMacro);
-    var ground = new T3.Mesh(new T3.PlaneGeometry(13000, 13000, 1, 1).rotateX(-PI / 2), gm); ground.receiveShadow = true; root.add(ground);
-    var em = new T3.Mesh(new T3.CircleGeometry(240, 48).rotateX(-PI / 2), new T3.MeshStandardMaterial({ map: texEmblem(), transparent: true, depthWrite: false, roughness: 0.9, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }));
-    em.position.y = 0.4; em.receiveShadow = true; em.renderOrder = 1; root.add(em);
+    // ---- ground (far bigger than the camera's far plane can reach from anywhere on the map) + flat ruin floors
+    var gm = W.mGround = matGround(tGrass, tDirt, tMacro), GS = HALF * 2 + 32000;
+    var ground = new T3.Mesh(new T3.PlaneGeometry(GS, GS, 1, 1).rotateX(-PI / 2), gm); ground.receiveShadow = true; ground.frustumCulled = false; root.add(ground);
+    var emGeo = new T3.CircleGeometry(240, 48).rotateX(-PI / 2), emMat = new T3.MeshStandardMaterial({ map: texEmblem(), transparent: true, depthWrite: false, roughness: 0.9, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
+    var em = new T3.Mesh(emGeo, emMat); em.position.y = 0.4; em.receiveShadow = true; em.renderOrder = 1; root.add(em);
+    for (i = 0; i < paths.ruins.length; i++) {
+      em = new T3.Mesh(emGeo, emMat); em.position.set(paths.ruins[i][0], 0.4, paths.ruins[i][1]); em.scale.setScalar(paths.ruins[i][2] / 240); em.rotation.y = paths.ruins[i][3];
+      em.receiveShadow = true; em.renderOrder = 1; root.add(em);
+    }
 
     mark('ground');
-    // ---- obstacles
+    // ---- obstacles: one InstancedMesh per kind per map chunk (CH × CH), frustum-culled in both the colour and the shadow pass
     var trees = [], rocks = [], pillars = [];
     for (i = 0; i < obs.length; i++) { o = obs[i]; (o.kind === 'tree' ? trees : o.kind === 'pillar' ? pillars : rocks).push(o); }
     W.trees = trees; W.rocks = rocks; W.pillars = pillars;
-    var gTrunk = geoTrunk(), gTier = geoTier(1.3);
-    var mTrunk = W.iTrunk = inst(gTrunk, mBark, Math.max(1, trees.length), true, true);
-    var mTier = W.iTier = inst(gTier, mFol, Math.max(1, trees.length * 3), true, true);
+    var gTrunk = geoTrunk(), gTier = geoTier(1.3), TB = bucket(trees), list;
     var FOLS = [0x4f7a3a, 0x5c8a3c, 0x44703a, 0x6f8f3a, 0xa8782c, 0x8f5a2a, 0x58804a];
-    for (i = 0; i < trees.length; i++) {
-      o = trees[i]; var v = o.v == null ? 0.5 : o.v, rot = o.rot || 0, h = o.h || 300;
-      setM(mTrunk, i, o.x, 0, o.y, rot, o.r, h * 0.9, o.r);
-      var y0 = Math.max(148, h * 0.44), rem = h - y0, cr = 80 + v * 26;
-      var fc = lin(FOLS[(hash3(o.x, o.y, 1) * FOLS.length) | 0]); if (hash3(o.x, o.y, 1) > 0.57 && hash3(o.x, o.y, 2) < 0.55) fc = lin(FOLS[0]);
-      for (j = 0; j < 3; j++) {
-        var by = y0 + rem * [0, 0.3, 0.58][j], th = rem * [0.56, 0.5, 0.44][j], tr = cr * [1, 0.76, 0.5][j];
-        setM(mTier, i * 3 + j, o.x, by, o.y, rot + j * 1.9, tr, th, tr);
-        _c.copy(fc).multiplyScalar(0.82 + j * 0.14 + (hash3(o.x, j, o.y) - 0.5) * 0.12); mTier.setColorAt(i * 3 + j, _c);
+    for (ci = 0; ci < TB.length; ci++) {
+      list = TB[ci]; if (!list.length) continue;
+      var mTrunk = chunkInst(gTrunk, mBark, list.length, ci, true, 160), mTier = chunkInst(gTier, mFol, list.length * 3, ci, true, 160);
+      for (i = 0; i < list.length; i++) {
+        o = list[i]; var v = o.v == null ? 0.5 : o.v, rot = o.rot || 0, h = o.h || 300;
+        setM(mTrunk, i, o.x, 0, o.y, rot, o.r, h * 0.9, o.r); W.refs.push([mTrunk, i, o, 0]);
+        var y0 = Math.max(148, h * 0.44), rem = h - y0, cr = 80 + v * 26;
+        var fc = lin(FOLS[(hash3(o.x, o.y, 1) * FOLS.length) | 0]); if (hash3(o.x, o.y, 1) > 0.57 && hash3(o.x, o.y, 2) < 0.55) fc = lin(FOLS[0]);
+        for (j = 0; j < 3; j++) {
+          var by = y0 + rem * [0, 0.3, 0.58][j], th = rem * [0.56, 0.5, 0.44][j], tr = cr * [1, 0.76, 0.5][j];
+          setM(mTier, i * 3 + j, o.x, by, o.y, rot + j * 1.9, tr, th, tr);
+          _c.copy(fc).multiplyScalar(0.82 + j * 0.14 + (hash3(o.x, j, o.y) - 0.5) * 0.12); mTier.setColorAt(i * 3 + j, _c);
+        }
+        _c.setRGB(0.85 + v * 0.3, 0.85 + v * 0.25, 0.85 + v * 0.2); mTrunk.setColorAt(i, _c);
       }
-      _c.setRGB(0.85 + v * 0.3, 0.85 + v * 0.25, 0.85 + v * 0.2); mTrunk.setColorAt(i, _c);
     }
-    mTrunk.count = trees.length; mTier.count = trees.length * 3; root.add(mTrunk, mTier);
 
-    // rocks (3 lumps each) + the cliff boulders behind the rampart share one InstancedMesh
-    var gRock = geoRock(), nCliff = 150, mRock = W.iRock = inst(gRock, mStone, Math.max(1, rocks.length * 3), true, true), mCliff = W.iCliff = inst(gRock, mStone, nCliff, false, true);
-    n = 0;
-    for (i = 0; i < rocks.length; i++) {
-      o = rocks[i]; var rv = o.v == null ? 0.5 : o.v, rr = o.rot || 0, rh = o.h || o.r * 1.4;
-      setM(mRock, n, o.x, rh * 0.12, o.y, rr, o.r * 0.95, rh * 0.86, o.r * (0.84 + rv * 0.11));
-      _c.setRGB(0.82 + rv * 0.3, 0.8 + rv * 0.3, 0.8 + rv * 0.28); mRock.setColorAt(n, _c); n++;
-      for (j = 0; j < 2; j++) {
-        a = rr + 1.3 + j * 2.6 + rv; var sr = o.r * (0.4 + hash3(o.x, o.y, j) * 0.14), sd = o.r * 0.56;
-        setM(mRock, n, o.x + Math.cos(a) * sd, sr * 0.25, o.y + Math.sin(a) * sd, a * 3, sr, sr * (0.9 + hash3(o.y, o.x, j) * 0.7), sr * 0.9);
-        _c.setRGB(0.74 + rv * 0.3, 0.73 + rv * 0.3, 0.74 + rv * 0.26); mRock.setColorAt(n, _c); n++;
+    // rocks: one detailed main boulder on the collider + 2 cheap side lumps
+    var gRock = geoRock(), gLump = geoRockLo(), RB = bucket(rocks);
+    for (ci = 0; ci < RB.length; ci++) {
+      list = RB[ci]; if (!list.length) continue;
+      var mRock = chunkInst(gRock, mStone, list.length, ci, true, 120), mLump = chunkInst(gLump, mStone, list.length * 2, ci, false, 120);
+      for (i = 0; i < list.length; i++) {
+        o = list[i]; var rv = o.v == null ? 0.5 : o.v, rr = o.rot || 0, rh = o.h || o.r * 1.4;
+        setM(mRock, i, o.x, rh * 0.12, o.y, rr, o.r * 0.95, rh * 0.86, o.r * (0.84 + rv * 0.11)); W.refs.push([mRock, i, o, 1]);
+        _c.setRGB(0.82 + rv * 0.3, 0.8 + rv * 0.3, 0.8 + rv * 0.28); mRock.setColorAt(i, _c);
+        for (j = 0; j < 2; j++) {
+          a = rr + 1.3 + j * 2.6 + rv; var sr = o.r * (0.4 + hash3(o.x, o.y, j) * 0.14), sd = o.r * 0.56;
+          setM(mLump, i * 2 + j, o.x + Math.cos(a) * sd, sr * 0.25, o.y + Math.sin(a) * sd, a * 3, sr, sr * (0.9 + hash3(o.y, o.x, j) * 0.7), sr * 0.9);
+          _c.setRGB(0.74 + rv * 0.3, 0.73 + rv * 0.3, 0.74 + rv * 0.26); mLump.setColorAt(i * 2 + j, _c);
+        }
       }
     }
-    W.rockN = n; mRock.count = n; n = 0;
+    var gPil = geoPillar(), PB = bucket(pillars);
+    for (ci = 0; ci < PB.length; ci++) {
+      list = PB[ci]; if (!list.length) continue;
+      var mPil = chunkInst(gPil, mStone, list.length, ci, true, 120);
+      for (i = 0; i < list.length; i++) {
+        o = list[i]; var pv = o.v == null ? 0.5 : o.v;
+        setM(mPil, i, o.x, 0, o.y, o.rot || 0, o.r / 40, (o.h || 250) / 250 * (0.6 + 0.4 * pv), o.r / 40); W.refs.push([mPil, i, o, 2]);
+        _c.setRGB(0.9 + pv * 0.2, 0.9 + pv * 0.18, 0.88 + pv * 0.16); mPil.setColorAt(i, _c);
+      }
+    }
+
+    // ---- cliff boulders behind the rampart (cheap geometry, one mesh per side)
+    var nCliff = Math.round(300 * HALF / 4000 / 4) * 4, sideN = [0, 0, 0, 0];
+    W.iCliff = [0, 1, 2, 3].map(function (sd) { return sideInst(gLump, mStone, nCliff / 4, sd, false, true, 600); });
     for (i = 0; i < nCliff; i++) {
-      var side = i % 4, t = (Math.floor(i / 4) + R()) / (nCliff / 4) * 2 - 1; d = HALF + 230 + R() * 240; s = 110 + R() * 130;
+      var side = i % 4, t = (Math.floor(i / 4) + R()) / (nCliff / 4) * 2 - 1; d = HALF + 240 + R() * 260; s = 115 + R() * 135;
       x = side === 0 ? t * (HALF + 300) : side === 1 ? d : side === 2 ? t * (HALF + 300) : -d; z = side === 0 ? -d : side === 1 ? t * (HALF + 300) : side === 2 ? d : t * (HALF + 300);
-      setM(mCliff, n, x, s * 0.2, z, R() * TAU, s, s * (1.3 + R() * 1.6), s * (0.8 + R() * 0.4));
-      _c.setRGB(0.6 + R() * 0.2, 0.58 + R() * 0.2, 0.6 + R() * 0.2); mCliff.setColorAt(n, _c); n++;
+      n = sideN[side]++;
+      setM(W.iCliff[side], n, x, s * 0.2, z, R() * TAU, s, s * (1.3 + R() * 1.6), s * (0.8 + R() * 0.4));
+      _c.setRGB(0.6 + R() * 0.2, 0.58 + R() * 0.2, 0.6 + R() * 0.2); W.iCliff[side].setColorAt(n, _c);
     }
-    root.add(mRock, mCliff);
+    for (i = 0; i < 4; i++) W.iCliff[i].count = sideN[i];
 
-    var gPil = geoPillar(), mPil = W.iPil = inst(gPil, mStone, Math.max(1, pillars.length), true, true);
-    for (i = 0; i < pillars.length; i++) {
-      o = pillars[i]; var pv = o.v == null ? 0.5 : o.v;
-      setM(mPil, i, o.x, 0, o.y, o.rot || 0, o.r / 40, (o.h || 250) / 250 * (0.6 + 0.4 * pv), o.r / 40);
-      _c.setRGB(0.9 + pv * 0.2, 0.9 + pv * 0.18, 0.88 + pv * 0.16); mPil.setColorAt(i, _c);
-    }
-    mPil.count = pillars.length; root.add(mPil);
-
-    // ---- rampart at ±2000 (broken wall of big blocks, two courses)
-    var gBlock = geoBlock(), blocks = [], per = 44;
+    // ---- rampart just outside ±HALF (broken wall of big blocks, two courses), one mesh per side
+    var gBlock = geoBlock(), blocks = [[], [], [], []], per = Math.round(64 * HALF / 4000), nBlock = 0;
     for (var sd4 = 0; sd4 < 4; sd4++) for (i = 0; i < per; i++) {
-      var u = (i + 0.5) / per * 2 - 1, bw = (HALF * 2 + 160) / per * (0.96 + R() * 0.14), bh = 95 + R() * 120 + 70 * Math.max(0, Math.sin(i * 0.9 + sd4 * 2)), bd = 78 + R() * 36, off = HALF + 8 + bd / 2 + R() * 14;
+      var u = (i + 0.5) / per * 2 - 1, bw = (HALF * 2 + 160) / per * (0.96 + R() * 0.14), bh = 110 + R() * 135 + 80 * Math.max(0, Math.sin(i * 0.9 + sd4 * 2)), bd = 84 + R() * 40, off = HALF + 8 + bd / 2 + R() * 14;
       if (R() < 0.1) bh *= 0.35;
-      blocks.push([sd4, u * (HALF + 80), off, bw, bh, bd, 0, (R() - 0.5) * 0.07]);
-      if (R() < 0.55) blocks.push([sd4, u * (HALF + 80) + (R() - 0.5) * 30, off + 6 + R() * 10, bw * (0.55 + R() * 0.3), 50 + R() * 70, bd * 0.8, bh * 0.93, (R() - 0.5) * 0.22]);
-      if (R() < 0.3) blocks.push([sd4, u * (HALF + 80) + (R() - 0.5) * 60, off + bd * 0.9 + R() * 60, 50 + R() * 50, 30 + R() * 40, 50 + R() * 40, 0, R() * 3]);
+      blocks[sd4].push([sd4, u * (HALF + 80), off, bw, bh, bd, 0, (R() - 0.5) * 0.07]);
+      if (R() < 0.55) blocks[sd4].push([sd4, u * (HALF + 80) + (R() - 0.5) * 30, off + 6 + R() * 10, bw * (0.55 + R() * 0.3), 50 + R() * 70, bd * 0.8, bh * 0.93, (R() - 0.5) * 0.22]);
+      if (R() < 0.3) blocks[sd4].push([sd4, u * (HALF + 80) + (R() - 0.5) * 60, off + bd * 0.9 + R() * 60, 50 + R() * 50, 30 + R() * 40, 50 + R() * 40, 0, R() * 3]);
     }
-    var mBlock = W.iBlock = inst(gBlock, mStone, blocks.length, true, true);
-    for (i = 0; i < blocks.length; i++) {
-      var b = blocks[i]; x = b[0] === 0 ? b[1] : b[0] === 1 ? b[2] : b[0] === 2 ? -b[1] : -b[2]; z = b[0] === 0 ? -b[2] : b[0] === 1 ? b[1] : b[0] === 2 ? b[2] : -b[1];
-      setM(mBlock, i, x, b[6] - 4, z, (b[0] % 2 ? PI / 2 : 0) + b[7], b[3], b[4], b[5]);
-      s = 0.78 + R() * 0.34; _c.setRGB(s, s * 0.98, s * 0.95); mBlock.setColorAt(i, _c);
+    W.iBlock = [];
+    for (sd4 = 0; sd4 < 4; sd4++) {
+      var mBlock = sideInst(gBlock, mStone, blocks[sd4].length, sd4, true, true, 300); W.iBlock.push(mBlock);
+      for (i = 0; i < blocks[sd4].length; i++) {
+        var b = blocks[sd4][i]; x = b[0] === 0 ? b[1] : b[0] === 1 ? b[2] : b[0] === 2 ? -b[1] : -b[2]; z = b[0] === 0 ? -b[2] : b[0] === 1 ? b[1] : b[0] === 2 ? b[2] : -b[1];
+        setM(mBlock, i, x, b[6] - 4, z, (b[0] % 2 ? PI / 2 : 0) + b[7], b[3], b[4], b[5]);
+        s = 0.78 + R() * 0.34; _c.setRGB(s, s * 0.98, s * 0.95); mBlock.setColorAt(i, _c);
+      }
+      mBlock.count = blocks[sd4].length; nBlock += blocks[sd4].length;
     }
-    root.add(mBlock);
 
     mark('obst');
-    // ---- far tree line + mountain silhouettes
-    var nFar = W.farN = 620, gFar = geoFarTree(), mFar = W.iFar = inst(gFar, new T3.MeshLambertMaterial({ vertexColors: true, side: T3.DoubleSide }), nFar, false, false);
+    // ---- far tree line (one mesh per side) + mountain silhouettes (a backdrop that follows the camera, like the sky)
+    var nFar = W.farN = Math.round(800 * HALF / 4000 / 4) * 4, gFar = geoFarTree(), mFarMat = new T3.MeshLambertMaterial({ vertexColors: true, side: T3.DoubleSide });
+    W.iFar = [0, 1, 2, 3].map(function (sd) { return sideInst(gFar, mFarMat, nFar / 4, sd, false, false, 2200); });
+    sideN = [0, 0, 0, 0];
     for (i = 0; i < nFar; i++) {
-      var sf = i % 4, tf = R() * 2 - 1; d = HALF + 330 + Math.pow(R(), 1.4) * 1700; s = 300 + R() * 260;
+      var sf = i % 4, tf = R() * 2 - 1; d = HALF + 340 + Math.pow(R(), 1.4) * 1700; s = 300 + R() * 260;
       x = sf === 0 ? tf * (d + 100) : sf === 1 ? d : sf === 2 ? tf * (d + 100) : -d; z = sf === 0 ? -d : sf === 1 ? tf * (d + 100) : sf === 2 ? d : tf * (d + 100);
-      setM(mFar, i, x, -6, z, R() * TAU, s * (0.9 + R() * 0.5), s, s * (0.9 + R() * 0.5));
-      s = 0.75 + R() * 0.4; _c.setRGB(s, s, s * 0.95); mFar.setColorAt(i, _c);
+      n = sideN[sf]++;
+      setM(W.iFar[sf], n, x, -6, z, R() * TAU, s * (0.9 + R() * 0.5), s, s * (0.9 + R() * 0.5));
+      s = 0.75 + R() * 0.4; _c.setRGB(s, s, s * 0.95); W.iFar[sf].setColorAt(n, _c);
     }
-    root.add(mFar);
     var mp = [], fogC = lin(FOG_OUT), pkA = lin(0x56506a), pkB = lin(0x655c70);      // pre-linearised: the material is not tone mapped
-    for (i = 0; i < 34; i++) {
-      a = i / 34 * TAU + R() * 0.12; d = 5200 + R() * 1700; var mh = 900 + R() * 1500, mw = 900 + R() * 900, cg = new T3.ConeGeometry(1, 1, 7, 3).toNonIndexed();
+    for (i = 0; i < 40; i++) {
+      a = i / 40 * TAU + R() * 0.12; d = 8300 + R() * 2200; var mh = 1100 + R() * 1900, mw = 1500 + R() * 1400, cg = new T3.ConeGeometry(1, 1, 7, 3).toNonIndexed();
       displace(cg, 0.22, i * 3.1, 2.2);
-      mp.push({ g: cg, m: mat4(Math.cos(a) * d, mh * 0.5 - 60, Math.sin(a) * d, R() * TAU, 0, 0, mw, mh, mw), c: fogC, c2: i % 3 ? pkA : pkB });
+      mp.push({ d: d, g: cg, m: mat4(Math.cos(a) * d, mh * 0.5 - 60, Math.sin(a) * d, R() * TAU, 0, 0, mw, mh, mw), c: fogC, c2: i % 3 ? pkA : pkB });
     }
-    W.mount = new T3.Mesh(merged(mp), new T3.MeshBasicMaterial({ vertexColors: true, fog: false, toneMapped: false })); W.mount.frustumCulled = false; root.add(W.mount);
+    mp.sort(function (p1, p2) { return p2.d - p1.d; });          // drawn back to front without depth
+    W.mount = new T3.Mesh(merged(mp), new T3.MeshBasicMaterial({ vertexColors: true, fog: false, toneMapped: false, depthTest: false, depthWrite: false }));
+    W.mount.frustumCulled = false; W.mount.renderOrder = -9; root.add(W.mount);
 
     mark('far');
-    // ---- dressing (never taller than ~22 units, nothing solid)
-    function clear(px, pz, pad) {
-      if (px * px + pz * pz < 250 * 250) return false;
-      for (var k = 0; k < obs.length; k++) { var ob = obs[k], dx = ob.x - px, dz = ob.y - pz, rr2 = ob.r + pad; if (dx * dx + dz * dz < rr2 * rr2) return false; }
-      return true;
-    }
-    var nl = lattice(77);
-    var mTuftMat = new T3.MeshLambertMaterial({ vertexColors: true, side: T3.DoubleSide });
-    function upN(sh) { sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\n normal = normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz);'); }
-    W.uTime = { value: 0 };
-    mTuftMat.onBeforeCompile = function (sh) {
-      sh.uniforms.uTime = W.uTime; upN(sh);
-      sh.vertexShader = 'uniform float uTime;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n#ifdef USE_INSTANCING\n float ph = instanceMatrix[3][0] * 0.021 + instanceMatrix[3][2] * 0.017; transformed.x += (sin(uTime * 1.9 + ph) + 0.5 * sin(uTime * 3.7 + ph * 1.7)) * position.y * 0.13;\n#endif');
-    };
-    var NT = W.tuftMax = 11000, mTuft = W.iTuft = inst(geoTuft(), mTuftMat, NT, false, true), tries = 0;
+    // ---- dressing (never taller than ~22 units, nothing solid): one wrapped tile per type, drawn around the focus only
+    var nl = lattice(77), L = DRESS_L;
+    W.uTime = { value: 0 }; W.uCtr = { value: new T3.Vector2(0, 0) };
+    var DU = { uTime: W.uTime, uCtr: W.uCtr, uMacro: { value: tMacro } };
+    var mTuftMat = wrapMat(new T3.MeshLambertMaterial({ vertexColors: true, side: T3.DoubleSide }), DU, 0.42, 0.5, true, true);
+    var NT = W.tuftMax = 9000, mTuft = W.iTuft = inst(geoTuft(), mTuftMat, NT, false, true), tries = 0;
     n = 0;
     while (n < NT && tries++ < NT * 6) {
-      x = (R() * 2 - 1) * (HALF + 150); z = (R() * 2 - 1) * (HALF + 150);
-      var dens = fbm(nl, x / 260 + 20, z / 260 + 20);
+      x = R() * L; z = R() * L;
+      var dens = fbm(nl, x / L * 8 + 20, z / L * 8 + 20);
       if (R() > sstep(0.3, 0.6, dens) + 0.12) continue;
-      if (Math.abs(x) < HALF && Math.abs(z) < HALF && (!clear(x, z, 6) || pathDist(paths, x, z) < 40)) continue;
       s = 0.7 + R() * 0.6; setM(mTuft, n, x, 0, z, R() * TAU, s, s * (0.8 + R() * 0.45), s);
       var dry = R() < 0.25 ? 1 : 0; _c.setRGB(0.8 + R() * 0.35 + dry * 0.45, 0.85 + R() * 0.3 + dry * 0.1, 0.7 + R() * 0.3 - dry * 0.25); mTuft.setColorAt(n, _c); n++;
     }
     W.tuftN = n; mTuft.count = n; root.add(mTuft);
 
-    var NS = 800, mPeb = W.iPeb = inst(geoPebble(), mStone, NS, false, true);
+    var NS = W.pebN = 900, mPeb = W.iPeb = inst(geoPebble(), wrapMat(matStone(tNoise), DU, 2, 2, false, false), NS, false, true);
     for (i = 0; i < NS; i++) {
-      do { x = (R() * 2 - 1) * (HALF + 100); z = (R() * 2 - 1) * (HALF + 100); } while (!clear(x, z, -10) && Math.abs(x) < HALF && Math.abs(z) < HALF && false);
-      if (i < 260 && obs.length) { o = obs[(R() * obs.length) | 0]; a = R() * TAU; d = o.r + 8 + R() * 60; x = o.x + Math.cos(a) * d; z = o.y + Math.sin(a) * d; }
+      x = R() * L; z = R() * L;
       s = 3.5 + R() * R() * 9; setM(mPeb, i, x, s * 0.2, z, R() * TAU, s * (1 + R() * 0.5), s * 0.62, s);
       s = 0.75 + R() * 0.35; _c.setRGB(s, s, s); mPeb.setColorAt(i, _c);
     }
     root.add(mPeb);
 
-    var NF = W.flowMax = 1400, mFlowMat = new T3.MeshLambertMaterial({ vertexColors: true, side: T3.DoubleSide }), mFlow = W.iFlow = inst(geoFlower(), mFlowMat, NF, false, false);
-    mFlowMat.onBeforeCompile = upN;
+    var NF = W.flowMax = 1500, mFlowMat = wrapMat(new T3.MeshLambertMaterial({ vertexColors: true, side: T3.DoubleSide }), DU, 0.3, 0.4, false, true), mFlow = W.iFlow = inst(geoFlower(), mFlowMat, NF, false, false);
     var FC = [0xfff1c4, 0xffd24a, 0xc98bff, 0xff7a5c, 0x9fd0ff, 0xffffff]; n = 0; tries = 0;
     while (n < NF && tries++ < 4000) {
-      var cx = (R() * 2 - 1) * (HALF - 40), cz = (R() * 2 - 1) * (HALF - 40), fcol = lin(FC[(R() * FC.length) | 0]), cn = 5 + (R() * 9 | 0);
-      if (pathDist(paths, cx, cz) < 60) continue;
+      var cx = R() * L, cz = R() * L, fcol = lin(FC[(R() * FC.length) | 0]), cn = 5 + (R() * 9 | 0);
       for (j = 0; j < cn && n < NF; j++) {
-        a = R() * TAU; d = R() * 46; x = cx + Math.cos(a) * d; z = cz + Math.sin(a) * d; if (!clear(x, z, 8)) continue;
+        a = R() * TAU; d = R() * 46; x = cx + Math.cos(a) * d; z = cz + Math.sin(a) * d;
         s = 0.8 + R() * 0.7; setM(mFlow, n, x, 0, z, R() * TAU, s, s, s); mFlow.setColorAt(n, fcol); n++;
       }
     }
     W.flowN = n; mFlow.count = n; root.add(mFlow);
 
-    var NB = 46, mBone = W.iBone = inst(geoBones(), new T3.MeshStandardMaterial({ vertexColors: true, roughness: 0.8 }), NB, false, true); n = 0; tries = 0;
-    while (n < NB && tries++ < 2000) { x = (R() * 2 - 1) * (HALF - 60); z = (R() * 2 - 1) * (HALF - 60); if (!clear(x, z, 40)) continue; s = 0.8 + R() * 0.5; setM(mBone, n, x, 0, z, R() * TAU, s, s, s); n++; }
-    mBone.count = n; root.add(mBone);
+    var NB = 14, mBone = W.iBone = inst(geoBones(), wrapMat(new T3.MeshStandardMaterial({ vertexColors: true, roughness: 0.8 }), DU, 0.2, 0.25, false, false), NB, false, true);
+    for (n = 0; n < NB; n++) { x = R() * L; z = R() * L; s = 0.8 + R() * 0.5; setM(mBone, n, x, 0, z, R() * TAU, s, s, s); _c.setRGB(1, 1, 1); mBone.setColorAt(n, _c); }
+    mBone.count = NB; root.add(mBone);
 
     mark('dress');
     // ---- the Ashstorm wall
-    var sg = new T3.CylinderGeometry(1, 1, 1, 128, 6, true); sg.translate(0, 0.5, 0);
+    var sg = new T3.CylinderGeometry(1, 1, 1, 192, 6, true); sg.translate(0, 0.5, 0);
     W.storm = new T3.Mesh(sg, matStorm()); W.storm.frustumCulled = false; W.storm.visible = false; W.storm.renderOrder = 6; root.add(W.storm);
-    var rp = [], rs = [], ri = [], RS = 160;
+    var rp = [], rs = [], ri = [], RS = 256;
     for (i = 0; i <= RS; i++) { a = i / RS * TAU; rp.push(Math.cos(a), 0, Math.sin(a), Math.cos(a), 0, Math.sin(a)); rs.push(0, 1); if (i < RS) ri.push(i * 2, i * 2 + 1, i * 2 + 2, i * 2 + 1, i * 2 + 3, i * 2 + 2); }
     var rg = new T3.BufferGeometry(); rg.setAttribute('position', new T3.Float32BufferAttribute(rp, 3)); rg.setAttribute('side', new T3.Float32BufferAttribute(rs, 1)); rg.setIndex(ri);
     W.ring = new T3.Mesh(rg, matStormRing()); W.ring.frustumCulled = false; W.ring.visible = false; W.ring.position.y = 1.6; W.ring.renderOrder = 5; root.add(W.ring);
 
     // ---- loot orbs + chest glows (pooled, instanced)
-    var NL = 64, NG = 80;
-    W.iGem = inst(new T3.OctahedronGeometry(1, 0), matGem(), NL, false, false);
-    W.iDisc = inst(new T3.PlaneGeometry(2, 2).rotateX(-PI / 2), matGlow(0), NG, false, false); W.iDisc.material.polygonOffset = true; W.iDisc.material.polygonOffsetFactor = -3; W.iDisc.material.polygonOffsetUnits = -3;
+    W.iGem = inst(new T3.OctahedronGeometry(1, 0), matGem(), NLOOT, false, false);
+    W.iDisc = inst(new T3.PlaneGeometry(2, 2).rotateX(-PI / 2), matGlow(0), NGLOW, false, false); W.iDisc.material.polygonOffset = true; W.iDisc.material.polygonOffsetFactor = -3; W.iDisc.material.polygonOffsetUnits = -3;
     var bg1 = new T3.PlaneGeometry(1, 1).translate(0, 0.5, 0), bg2 = bg1.clone().rotateY(PI / 2);
-    W.iBeam = inst(merged([{ g: bg1, c: 0xffffff }, { g: bg2, c: 0xffffff }]), matGlow(1), NG, false, false);
+    W.iBeam = inst(merged([{ g: bg1, c: 0xffffff }, { g: bg2, c: 0xffffff }]), matGlow(1), NGLOW, false, false);
     [W.iGem, W.iDisc, W.iBeam].forEach(function (m) { _c.setRGB(1, 1, 1); m.setColorAt(0, _c); m.count = 0; m.visible = false; m.renderOrder = 4; root.add(m); });
     W.tierCol = {}; for (var tk in TIERS) W.tierCol[tk] = lin(TIERS[tk][0]);
 
     // ---- chests (wooden / gilded × body / lid)
-    var cw = geoChest(false), cgd = geoChest(true);
-    var mWood = new T3.MeshStandardMaterial({ vertexColors: true, roughness: 0.75, metalness: 0.05, side: T3.DoubleSide });
-    var mGold = new T3.MeshStandardMaterial({ vertexColors: true, roughness: 0.4, metalness: 0.1, emissive: lin(0x6a4200), emissiveIntensity: 0.55, side: T3.DoubleSide });
-    W.chest = { wb: inst(cw.body, mWood, 40, true, true), wl: inst(cw.lid, mWood, 40, true, true), gb: inst(cgd.body, mGold, 40, true, true), gl: inst(cgd.lid, mGold, 40, true, true) };
-    for (var ck in W.chest) { _c.setRGB(1, 1, 1); W.chest[ck].setColorAt(0, _c); W.chest[ck].count = 0; W.chest[ck].visible = false; root.add(W.chest[ck]); }
+    var CM = {
+      w: new T3.MeshStandardMaterial({ vertexColors: true, roughness: 0.75, metalness: 0.05, side: T3.DoubleSide }),
+      i: new T3.MeshStandardMaterial({ vertexColors: true, roughness: 0.42, metalness: 0.2, emissive: lin(0x12305a), emissiveIntensity: 0.35, side: T3.DoubleSide }),
+      g: new T3.MeshStandardMaterial({ vertexColors: true, roughness: 0.4, metalness: 0.1, emissive: lin(0x6a4200), emissiveIntensity: 0.55, side: T3.DoubleSide }),
+      r: new T3.MeshStandardMaterial({ vertexColors: true, roughness: 0.3, metalness: 0.05, emissive: lin(0x7a6248), emissiveIntensity: 0.75, side: T3.DoubleSide })
+    };
+    W.chest = {};
+    ['wooden', 'iron', 'gilded', 'radiant'].forEach(function (kd) {
+      var cgk = geoChest(kd), key = CHK[kd].k;
+      W.chest[key + 'b'] = inst(cgk.body, CM[key], NCHEST, true, true); W.chest[key + 'l'] = inst(cgk.lid, CM[key], NCHEST, true, true);
+    });
+    for (var ck in W.chest) { _c.setRGB(1, 1, 1); W.chest[ck].setColorAt(0, _c); W.chest[ck].count = 0; W.chest[ck].visible = false; root.add(W.chest[ck]); W.casters.push(W.chest[ck]); }
+    W.iRune = inst(new T3.PlaneGeometry(2, 2).rotateX(-PI / 2), matRune(), NCHEST, false, false); _c.setRGB(1, 1, 1); W.iRune.setColorAt(0, _c); W.iRune.count = 0; W.iRune.visible = false; W.iRune.renderOrder = 4; root.add(W.iRune);
+    W.cRad = lin(0xffe2a8); W.cStreak = lin(0xfff2d8);
 
-    W.casters = [mTrunk, mTier, mRock, mPil, mBlock, W.chest.wb, W.chest.wl, W.chest.gb, W.chest.gl];
-    W.tri = { trunk: tris(gTrunk), tier: tris(gTier), rock: tris(gRock), pillar: tris(gPil), block: tris(gBlock) * blocks.length, tuft: 7, far: tris(gFar) };
+    W.counts = { blocks: nBlock, cliffs: nCliff, chunkMeshes: W.casters.length - 12 };
     W.center = new T3.Vector3(); W.fwd = new T3.Vector3();
     A.setQuality(opts.quality == null ? 2 : opts.quality);
     updateShadow(null, null);
+    mark('total');
   };
 
   A.setQuality = function (q) {
@@ -749,10 +865,10 @@
     W.sun.castShadow = sh;
     if (W.sun.shadow.mapSize.x !== size) { W.sun.shadow.mapSize.set(size, size); if (W.sun.shadow.map) { W.sun.shadow.map.dispose(); W.sun.shadow.map = null; } }
     for (i = 0; i < W.casters.length; i++) W.casters[i].castShadow = sh;
-    W.iTuft.count = Math.min(W.tuftN, q === 2 ? W.tuftMax : q === 1 ? 6500 : 2500);
-    W.iFlow.count = Math.min(W.flowN, q === 0 ? 500 : 1400);
-    W.iFar.count = q === 0 ? 300 : W.farN;
-    W.iPeb.count = q === 0 ? 400 : 800;
+    W.iTuft.count = Math.min(W.tuftN, q === 2 ? W.tuftMax : q === 1 ? 6000 : 2500);
+    W.iFlow.count = Math.min(W.flowN, q === 0 ? 500 : W.flowMax);
+    for (i = 0; i < 4; i++) { W.iFar[i].count = q === 0 ? W.farN / 8 : W.farN / 4; W.iCliff[i].visible = true; }
+    W.iPeb.count = q === 0 ? 400 : W.pebN;
     W.iBone.visible = true;
     W.shHalf = 0;
   };
@@ -780,7 +896,7 @@
   function hideDyn() {
     if (!W) return;
     W.storm.visible = W.ring.visible = false; W.mGround.userData.U.uStorm.value.w = 0;
-    W.iGem.visible = W.iDisc.visible = W.iBeam.visible = false; W.iGem.count = W.iDisc.count = W.iBeam.count = 0;
+    W.iGem.visible = W.iDisc.visible = W.iBeam.visible = W.iRune.visible = false; W.iGem.count = W.iDisc.count = W.iBeam.count = W.iRune.count = 0;
     for (var k in W.chest) { W.chest[k].visible = false; W.chest[k].count = 0; }
   }
   function flush(m, n) { m.count = n; m.visible = n > 0; if (n > 0) { m.instanceMatrix.needsUpdate = true; if (m.instanceColor) m.instanceColor.needsUpdate = true; } }
@@ -790,8 +906,9 @@
     try {
       t = +t || 0;
       W.uTime.value = t; W.sky.material.uniforms.uTime.value = t;
-      if (camera) W.sky.position.copy(camera.position);
+      if (camera) { W.sky.position.copy(camera.position); W.mount.position.set(camera.position.x, Math.max(0, camera.position.y - 150) * 0.7, camera.position.z); }
       updateShadow(camera || null, focus || null);
+      W.uCtr.value.set(W.center.x, W.center.z);            // the dressing tile wraps around the shadow centre (= focus)
 
       var spoils = !!(S && S.mode === 'spoils');
       // ---- storm
@@ -799,12 +916,12 @@
       if (st && isFinite(st.r) && isFinite(st.x) && isFinite(st.y)) {
         var r = Math.max(0.5, st.r);
         W.storm.visible = W.ring.visible = true;
-        W.storm.position.set(st.x, 0, st.y); W.storm.scale.set(r, STORM_H, r);
+        W.storm.position.set(st.x, 0, st.y); W.storm.scale.set(r, STORM_H + Math.min(r, 6000) * 0.1, r);
         W.storm.material.uniforms.uTime.value = t;
         var cdx = camera ? camera.position.x - st.x : 0, cdz = camera ? camera.position.z - st.y : 0, inside = cdx * cdx + cdz * cdz < r * r;
         var ug = W.storm.material.uniforms.uGain; ug.value += ((inside ? 0.42 : 1) - ug.value) * Math.min(1, (dt || 0.016) * 3);
         W.ring.position.set(st.x, 1.6, st.y); W.ring.material.uniforms.uR.value = r; W.ring.material.uniforms.uTime.value = t;
-        W.ring.material.uniforms.uW.value = Math.min(90, 30 + r * 0.5);
+        W.ring.material.uniforms.uW.value = Math.min(90, 30 + r * 0.5) * (1 + (camera ? clamp((camera.position.y - 450) / 500, 0, 2.5) : 0));      // wider from the air so the drop can read it
         us.set(st.x, st.y, r, 1);
       } else { W.storm.visible = W.ring.visible = false; us.w = 0; }
 
@@ -812,7 +929,7 @@
       var nG = 0, nD = 0, nB = 0, i, L, col, ti, pop, bl, ph, k, gem = W.iGem, disc = W.iDisc, beam = W.iBeam;
       var loot = S && S.loot;
       if (loot && loot.length) {
-        for (i = 0; i < loot.length && nG < 64; i++) {
+        for (i = 0; i < loot.length && nG < NLOOT && nD < NGLOW && nB < NGLOW; i++) {
           L = loot[i]; if (!L || !isFinite(L.x) || !isFinite(L.y)) continue;
           ti = TIERS[L.tier] ? TIERS[L.tier][1] : 0; col = W.tierCol[L.tier] || W.tierCol.common;
           pop = clamp((L.t || 0) / 0.4, 0, 1); k = pop - 1; pop = 1 + 2.7 * k * k * k + 1.7 * k * k;        // ease-out-back
@@ -825,29 +942,45 @@
           setM(beam, nB, L.x, 2, L.y, ph, BEAM_W[ti] * pop, BEAM_H[ti] * pop, BEAM_W[ti] * pop); _c.copy(col).multiplyScalar(bl * BEAM_I[ti]); beam.setColorAt(nB, _c); nB++;
         }
       }
-      // ---- chests
-      var ch = S && S.chests, cn = { wb: 0, wl: 0, gb: 0, gl: 0 }, C = W.chest;
+      // ---- chests (4 kinds; arrival animation while S.t - bornT < 1.2)
+      var ch = S && S.chests, cn = {}, C = W.chest, rune = W.iRune, nR = 0, ck;
+      for (ck in C) cn[ck] = 0;
       if (ch && ch.length) {
-        for (i = 0; i < ch.length && i < 40; i++) {
+        var now = +S.t, FALL = 0.55;
+        for (i = 0; i < ch.length; i++) {
           var c = ch[i]; if (!c || !isFinite(c.x) || !isFinite(c.y)) continue;
-          var gold = c.kind === 'gilded', bm = gold ? C.gb : C.wb, lm = gold ? C.gl : C.wl, bi = gold ? cn.gb++ : cn.wb++, ry = -(c.rot || 0) + PI / 2, op = 0;
-          if (gold) cn.gl++; else cn.wl++;
-          if (c.open) { op = (c.openT != null && S.t != null) ? clamp((S.t - c.openT) / 0.4, 0, 1) : 1; op = 1 - (1 - op) * (1 - op); }
-          setM(bm, bi, c.x, 0, c.y, ry, 1, 1, 1);
-          _q.setFromAxisAngle(_ax, ry); _p.set(c.x, 0, c.y); _s.set(1, 1, 1); _m.compose(_p, _q, _s);
+          var K = (typeof c.kind === 'string' && CHK.hasOwnProperty(c.kind)) ? CHK[c.kind] : CHK.wooden, bm = C[K.k + 'b'], lm = C[K.k + 'l'], bi = cn[K.k + 'b'];
+          if (bi >= NCHEST) continue;
+          cn[K.k + 'b']++; cn[K.k + 'l']++;
+          var ry = -(+c.rot || 0) + PI / 2, op = 0, cy = 0, sx = K.s, sy = K.s, glow = 1, age = (c.bornT > 0 && isFinite(now)) ? now - c.bornT : 9, u;
+          col = K.tier ? W.tierCol[K.tier] : null; ph = (+c.id || i) * 2.1;
+          if (age >= 0 && age < 1.2) {
+            if (age < FALL) {                    // falling with a light streak
+              u = age / FALL; cy = 300 * (1 - u * u); glow = 0;
+              if (nB < NGLOW) { setM(beam, nB, c.x, cy + 10, c.y, ph, 9 + K.bw * 0.3, 90 + 230 * u * (1 - u * 0.6), 9 + K.bw * 0.3); _c.copy(col || W.cStreak).lerp(W.cStreak, 0.5).multiplyScalar(0.9); beam.setColorAt(nB, _c); nB++; }
+            } else {                             // squash, flash ring, settle
+              u = (age - FALL) / (1.2 - FALL); k = Math.sin(Math.min(1, u * 2.4) * PI) * (1 - u) * 0.34; sy = K.s * (1 - k); sx = K.s * (1 + k * 0.6); glow = u;
+              if (nR < NCHEST) { dr = (34 + 150 * (1 - (1 - u) * (1 - u))) * K.s; setM(rune, nR, c.x, 1.5, c.y, ph, dr, 1, dr); _c.copy(col || W.cStreak).lerp(W.cStreak, 0.4).multiplyScalar(1.5 * (1 - u) * (1 - u)); rune.setColorAt(nR, _c); nR++; }
+              if (nD < NGLOW) { dr = 70 * K.s; setM(disc, nD, c.x, 1.4, c.y, 0, dr, 1, dr); _c.copy(col || W.cStreak).lerp(W.cStreak, 0.5).multiplyScalar(1.3 * (1 - u) * (1 - u)); disc.setColorAt(nD, _c); nD++; }
+            }
+          }
+          if (c.open) { op = (c.openT != null && isFinite(now)) ? clamp((now - c.openT) / 0.4, 0, 1) : 1; op = 1 - (1 - op) * (1 - op); }
+          _q.setFromAxisAngle(_ax, ry); _p.set(c.x, cy, c.y); _s.set(sx, sy, sx); _m.compose(_p, _q, _s); bm.setMatrixAt(bi, _m);
           _m2.makeTranslation(0, 18.4, -13); _m3.makeRotationX(-1.95 * op); _m.multiply(_m2).multiply(_m3); lm.setMatrixAt(bi, _m);
           var dim = 1 - op * 0.5; _c.setRGB(dim, dim, dim); bm.setColorAt(bi, _c); lm.setColorAt(bi, _c);
-          if (gold && !c.open && nD < 80 && nB < 80) {
-            ph = (c.id || i) * 2.1; col = W.tierCol.legendary;
-            setM(disc, nD, c.x, 1.3, c.y, 0, 62 + 5 * Math.sin(t * 2.4 + ph), 1, 62 + 5 * Math.sin(t * 2.4 + ph)); _c.copy(col).multiplyScalar(0.85); disc.setColorAt(nD, _c); nD++;
-            setM(beam, nB, c.x, 20, c.y, ph, 22, 190, 22); _c.copy(col).multiplyScalar(0.75); beam.setColorAt(nB, _c); nB++;
-          } else if (!gold && !c.open && nD < 80) {
-            setM(disc, nD, c.x, 1.3, c.y, 0, 44, 1, 44); _c.setRGB(0.5, 0.36, 0.16); disc.setColorAt(nD, _c); nD++;
+          if (col && !c.open && glow > 0) {
+            var pu = K.rune ? 0.82 + 0.18 * Math.sin(t * 3.1 + ph) : 1, wob2 = 5 * Math.sin(t * 2.4 + ph);
+            if (nD < NGLOW) { dr = K.disc + (K.rune || K.k === 'g' ? wob2 : 0); setM(disc, nD, c.x, 1.3, c.y, 0, dr, 1, dr); _c.copy(col).multiplyScalar(K.dI * glow * pu); disc.setColorAt(nD, _c); nD++; }
+            if (nB < NGLOW) { setM(beam, nB, c.x, 20 * K.s, c.y, ph, K.bw, K.bh * (0.4 + 0.6 * glow), K.bw); if (K.rune) _c.copy(col).lerp(W.cRad, 0.45); else _c.copy(col); _c.multiplyScalar(K.bI * glow * pu); beam.setColorAt(nB, _c); nB++; }
+            if (K.rune) {
+              if (nR < NCHEST) { setM(rune, nR, c.x, 1.5, c.y, t * 0.35 + ph, 132, 1, 132); _c.copy(col).lerp(W.tierCol.epic, 0.35 + 0.25 * Math.sin(t * 1.3 + ph)).multiplyScalar(0.8 * glow * pu); rune.setColorAt(nR, _c); nR++; }
+              if (nD < NGLOW) { setM(disc, nD, c.x, 1.35, c.y, 0, 62, 1, 62); _c.copy(W.tierCol.epic).multiplyScalar(0.7 * glow * pu); disc.setColorAt(nD, _c); nD++; }
+            }
           }
         }
       }
-      flush(gem, nG); flush(disc, nD); flush(beam, nB);
-      flush(C.wb, cn.wb); flush(C.wl, cn.wl); flush(C.gb, cn.gb); flush(C.gl, cn.gl);
+      flush(gem, nG); flush(disc, nD); flush(beam, nB); flush(rune, nR);
+      for (ck in C) flush(C[ck], cn[ck]);
     } catch (e) {
       if (!W.warned) { W.warned = true; if (window.console) console.warn('[arena-wilds] update failed', e); }
       try { hideDyn(); } catch (e2) { }
@@ -862,17 +995,18 @@
 
   A.stats = function () {
     if (!W) return { built: false };
-    return { built: true, quality: W.q, obstacles: W.obs.length, trees: W.trees.length, rocks: W.rocks.length, pillars: W.pillars.length, tufts: W.iTuft.count, flowers: W.iFlow.count, prof: W.prof, farTrees: W.iFar.count, shadowHalf: W.shHalf, loot: W.iGem.count, chests: W.chest.wb.count + W.chest.gb.count, storm: W.storm.visible };
+    return { built: true, quality: W.q, obstacles: W.obs.length, trees: W.trees.length, rocks: W.rocks.length, pillars: W.pillars.length, tufts: W.iTuft.count, flowers: W.iFlow.count, prof: W.prof, farTrees: W.iFar[0].count * 4, half: W.half, counts: W.counts, shadowHalf: W.shHalf, loot: W.iGem.count, chests: W.chest.wb.count + W.chest.ib.count + W.chest.gb.count + W.chest.rb.count, storm: W.storm.visible };
   };
 
   /* test hook: how far every obstacle's visual is from its collider (position, and footprint radius) */
   A.verify = function () {
     if (!W) return null;
     var m = new T3.Matrix4(), p = new T3.Vector3(), q = new T3.Quaternion(), s = new T3.Vector3(), maxPos = 0, maxR = 0, n = 0, i, o;
-    function chk(mesh, idx, ob, rVis) { mesh.getMatrixAt(idx, m); m.decompose(p, q, s); maxPos = Math.max(maxPos, Math.abs(p.x - ob.x), Math.abs(p.z - ob.y)); maxR = Math.max(maxR, Math.abs(rVis(s) - ob.r)); n++; }
-    for (i = 0; i < W.trees.length; i++) chk(W.iTrunk, i, W.trees[i], function (sc) { return sc.x; });
-    for (i = 0; i < W.rocks.length; i++) chk(W.iRock, i * 3, W.rocks[i], function (sc) { return sc.x / 0.95; });
-    for (i = 0; i < W.pillars.length; i++) chk(W.iPil, i, W.pillars[i], function (sc) { return sc.x * 40; });
+    var RV = [function (sc) { return sc.x; }, function (sc) { return sc.x / 0.95; }, function (sc) { return sc.x * 40; }], seen = [];
+    for (i = 0; i < W.refs.length; i++) {
+      var rf = W.refs[i]; o = rf[2]; if (seen.indexOf(o) >= 0 || rf[1] >= rf[0].count) continue; seen.push(o);
+      rf[0].getMatrixAt(rf[1], m); m.decompose(p, q, s); maxPos = Math.max(maxPos, Math.abs(p.x - o.x), Math.abs(p.z - o.y)); maxR = Math.max(maxR, Math.abs(RV[rf[3]](s) - o.r)); n++;
+    }
     return { n: n, total: W.obs.length, maxPos: maxPos, maxR: maxR };
   };
 })();
