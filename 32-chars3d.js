@@ -2618,10 +2618,11 @@
     else if (hitTrig) big = 0.05;
     if (hitTrig && big === 0 && ud.stag <= 0) big = 0.04;
     if (big > 0 && !dead && ud.init) {
-      k = clamp(big * 42, 1.6, 5); hb = u.lastHitBy; w = 0; ha = 1;
+      var held = u.ccs && (u.ccs.stun || u.ccs.incap);      // held in place: a small shudder only, never the off-balance stagger
+      k = clamp(big * 42, 1.6, 5) * (held ? 0.3 : 1); hb = u.lastHitBy; w = 0; ha = 1;
       if (hb && hb !== u && typeof hb.x === 'number') { ha = Math.atan2(hb.y - (u.y || 0), hb.x - (u.x || 0)) - ud.yaw; w = sin(-ha); ha = cos(ha); }
       ud.fvx -= k * ha; ud.fvz += k * w; ud.hdx = w; ud.hdz = ha;
-      if (ud.stag <= 0.5) { ud.stag = 1; ud.stagA = clamp(big / 0.09, 0.4, 1.35); }
+      if (ud.stag <= 0.5 && !held) { ud.stag = 1; ud.stagA = clamp(big / 0.09, 0.4, 1.35); }
     }
     for (i = dt > 0.02 ? 2 : 1, k = dt / i; i > 0; i--) {
       ud.fvx += (-ud.fx * 130 - ud.fvx * 13) * k; ud.fx += ud.fvx * k;

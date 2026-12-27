@@ -425,7 +425,8 @@
       }
       removeAuras(tgt, function (x) { return x.def.breakOnDamage; }, false, true);
       tgt.flash = 1;
-      if (dealt > tgt.maxHp * 0.04 && tgt.animLock <= 0 && !tgt.cast) lockAnim(tgt, 'hit', 0.18);
+      // a stunned or imprisoned unit stays in its stun pose when struck (switching to the hit reaction made it look like the hit broke the stun)
+      if (dealt > tgt.maxHp * 0.04 && tgt.animLock <= 0 && !tgt.cast && !C.isCC(tgt)) lockAnim(tgt, 'hit', 0.18);
       sfx(crit ? 'crit' : 'hit', tgt, mine ? 0.9 : 0.5);
     }
     if (tgt.stealth) breakStealth(tgt);
