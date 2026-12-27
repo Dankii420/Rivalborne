@@ -638,6 +638,7 @@
       '.ac-stormw span{font-size:max(10px,.86em);letter-spacing:.2em;text-transform:uppercase;color:#ffb38a}',
       '@keyframes ac-stormw{from{box-shadow:0 0 .8em rgba(255,90,40,.35),inset 0 0 0 1px #000;filter:brightness(.92)}to{box-shadow:0 0 2.4em rgba(255,90,40,.85),inset 0 0 0 1px #000;filter:brightness(1.25)}}',
       '.ac-hud.ac-instorm .ac-ann{top:19.5vh}',
+      '.ac-prep-m{font-family:' + FONT_D + ';font-size:max(13px,1.5em);letter-spacing:.2em;text-transform:uppercase;color:#f3e2ae;text-shadow:0 1px 3px #000,0 0 .6em #000;margin:.2em 0 .25em}',
       '.ac-prep-h{font-size:max(11px,1.05em);letter-spacing:.08em;color:#e9dcb8;text-shadow:0 1px 2px #000,0 0 .5em #000}',
       '.ac-xp{height:.34em;margin-top:-.2em;background:#0b0a0e;border:1px solid #000;border-radius:.2em;box-shadow:0 0 0 1px rgba(201,162,74,.45);overflow:hidden}',
       '.ac-xp i{display:block;height:100%;transform-origin:0 50%;transform:scaleX(0);background:linear-gradient(90deg,#8a5cd0,#d9a8ff);transition:transform .25s}',
@@ -883,7 +884,9 @@
       ['Line of sight', '<b>Pillars and raised ground block</b> ranged attacks and heals. Step behind one to stop a big spell \u2014 or step out to land yours. A projectile already in the air still finds its target.'],
       ['Dampening', 'The longer a match runs, the weaker <b>healing and shields</b> become. No fight lasts forever: sooner or later somebody falls.'],
       ['Out of combat', 'Take <b>no damage for 6 seconds</b> and you leave combat. A Vanguard then regenerates <b>5% health every second</b>; a Shade slips back into <b>stealth</b>.'],
-      ['Arenas', 'Every match is fought in an arena <b>picked at random</b>. Some are flat; others have stairs and raised terraces to fight over.']
+      ['Arenas', 'Every match is fought in an arena <b>picked at random</b>. Some are flat; others drop hundreds of feet into gorges and sinkholes, with bridges, ramps and towers on several levels.'],
+      ['Cliffs, drops and bridges', 'A cliff <b>cannot be walked up</b>: use a ramp or a launcher. You can always <b>walk or jump off an edge</b> \u2014 or off the side of a <b>bridge</b> \u2014 and fall to whatever is below, unharmed. Bridges can be crossed on top or walked under. Higher or lower ground breaks line of sight, and melee cannot reach up or down a wall.'],
+      ['Arena devices', '<b>Launchers</b> (steam vents, wind lifts) throw you up a level, then recharge. <b>Rune gates</b> carry you to their twin across the arena. <b>Storm pylons</b> rise and sink: cover only while they are up. Inside <b>reeds</b> you cannot be targeted from range.']
     ]);
     var spl = spoilsHow();
     if (spl) howSec(modeName('spoils'), '12 fighters \u00B7 loot abilities \u00B7 last team standing', spl);
@@ -1894,6 +1897,11 @@
     el('div', 'ac-prep-l', prep, sp ? 'Dropping in\u2026' : 'The gates open in\u2026');
     H.prep = node(prep); H.prepN = node(el('div', 'ac-prep-n', prep)); H.prepAlt = false;
     if (sp) el('div', 'ac-prep-h', prep, 'Steer with WASD. Defeat creatures, open chests, walk over what they drop.');
+    else {                                                  // arena: name the map, and say what is special about it
+      var mp = G.map || {};
+      if (mp.name) el('div', 'ac-prep-m', prep, mp.name);
+      if (mp.blurb) el('div', 'ac-prep-h', prep, mp.blurb);
+    }
     H.fight = node(el('div', 'ac-fight', hudEl, 'FIGHT!'));
     H.annEl = el('div', 'ac-ann', hudEl);
     var ccw = el('div', 'ac-ccw', hudEl);

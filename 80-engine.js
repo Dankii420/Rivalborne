@@ -50,21 +50,24 @@
   function text(u, str, kind, mine, src) { emit('text', { x: u.x, y: u.y - 96, str: str, kind: kind, mine: !!mine, u: u, src: src || null }); }
 
   /* ---------- queries ---------- */
-  C.los = function (x1, y1, x2, y2) {
+  C.los = function (x1, y1, x2, y2, fz1, fz2) {            // fz1, fz2: feet heights of the two ends (optional; default: on the ground)
     var obs = G.obsSeg(x1, y1, x2, y2), dx = x2 - x1, dy = y2 - y1, len2 = dx * dx + dy * dy;
     for (var i = 0; i < obs.length; i++) {
-      var o = obs[i]; if (o.low) continue;                 // stumps and other low props stop your feet, not your eyes
+      var o = obs[i]; if (o.low || (o.riser && !G.solid(o))) continue;   // low props stop your feet, not your eyes; a sunken pylon blocks nothing
       var t = len2 > 0 ? ((o.x - x1) * dx + (o.y - y1) * dy) / len2 : 0;
       t = t < 0 ? 0 : t > 1 ? 1 : t;
       var px = x1 + dx * t - o.x, py = y1 + dy * t - o.y, r = o.r - 6;
       if (px * px + py * py < r * r) return false;
     }
     if (!G.map.flat) {   // raised ground between the two points blocks the line (eye height ≈ 58 above the feet)
-      var z1 = G.groundH(x1, y1) + 58, z2 = G.groundH(x2, y2) + 58;
-      for (i = 1; i < 10; i++) { var f = i / 10; if (G.groundH(x1 + dx * f, y1 + dy * f) > z1 + (z2 - z1) * f + 3) return false; }
+      var z1 = (fz1 == null ? G.groundH(x1, y1) : fz1) + 58, z2 = (fz2 == null ? G.groundH(x2, y2) : fz2) + 58;
+      var ns = G.map.cliffs ? Math.max(10, Math.min(48, Math.ceil(Math.sqrt(len2) / 22))) : 10;      // ledges are sharp: sample finely
+      for (i = 1; i < ns; i++) { var f = i / ns; if (G.groundH(x1 + dx * f, y1 + dy * f) > z1 + (z2 - z1) * f + 3) return false; }
+      if (G.map.brush && G.brushBlocks(x1, y1, x2, y2, fz1, fz2)) return false;      // reeds hide you from range
     }
     return true;
   };
+  C.reach = function (a, b) { return !G.map.cliffs || Math.abs((a.gz || 0) + (a.jz || 0) - (b.gz || 0) - (b.jz || 0)) < 72; };   // melee cannot hit up or down a tall ledge
   var REVEAL = 110;   // a stealthed enemy this close is spotted
   C.visible = function (viewer, u) {
     if (!u.stealth || !viewer || viewer.team === u.team) return true;
@@ -141,7 +144,8 @@
         var d = G.dist(u, t);
         if (d > ab.range + 4) return 'range';
         if (ab.minRange && d < ab.minRange) return 'tooclose';
-        if (ab.range > G.MELEE + 5 && !C.los(u.x, u.y, t.x, t.y)) return 'los';
+        if (ab.range > G.MELEE + 5 ? !C.los(u.x, u.y, t.x, t.y, u.z, t.z) : !C.reach(u, t)) return 'los';
+        if (G.map.cliffs && hasFx(ab, 'charge')) { var cz = G.walk(u.x, u.y, u.gz, t.x, t.y); if (cz === null || Math.abs(cz - t.gz) > 30) return 'los'; }        // cannot charge up a ledge
       }
     } else if (ab.target === 'ground') {
       if (!point) return 'notarget';
@@ -267,11 +271,30 @@
     applyFx(u, ab, ab.fx, 0, t, point, ctx);
   }
 
+  /* map devices: a launcher throws you to its landing point; a rune gate sends you to its twin. Both then recharge. */
+  function useDevice(u) {
+    var d = G.deviceAt(u.x, u.y, u.gz), key, x0 = u.x, y0 = u.y; if (!d) return;
+    key = G.devKey(d); if (S.dev[key] > S.time) return;
+    if (u.cast) stopCast(u, false);
+    if (d.to != null) {                                    // rune gate
+      var o = G.map.gates[d.to];
+      S.dev[key] = S.dev[G.devKey(o)] = S.time + d.cd; S.devN++;
+      u.x = o.x + o.ox; u.y = o.y + o.oy; u.jz = 0; u.vz = 0; u.gz = G.surfH(u.x, u.y, G.devZ(o)); u.z = u.gz; u.tp++; u.devT = S.t + 1;
+      emit('blink', { u: u, ab: 'rune_gate', x0: x0, y0: y0, x1: u.x, y1: u.y }); emit('device', { id: key, u: u, x: x0, y: y0 }); sfx('gate', u, 0.6);
+    } else {                                               // launcher
+      S.dev[key] = S.time + d.cd; S.devN++;
+      var z1 = d.tz != null ? d.tz : G.groundH(d.tx, d.ty), dl = G.dist2(d.x, d.y, d.tx, d.ty);
+      u.dash = { x0: u.x, y0: u.y, x1: d.tx, y1: d.ty, t: 0, dur: d.dur || Math.max(0.7, dl / 300), kind: 'launch', onEnd: null, z0: u.gz, z1: z1, az: u.gz, arc: d.arc || 110 };
+      u.devT = S.t + 1;
+      emit('device', { id: key, u: u, x: d.x, y: d.y }); sfx('jump', u, 0.9);
+    }
+  }
+
   function inPillar(x, y, pad) {
     var obs = G.obsAt(x, y);
     for (var i = 0; i < obs.length; i++) {
       var dx = x - obs[i].x, dy = y - obs[i].y, r = obs[i].r + pad;
-      if (dx * dx + dy * dy < r * r) return true;
+      if (dx * dx + dy * dy < r * r && G.solid(obs[i])) return true;
     }
     return false;
   }
@@ -279,7 +302,7 @@
     var l = Math.sqrt(dx * dx + dy * dy) || 1; dx /= l; dy /= l;
     for (var d = dist; d > 0; d -= 16) {
       var x = u.x + dx * d, y = u.y + dy * d;
-      if (G.inArena(x, y, G.UNIT_R + 6) && !inPillar(x, y, G.UNIT_R + 4)) return { x: x, y: y };
+      if (G.inArena(x, y, G.UNIT_R + 6) && !inPillar(x, y, G.UNIT_R + 4) && (!G.map.cliffs || G.groundH(x, y) <= u.z + 75)) return { x: x, y: y };   // never into a cliff face (a blink can gain about a jump's height)
     }
     return { x: u.x, y: u.y };
   }
@@ -340,6 +363,7 @@
           else { dx = u.dir; dy = 0; }
           p = findSpot(u, dx, dy, f.dist);
           u.x = p.x; u.y = p.y; u.tp++;
+          if (G.map.cliffs) { var bz = u.z; u.gz = G.surfH(p.x, p.y, bz + 75); u.jz = Math.max(0, bz - u.gz); u.z = u.gz + u.jz; }   // land on whatever is there: a ledge within reach, or fall
           emit('blink', { u: u, ab: ab.id, x0: x0, y0: y0, x1: p.x, y1: p.y });
           sfx('blink', u);
           break;
@@ -348,7 +372,9 @@
           dx = t.x - u.x; dy = t.y - u.y; l = Math.sqrt(dx * dx + dy * dy) || 1;
           p = { x: t.x + dx / l * 50, y: t.y + dy / l * 50 };
           if (!G.inArena(p.x, p.y, G.UNIT_R + 4) || inPillar(p.x, p.y, G.UNIT_R)) p = { x: t.x - dx / l * 50, y: t.y - dy / l * 50 };
+          if (G.map.cliffs && G.groundH(p.x, p.y) > t.gz + G.STEP) p = { x: t.x, y: t.y };      // the spot behind them is inside a cliff
           u.x = p.x; u.y = p.y; u.tp++; face(u, t);
+          if (G.map.cliffs) { u.gz = G.surfH(p.x, p.y, t.gz + G.STEP); u.jz = 0; u.vz = 0; u.z = u.gz; }
           emit('blink', { u: u, ab: ab.id, x0: x0, y0: y0, x1: p.x, y1: p.y });
           sfx('blink', u);
           break;
@@ -419,7 +445,7 @@
     amt *= G.DMG_MUL;   // global damage tuning (see 10-data.js)
     if (src.lvlMul) amt *= src.lvlMul;                                         // Spoils of War: fighter level
     if (src.ranks && src.ranks[abId] > 1) amt *= 1 + 0.15 * (src.ranks[abId] - 1);   // Spoils of War: ability rank
-    if (S.bracket === 1 && G.DUEL) { var dm = G.DUEL[src.cls] && G.DUEL[src.cls][tgt.cls]; if (dm) amt *= dm; }   // 1v1 only: per-matchup duel tuning
+    if (S.bracket === 1 && G.DUEL) { var dt2 = (G.map.cliffs && G.DUEL_HIGH) || G.DUEL, dm = dt2[src.cls] && dt2[src.cls][tgt.cls]; if (dm) amt *= dm; }   // 1v1 only: per-matchup duel tuning
     if (src.team === 1 && !S.demo && !S.mode) amt *= S.diff.dmgMul;
     var crit = !dot && Math.random() < G.CRIT.chance;
     if (crit) amt *= G.CRIT.mul;
@@ -629,7 +655,7 @@
   E.newMatch = function (cfg, demo) {
     if (cfg && cfg.mode === 'spoils' && G.Spoils) { nextId = 1; S = G.state = G.Spoils.newMatch(cfg, mkUnit); S.units.forEach(recomputeCC); return S; }
     var n = cfg.bracket || 1, used = {}, i;
-    G.setMap(G.MAPS[cfg.map] ? cfg.map : G.pick(G.MAP_ORDER));
+    G.setMap(G.MAPS[cfg.map] ? cfg.map : G.pick(G.MAP_ORDER)); G.mapT = 0;
     function nm(cls) {
       var pool = G.NAMES[cls].filter(function (x) { return !used[x]; });
       var v = G.pick(pool.length ? pool : G.NAMES[cls]); used[v] = 1; return v;
@@ -638,7 +664,7 @@
     var t1 = composeEnemy(n, t0, cfg.enemies);
     S = G.state = {
       map: G.map.id, phase: demo ? 'menu' : 'prep', sim: 'prep', demo: !!demo, phaseT: demo ? 1.5 : 6, time: 0, t: 0,
-      gate: 0, dampening: 0, bracket: n, units: [], player: null, projectiles: [], zones: [], winner: null,
+      gate: 0, dampening: 0, dev: {}, devN: 0, bracket: n, units: [], player: null, projectiles: [], zones: [], winner: null,
       cfg: cfg, diff: G.DIFFICULTY[cfg.difficulty] || G.DIFFICULTY.normal, resultShown: false
     };
     for (i = 0; i < n; i++) {
@@ -662,10 +688,10 @@
   // Online rooms: slots = [{team, cls, name, human, pid}] (already padded with AI to bracket size per team)
   E.newMatchCustom = function (cfg) {
     var n = cfg.bracket || 1, cnt = [0, 0];
-    G.setMap(G.MAPS[cfg.map] ? cfg.map : G.pick(G.MAP_ORDER));
+    G.setMap(G.MAPS[cfg.map] ? cfg.map : G.pick(G.MAP_ORDER)); G.mapT = 0;
     S = G.state = {
       map: G.map.id, phase: 'prep', sim: 'prep', demo: false, net: true, phaseT: 7, time: 0, t: 0,
-      gate: 0, dampening: 0, bracket: n, units: [], player: null, projectiles: [], zones: [], winner: null,
+      gate: 0, dampening: 0, dev: {}, devN: 0, bracket: n, units: [], player: null, projectiles: [], zones: [], winner: null,
       cfg: cfg, diff: { label: 'Online', react: 0.45, mistake: 0.15, dmgMul: 1 }, resultShown: false
     };
     cfg.slots.forEach(function (sl) {
@@ -753,6 +779,7 @@
       var fe = ds.kind === 'roll' ? 1 - (1 - f) * (1 - f) : f;   // rolls burst out fast, then settle
       u.x = ds.x0 + (ds.x1 - ds.x0) * fe; u.y = ds.y0 + (ds.y1 - ds.y0) * fe;
       u.jz = ds.kind === 'leap' ? Math.sin(f * Math.PI) * 46 : 0;
+      if (ds.kind === 'launch') { ds.az = ds.z0 + (ds.z1 - ds.z0) * (f * f * (3 - 2 * f)) + Math.sin(f * Math.PI) * ds.arc; if (f >= 1) { u.gz = ds.z1; } }
       if (Math.abs(ds.x1 - ds.x0) > 6 && ds.kind === 'charge') u.dir = ds.x1 > ds.x0 ? 1 : -1;
       if (f >= 1) { u.dash = null; u.jz = 0; u.vz = 0; u.tp++; if (ds.onEnd) ds.onEnd(); }
     } else {
@@ -786,7 +813,7 @@
     var obs = G.obsAt(u.x, u.y), ur = G.UNIT_R * (u.scale > 1 ? u.scale : 1);      // big creatures need more room
     for (i = 0; i < obs.length; i++) {
       var dx = u.x - obs[i].x, dy = u.y - obs[i].y, rr = obs[i].r + ur, d2 = dx * dx + dy * dy;
-      if (d2 < rr * rr) {
+      if (d2 < rr * rr && G.solid(obs[i])) {
         var dl = Math.sqrt(d2) || 1;
         u.x = obs[i].x + dx / dl * rr; u.y = obs[i].y + dy / dl * rr;
         if (u.dash && u.dash.kind === 'charge') { /* slide round */ }
@@ -796,8 +823,14 @@
     if (S.sim === 'prep' && !S.mode) { // stay in the starting pen until the gates open
       if (u.team === 0) u.x = Math.min(u.x, -G.map.penX); else u.x = Math.max(u.x, G.map.penX);
     }
-    // multi-level maps: feet follow the ground; u.z is the absolute height (ground + jump/leap offset)
-    u.gz = G.groundH(u.x, u.y); u.z = u.gz + u.jz;
+    // layered maps: ledges stop you, edges drop you, and launchers / rune gates carry you
+    if (G.map.cliffs) {
+      if (u.dash && u.dash.kind === 'launch') { u.gz = G.surfH(u.x, u.y, u.dash.az); u.jz = Math.max(0, u.dash.az - u.gz); }   // thrown by a launcher: follow its arc
+      else G.cliffMove(u, ox, oy);                           // sets u.gz (the surface under the feet: ground or a bridge)
+      if (S.sim === 'fight' && !u.dash && !(u.jz > 0) && !cc.stun && !cc.incap && !cc.root && !(u.devT > S.t)) useDevice(u);
+    } else u.gz = G.groundH(u.x, u.y);
+    // multi-level maps: u.z is the absolute height of the feet (surface + jump/leap offset)
+    u.z = u.gz + u.jz; u.sepX = u.x; u.sepY = u.y;
     if (dt > 0) {
       var nvx = (u.x - ox) / dt, nvy = (u.y - oy) / dt;
       u.vx += (nvx - u.vx) * Math.min(1, dt * 14); u.vy += (nvy - u.vy) * Math.min(1, dt * 14);
@@ -831,7 +864,7 @@
     if (au && ((!u.isPlayer && !u.human) || u.autoOn) && S.sim === 'fight' && u.swingT <= 0 && tg && tg.alive && tg.team !== u.team && !u.stealth && !u.cast && !u.dash &&
       !(cc.stun || cc.incap || cc.fear) && !hasBreakable(tg)) {
       var dd = G.dist(u, tg);
-      if (dd <= au.range + 6 && (au.kind === 'melee' || C.los(u.x, u.y, tg.x, tg.y))) {
+      if (dd <= au.range + 6 && (au.kind === 'melee' ? C.reach(u, tg) : C.los(u.x, u.y, tg.x, tg.y, u.z, tg.z))) {
         u.swingT = au.swing;
         face(u, tg);
         if (u.animLock <= 0) { lockAnim(u, 'attack', 0.36); u.animAb = 'auto'; }
@@ -914,6 +947,7 @@
     for (var i = 0; i < us.length; i++) for (var j = i + 1; j < us.length; j++) {
       var a = us[i], b = us[j];
       if (!a.alive || !b.alive || a.dash || b.dash || (a.asleep && b.asleep)) continue;
+      if (G.map.cliffs && Math.abs(a.z - b.z) > 40) continue;          // on different levels
       var dx = b.x - a.x; if (dx > 30 || dx < -30) continue;
       var dy = b.y - a.y, d2 = dx * dx + dy * dy, min = 30;
       if (d2 < min * min) {
@@ -942,7 +976,7 @@
     } else if (S.gate < 1) S.gate = Math.min(1, S.gate + dt / 1.1);
 
     if (S.sim === 'fight') {
-      S.time += dt;
+      S.time += dt; G.mapT = S.time;
       var dd = S.mode ? 1e9 : (DAMP_DELAY[S.bracket] || 40);
       S.dampening = S.time > dd ? Math.min(1, (S.time - dd) / 75) : 0;
       if (S.time > dd + 150) { // sudden death: the arena itself turns on everyone
@@ -967,10 +1001,11 @@
     // units shoving each other apart must never end up inside a rock, tree or pillar: settle everyone against the scenery again
     for (i = 0; i < us.length; i++) {
       u = us[i]; if (!u.alive || u.asleep) continue;
+      if (G.map.cliffs && G.surfH(u.x, u.y, u.gz + u.jz) - (u.gz + u.jz) > G.STEP) { u.x = u.sepX; u.y = u.sepY; }      // never shoved up a ledge
       var ob2 = G.obsAt(u.x, u.y), ur2 = G.UNIT_R * (u.scale > 1 ? u.scale : 1), oi, moved = false;
       for (oi = 0; oi < ob2.length; oi++) {
         var ox = u.x - ob2[oi].x, oy = u.y - ob2[oi].y, orr = ob2[oi].r + ur2, od2 = ox * ox + oy * oy;
-        if (od2 < orr * orr) { var ol = Math.sqrt(od2) || 1; u.x = ob2[oi].x + ox / ol * orr; u.y = ob2[oi].y + oy / ol * orr; moved = true; }
+        if (od2 < orr * orr && G.solid(ob2[oi])) { var ol = Math.sqrt(od2) || 1; u.x = ob2[oi].x + ox / ol * orr; u.y = ob2[oi].y + oy / ol * orr; moved = true; }
       }
       if (moved) G.clampArena(u, G.UNIT_R + 4);
     }

@@ -248,7 +248,7 @@ function startMatch(room) {
     }
   });
   room.G = G; room.events = []; room.tick = 0; room.zid = 1; room.pidn = 1; room.ended = false;
-  const S = G.Engine.newMatchCustom({ bracket: n, difficulty: room.difficulty, slots });
+  const S = G.Engine.newMatchCustom({ bracket: n, difficulty: room.difficulty, slots, map: process.env.RIV_TEST_MAP || undefined });
   room.players.forEach(p => {
     const u = S.units.find(x => x.pid === p.pid);
     p.unit = u || null; p.pos = null;
@@ -274,7 +274,7 @@ function snapshot(room) {
   S.projectiles.forEach(p => { if (!p.pid) p.pid = room.pidn++; });
   S.zones.forEach(z => { if (!z.zid) z.zid = room.zid++; });
   return {
-    t: 's', n: room.tick, ph: S.sim, pt: r2(S.phaseT), tm: r1(S.time), g: r2(S.gate), d: r2(S.dampening), w: S.winner, u: us,
+    t: 's', n: room.tick, ph: S.sim, pt: r2(S.phaseT), tm: r1(S.time), g: r2(S.gate), d: r2(S.dampening), w: S.winner, dv: room.G.map.cliffs ? S.dev : undefined, u: us,
     p: S.projectiles.map(p => [p.pid, p.kind, p.ab, r1(p.x), r1(p.y), p.target ? p.target.id : 0, p.src ? p.src.id : 0, p.speed]),
     z: S.zones.map(z => [z.zid, r1(z.x), r1(z.y), z.r, r2(z.t), z.arm, z.dur, z.team, z.armed ? 1 : 0, z.ab, r1(z.x0 || z.x), r1(z.y0 || z.y)]),
     e: room.events

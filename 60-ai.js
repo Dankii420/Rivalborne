@@ -33,7 +33,7 @@
   var BX = 0, BY = 0;         // escape-direction output
   var PUR_AURA = null;        // findPurify output
   var S_ref = null, S_lo = 0, S_hi = 0, S_losW = 0, S_hideW = 0, S_healer = false, S_traps = true;
-  var curZones = null;
+  var curZones = null, curState = null;
   var warned = false, curSloppy = false;
   var SEE_U = [], SEE_R = [], nSee = 0;                  // per-think line-of-sight cache
   var VEL = [], velStamp = -1;                           // measured unit velocities (the engine does not publish any)
@@ -74,7 +74,7 @@
   }
   function los(a, b) {
     var c = G.Combat;
-    if (c && c.los) return !!c.los(a.x, a.y, b.x, b.y);
+    if (c && c.los) return !!c.los(a.x, a.y, b.x, b.y, a.z, b.z);
     return losPad(a.x, a.y, b.x, b.y, 0);
   }
   /* ---------- line-of-sight layer ---------- */
@@ -517,6 +517,10 @@
     var ux, uy, obs = G.OBSTACLES, i, o, n, zs, bestT = 1e9, bx = 0, by = 0, bR = 0, bId = -1;
     var cx, cy, R, ax, ay, L2, t, perp2, L, a, cs, sn, s, kx, ky, nx, ny, dot, k, gd;
     if (len < arrive) { OX = 0; OY = 0; return; }
+    if (G.map.cliffs && G.navStep) {                        // ledges and pits: head for the next point of a walkable route
+      var wp = G.navStep(px, py, unit.gz, gx, gy, (b.mode === 1 && b.mt && b.mt.alive) ? b.mt.gz : null, curState ? G.navMask(curState.dev, curState.time) : null);
+      if (wp && wp.via) { gx = wp.x; gy = wp.y; dx = gx - px; dy = gy - py; len = Math.sqrt(dx * dx + dy * dy) || 1; }
+    }
     ux = dx / len; uy = dy / len;
     n = obs ? obs.length : 0;
     zs = (b.avoidTraps && curZones) ? curZones : null;
@@ -1428,7 +1432,7 @@
     b.now += dt;
     if (!unit.move) unit.move = { x: 0, y: 0 };
     if (!unit.alive) { unit.move.x = 0; unit.move.y = 0; return; }
-    curZones = state.zones || null;
+    curZones = state.zones || null; curState = state;
     trackVel(state, dt);
 
     // recent damage intake ("am I being trained?")

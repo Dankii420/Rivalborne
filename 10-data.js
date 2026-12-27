@@ -385,6 +385,14 @@
     ranger:{vanguard:0.917,arcanist:0.936,shade:0.824,lightwarden:1.016,blightcaller:1.014,grovekeeper:1.131},
     blightcaller:{vanguard:1.076,arcanist:1.058,shade:0.987,lightwarden:0.868,ranger:0.986,grovekeeper:1.088},
     grovekeeper:{vanguard:1.093,arcanist:1.015,shade:0.997,lightwarden:0.769,ranger:0.885,blightcaller:0.919}};
+  // the same table for the tall maps (gorges, spires, sinkholes), where melee has a harder time closing in
+  G.DUEL_HIGH = {vanguard:{arcanist:0.893,shade:0.887,lightwarden:0.808,ranger:1.136,blightcaller:1.025,grovekeeper:0.967},
+    arcanist:{vanguard:1.12,shade:1.036,lightwarden:0.833,ranger:1.084,blightcaller:0.945,grovekeeper:0.973},
+    shade:{vanguard:1.127,arcanist:0.965,lightwarden:0.887,ranger:1.238,blightcaller:1.074,grovekeeper:1.038},
+    lightwarden:{vanguard:1.237,arcanist:1.201,shade:1.127,ranger:0.997,blightcaller:1.152,grovekeeper:1.3},
+    ranger:{vanguard:0.88,arcanist:0.922,shade:0.808,lightwarden:1.003,blightcaller:1.014,grovekeeper:1.131},
+    blightcaller:{vanguard:0.976,arcanist:1.058,shade:0.931,lightwarden:0.868,ranger:0.986,grovekeeper:1.088},
+    grovekeeper:{vanguard:1.035,arcanist:1.028,shade:0.963,lightwarden:0.769,ranger:0.884,blightcaller:0.919}};
   function fmt(n) { return String(Math.round(n / 5) * 5).replace(/\B(?=(\d{3})+(?!\d))/g, ','); }
   function rng(a) { return fmt(a[0] * G.DMG_MUL) + '–' + fmt(a[1] * G.DMG_MUL); }
   function numbersFor(list, out) {

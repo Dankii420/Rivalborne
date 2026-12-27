@@ -553,6 +553,20 @@
         if (G.inArena(wantX, wantZ, -270) || d < 120) break;
         d *= 0.93;
       }
+      // deep gorges and sinkholes: when a cliff behind the character would force the camera far up, pull it in closer instead
+      if (G.map.cliffs) {
+        for (k = 0; k < 10 && d > 130; k++) {
+          var cl = 0, cy0 = lookY + sp * d;
+          for (var cq = 1; cq <= 6; cq++) {
+            var ct = cq / 7, cxx = lookX - fx * cp * d * (1 - ct), czz = lookZ - fz * cp * d * (1 - ct);
+            var cn = G.groundH(cxx, czz) + 26 - (cy0 + (lookY - cy0) * ct);
+            if (cn > 0) cl = Math.max(cl, cn / (1 - ct));
+          }
+          cl = Math.max(cl, G.groundH(lookX - fx * cp * d, lookZ - fz * cp * d) + 30 - cy0);
+          if (cl <= 120) break;
+          d *= 0.86;
+        }
+      }
       // ease boom-length changes (wall limits) so the camera never pops
       cam.boom = cam.snap ? d : cam.boom + (d - cam.boom) * (1 - Math.exp(-dt * 9));
       d = cam.boom;
@@ -585,7 +599,7 @@
     cam.tx += (lookX - cam.tx) * kf; cam.ty += (lookY - cam.ty) * kf; cam.tz += (lookZ - cam.tz) * kf;
     cam.snap = false;
     var sh = (G.Vfx && G.Vfx.shake) ? safe('vfx.shake', function () { return G.Vfx.shake(); }) : null;
-    camera.position.set(cam.x + (sh ? sh.x || 0 : 0), Math.max(14, cam.y + (sh ? sh.y || 0 : 0)), cam.z + (sh ? sh.z || 0 : 0));
+    camera.position.set(cam.x + (sh ? sh.x || 0 : 0), Math.max((G.map.cliffs ? G.groundH(cam.x, cam.z) : 0) + 14, cam.y + (sh ? sh.y || 0 : 0)), cam.z + (sh ? sh.z || 0 : 0));
     camera.lookAt(cam.tx, cam.ty, cam.tz);
     if (!(p && S.phase !== 'menu') && arenaMod && arenaMod.menuOrbit) {
       safe('arena.orbit', function () { arenaMod.menuOrbit(performance.now() / 1000, camera); });
