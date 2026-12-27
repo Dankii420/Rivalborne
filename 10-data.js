@@ -14,9 +14,9 @@
       color: '#c8442b', accent: '#e9b44c',
       look: 'Hulking plate-armoured warrior: horned great-helm, layered pauldrons, tattered crimson tabard and cape, wielding a massive two-handed greatsword.',
       blurb: 'Charges in, stuns, and grinds enemies down. Rage builds as you deal and take damage.',
-      hp: 15400, speed: 232,
+      hp: 16200, speed: 238,
       resource: { name: 'Rage', color: '#d8402c', max: 100, start: 0, regen: 0, onHitTaken: 3 },
-      auto: { kind: 'melee', range: 100, swing: 1.8, dmg: [290, 360], school: 'physical', gain: 9 },
+      auto: { kind: 'melee', range: 100, swing: 1.8, dmg: [315, 390], school: 'physical', gain: 9 },
       abilities: ['rending_blow', 'bull_rush', 'crippling_sweep', 'executioners_arc', 'skullcrack', 'iron_resolve', 'unbroken']
     },
     arcanist: {
@@ -75,7 +75,7 @@
     color: '#5fae4a', accent: '#d9b25f',
     look: 'Wild forest mystic: antlered hood of woven bark and moss, a mantle of layered leaves over hide and living-wood armour, bare forearms wrapped in vines, a gnarled staff with a sprouting crown and a hanging amber lantern, drifting leaves and pollen motes.',
     blurb: 'Thorns, briars and roots from range, with mending for yourself and allies. A sturdy all-rounder that wins slowly: no burst, but hard to pin down.',
-    hp: 15000, speed: 226,
+    hp: 15400, speed: 226,
     resource: { name: 'Essence', color: '#7ddc6a', max: 100, start: 100, regen: 3.2 },
     auto: null,
     abilities: ['thornlash', 'briar_swarm', 'strangleroot', 'verdant_mend', 'slumberspore', 'wildstride', 'barkhide']
@@ -130,7 +130,7 @@
     hunters_remedy: { name: "Hunter's Remedy", kind: 'buff', dur: 5, hot: { amount: 200, every: 1 }, vis: 'bloom', icon: 'hunters_remedy' },
     grave_pact:     { name: 'Grave Pact', kind: 'buff', dur: 8, dmgTaken: 0.8, dotLeech: 0.35, vis: 'gravepact', icon: 'grave_pact' },
 
-    briar_swarm:    { name: 'Briar Swarm', kind: 'debuff', dur: 8, dot: { amount: 165, every: 1, school: 'nature' }, magic: true, vis: 'poison', icon: 'briar_swarm' },
+    briar_swarm:    { name: 'Briar Swarm', kind: 'debuff', dur: 8, dot: { amount: 175, every: 1, school: 'nature' }, magic: true, vis: 'poison', icon: 'briar_swarm' },
     strangleroot:   { name: 'Strangleroot', kind: 'debuff', dur: 3.5, cc: 'root', dr: 'root', dot: { amount: 90, every: 1, school: 'nature' }, magic: true, vis: 'iceroot', icon: 'strangleroot' },
     verdant_mend:   { name: 'Verdant Mend', kind: 'buff', dur: 8, hot: { amount: 200, every: 1 }, magic: true, vis: 'bloom', icon: 'verdant_mend' },
     slumberspore:   { name: 'Slumberspore', kind: 'debuff', dur: 4, cc: 'incap', dr: 'incap', breakOnDamage: true, magic: true, vis: 'amber', icon: 'slumberspore' },
@@ -173,7 +173,7 @@
     rending_blow: { name: 'Rending Blow', cls: 'vanguard', school: 'physical', target: 'enemy', range: 100, cast: 0, cd: 0, cost: 25,
       anim: 'attack', fx: [{ t: 'dmg', amt: [700, 810] }, { t: 'aura', id: 'deep_wound' }],
       desc: 'A brutal overhead cut. Leaves a Deep Wound that bleeds for 6 sec and reduces healing taken by 30%.' },
-    bull_rush: { name: 'Bull Rush', cls: 'vanguard', school: 'physical', target: 'enemy', range: 600, minRange: 130, cast: 0, cd: 14, cost: 0, offGcd: true,
+    bull_rush: { name: 'Bull Rush', cls: 'vanguard', school: 'physical', target: 'enemy', range: 600, minRange: 130, cast: 0, cd: 12, cost: 0, offGcd: true,
       anim: 'attack', fx: [{ t: 'charge' }, { t: 'dmg', amt: [220, 280] }, { t: 'aura', id: 'bull_rush_stun' }, { t: 'res', amt: 20 }],
       desc: 'Charge to an enemy, stunning them for 1.5 sec and generating 20 Rage.' },
     crippling_sweep: { name: 'Crippling Sweep', cls: 'vanguard', school: 'physical', target: 'self', range: 0, cast: 0, cd: 8, cost: 15,
@@ -290,8 +290,8 @@
       desc: 'Wrap yourself in living shadow that absorbs 1,900 damage for 8 sec.' },
 
     /* ===== Grovekeeper (seventh slot = Barkhide, its defensive) ===== */
-    thornlash: { name: 'Thornlash', cls: 'grovekeeper', school: 'nature', target: 'enemy', range: 640, cast: 1.3, cd: 0, cost: 5,
-      anim: 'cast', proj: 'volley', projSpeed: 1300, fx: [{ t: 'dmg', amt: [850, 970] }],
+    thornlash: { name: 'Thornlash', cls: 'grovekeeper', school: 'nature', target: 'enemy', range: 640, cast: 1.25, cd: 0, cost: 5,
+      anim: 'cast', proj: 'volley', projSpeed: 1300, fx: [{ t: 'dmg', amt: [880, 1000] }],
       desc: 'Whip a volley of hardened thorns at an enemy. Your bread-and-butter attack; you must stand still to cast it.' },
     briar_swarm: { name: 'Briar Swarm', cls: 'grovekeeper', school: 'nature', target: 'enemy', range: 640, cast: 0, cd: 0, cost: 6,
       anim: 'cast', fx: [{ t: 'dmg', amt: [120, 160] }, { t: 'aura', id: 'briar_swarm' }],
@@ -299,8 +299,8 @@
     strangleroot: { name: 'Strangleroot', cls: 'grovekeeper', school: 'nature', target: 'enemy', range: 600, cast: 1.2, cd: 18, cost: 8,
       anim: 'cast', fx: [{ t: 'dmg', amt: [200, 260] }, { t: 'aura', id: 'strangleroot' }],
       desc: 'Roots burst from the ground and hold an enemy in place for 3.5 sec, crushing it as they tighten.' },
-    verdant_mend: { name: 'Verdant Mend', cls: 'grovekeeper', school: 'nature', target: 'ally', range: 640, cast: 0, cd: 7, cost: 12,
-      anim: 'cast', fx: [{ t: 'heal', amt: [380, 460] }, { t: 'aura', id: 'verdant_mend' }],
+    verdant_mend: { name: 'Verdant Mend', cls: 'grovekeeper', school: 'nature', target: 'ally', range: 640, cast: 0, cd: 6, cost: 12,
+      anim: 'cast', fx: [{ t: 'heal', amt: [410, 490] }, { t: 'aura', id: 'verdant_mend' }],
       desc: 'Instantly mend yourself or an ally a little, then for 200 more every second for 8 sec.' },
     slumberspore: { name: 'Slumberspore', cls: 'grovekeeper', school: 'nature', target: 'enemy', range: 560, cast: 1.5, cd: 24, cost: 8,
       anim: 'cast', fx: [{ t: 'aura', id: 'slumberspore' }],
@@ -308,7 +308,7 @@
     wildstride: { name: 'Wildstride', cls: 'grovekeeper', school: 'nature', target: 'self', range: 0, cast: 0, cd: 16, cost: 0, offGcd: true,
       anim: 'cast', fx: [{ t: 'breakroots' }, { t: 'aura', id: 'wildstride', on: 'self' }],
       desc: 'Take on the swiftness of a stag: break free of roots and slows and run 50% faster for 3 sec.' },
-    barkhide: { name: 'Barkhide', cls: 'grovekeeper', school: 'nature', target: 'self', range: 0, cast: 0, cd: 45, cost: 0, offGcd: true,
+    barkhide: { name: 'Barkhide', cls: 'grovekeeper', school: 'nature', target: 'self', range: 0, cast: 0, cd: 40, cost: 0, offGcd: true,
       anim: 'cast', fx: [{ t: 'aura', id: 'barkhide', on: 'self' }],
       desc: 'Your skin hardens to living bark: take 45% less damage and mend each second for 6 sec.' },
 
@@ -378,13 +378,13 @@
   G.CRIT = { chance: 0.14, mul: 1.5 };
   /* 1v1 duel tuning: damage multiplier for [attacker][defender], applied ONLY in the 1v1 bracket (2v2/3v3 untouched).
      Found by tools/duel.js, which searches for the value where bot-vs-bot duels come out even. */
-  G.DUEL = {vanguard:{arcanist:0.902,shade:0.907,lightwarden:0.787,ranger:1.125,blightcaller:0.981,grovekeeper:0.949},
-    arcanist:{vanguard:1.108,shade:1.039,lightwarden:0.822,ranger:1.068,blightcaller:0.945,grovekeeper:0.95},
-    shade:{vanguard:1.103,arcanist:0.963,lightwarden:0.846,ranger:1.214,blightcaller:1.013,grovekeeper:0.978},
-    lightwarden:{vanguard:1.271,arcanist:1.217,shade:1.182,ranger:0.991,blightcaller:1.172,grovekeeper:1.255},
-    ranger:{vanguard:0.889,arcanist:0.936,shade:0.824,lightwarden:1.009,blightcaller:0.983,grovekeeper:1.108},
-    blightcaller:{vanguard:1.019,arcanist:1.059,shade:0.987,lightwarden:0.853,ranger:1.017,grovekeeper:1.073},
-    grovekeeper:{vanguard:1.053,arcanist:1.052,shade:1.022,lightwarden:0.797,ranger:0.902,blightcaller:0.932}};
+  G.DUEL = {vanguard:{arcanist:0.83,shade:0.876,lightwarden:0.717,ranger:1.091,blightcaller:0.93,grovekeeper:0.915},
+    arcanist:{vanguard:1.205,shade:1.036,lightwarden:0.822,ranger:1.068,blightcaller:0.945,grovekeeper:0.985},
+    shade:{vanguard:1.142,arcanist:0.965,lightwarden:0.846,ranger:1.214,blightcaller:1.013,grovekeeper:1.003},
+    lightwarden:{vanguard:1.395,arcanist:1.217,shade:1.182,ranger:0.985,blightcaller:1.152,grovekeeper:1.3},
+    ranger:{vanguard:0.917,arcanist:0.936,shade:0.824,lightwarden:1.016,blightcaller:1.014,grovekeeper:1.131},
+    blightcaller:{vanguard:1.076,arcanist:1.058,shade:0.987,lightwarden:0.868,ranger:0.986,grovekeeper:1.088},
+    grovekeeper:{vanguard:1.093,arcanist:1.015,shade:0.997,lightwarden:0.769,ranger:0.885,blightcaller:0.919}};
   function fmt(n) { return String(Math.round(n / 5) * 5).replace(/\B(?=(\d{3})+(?!\d))/g, ','); }
   function rng(a) { return fmt(a[0] * G.DMG_MUL) + '–' + fmt(a[1] * G.DMG_MUL); }
   function numbersFor(list, out) {
