@@ -447,7 +447,7 @@
         if (!tgt.target && tgt.isPlayer && C.visible(tgt, src)) tgt.target = src;
         if (tgt.target === src) { tgt.stealthHit = true; }
       }
-      removeAuras(tgt, function (x) { return x.def.breakOnDamage; }, false, true);
+      removeAuras(tgt, function (x) { return x.def.breakOnDamage || (x.def.breakChance > 0 && Math.random() < x.def.breakChance); }, false, true);
       tgt.flash = 1;
       // a stunned or imprisoned unit stays in its stun pose when struck (switching to the hit reaction made it look like the hit broke the stun)
       if (dealt > tgt.maxHp * 0.04 && tgt.animLock <= 0 && !tgt.cast && !C.isCC(tgt)) lockAnim(tgt, 'hit', 0.18);

@@ -120,7 +120,7 @@
 
     withering_curse: { name: 'Withering Curse', kind: 'debuff', dur: 10, dot: { amount: 170, every: 1, school: 'shadow' }, speed: 0.7, magic: true, vis: 'curse', icon: 'withering_curse' },
     cinder_brand:   { name: 'Cinder Brand', kind: 'debuff', dur: 6, dot: { amount: 218, every: 1, school: 'fel' }, magic: true, vis: 'brand', icon: 'cinder_brand' },
-    terrified:      { name: 'Terrified', kind: 'debuff', dur: 4, cc: 'fear', dr: 'incap', breakOnDamage: true, magic: true, vis: 'terror', icon: 'terrify' },
+    terrified:      { name: 'Terrified', kind: 'debuff', dur: 3, cc: 'fear', dr: 'incap', breakChance: 0.12, magic: true, vis: 'terror', icon: 'terrify' },
     umbral_ward:    { name: 'Umbral Ward', kind: 'buff', dur: 8, absorb: 1900, magic: true, vis: 'umbral', icon: 'umbral_ward' },
 
     unbroken:       { name: 'Unbroken', kind: 'buff', dur: 6, hot: { amount: 210, every: 1 }, vis: 'secondwind', icon: 'unbroken' },
@@ -272,7 +272,7 @@
     /* ===== Blightcaller =====  (dmg fx extras: leech = heal self for that fraction of damage dealt; perDot = bonus per own DoT on the target) */
     withering_curse: { name: 'Withering Curse', cls: 'blightcaller', school: 'shadow', target: 'enemy', range: 640, cast: 0, cd: 0, cost: 4,
       anim: 'cast', fx: [{ t: 'aura', id: 'withering_curse' }],
-      desc: 'Curse an enemy: shadow damage every second for 10 sec, and it moves 30% slower. Damage over time never breaks your fears.' },
+      desc: 'Curse an enemy: shadow damage every second for 10 sec, and it moves 30% slower. Damage over time never breaks your fear.' },
     cinder_brand: { name: 'Cinder Brand', cls: 'blightcaller', school: 'fel', target: 'enemy', range: 640, cast: 0, cd: 0, cost: 4,
       anim: 'cast', fx: [{ t: 'dmg', amt: [140, 180] }, { t: 'aura', id: 'cinder_brand' }],
       desc: 'Sear a green-fire brand into an enemy that burns hard every second for 6 sec.' },
@@ -282,9 +282,9 @@
     unravel: { name: 'Unravel', cls: 'blightcaller', school: 'shadow', target: 'enemy', range: 640, cast: 0, cd: 12, cost: 5,
       anim: 'cast', fx: [{ t: 'dmg', amt: [330, 390], perDot: 285 }],
       desc: 'Tear at an enemy\'s afflictions: instant damage, plus much more for each of your curses and brands on the target.' },
-    terrify: { name: 'Terrify', cls: 'blightcaller', school: 'shadow', target: 'enemy', range: 600, cast: 1.2, cd: 18, cost: 6,
+    terrify: { name: 'Terrify', cls: 'blightcaller', school: 'shadow', target: 'enemy', range: 600, cast: 1.2, cd: 15, cost: 6,
       anim: 'cast', fx: [{ t: 'aura', id: 'terrified' }],
-      desc: 'Fill an enemy with dread, sending it fleeing for 4 sec. Direct damage ends the effect; your damage over time does not.' },
+      desc: 'Fill an enemy with dread, sending it fleeing for 3 sec. Each direct hit has a small chance (12%) to end the effect; damage over time never does.' },
     umbral_ward: { name: 'Umbral Ward', cls: 'blightcaller', school: 'shadow', target: 'self', range: 0, cast: 0, cd: 18, cost: 4, offGcd: true,
       anim: 'cast', fx: [{ t: 'aura', id: 'umbral_ward', on: 'self' }],
       desc: 'Wrap yourself in living shadow that absorbs 1,900 damage for 8 sec.' },
