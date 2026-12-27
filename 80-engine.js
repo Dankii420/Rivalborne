@@ -732,9 +732,9 @@
     if (u.ooc && S.mode) {
       if (u.hp < u.maxHp && !u.isMob) { u.oocT += dt; if (u.oocT >= 1) { u.oocT -= 1; heal(u, u, u.maxHp * 0.03, 'unbroken'); } } else u.oocT = 0;
     } else if (u.ooc) {
-      if (u.cls === 'vanguard' && u.hp < u.maxHp) {           // Vanguard: second wind, 2% health per second
+      if (u.cls === 'vanguard' && u.hp < u.maxHp) {           // Vanguard: second wind, 5% health per second
         u.oocT += dt;
-        if (u.oocT >= 1) { u.oocT -= 1; heal(u, u, u.maxHp * 0.02, 'iron_resolve'); }
+        if (u.oocT >= 1) { u.oocT -= 1; heal(u, u, u.maxHp * 0.05, 'iron_resolve'); }
       } else u.oocT = 0;
       // Shade: slips back into stealth (also needs 6 s without dealing damage, or it would re-vanish between every strike)
       if (u.cls === 'shade' && !u.stealth && !u.cast && !u.dash && S.t - u.lastDealt >= C.OOC_TIME && !(cc.stun || cc.incap || cc.fear)) applyAura(u, u, 'veil', 600);

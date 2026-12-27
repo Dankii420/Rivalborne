@@ -378,10 +378,10 @@
   G.CRIT = { chance: 0.14, mul: 1.5 };
   /* 1v1 duel tuning: damage multiplier for [attacker][defender], applied ONLY in the 1v1 bracket (2v2/3v3 untouched).
      Found by tools/duel.js, which searches for the value where bot-vs-bot duels come out even. */
-  G.DUEL = {vanguard:{arcanist:0.902,shade:0.907,lightwarden:0.819,ranger:1.125,blightcaller:0.981,grovekeeper:0.949},
+  G.DUEL = {vanguard:{arcanist:0.902,shade:0.907,lightwarden:0.787,ranger:1.125,blightcaller:0.981,grovekeeper:0.949},
     arcanist:{vanguard:1.108,shade:1.039,lightwarden:0.822,ranger:1.068,blightcaller:0.945,grovekeeper:0.95},
     shade:{vanguard:1.103,arcanist:0.963,lightwarden:0.846,ranger:1.214,blightcaller:1.013,grovekeeper:0.978},
-    lightwarden:{vanguard:1.221,arcanist:1.217,shade:1.182,ranger:0.991,blightcaller:1.172,grovekeeper:1.255},
+    lightwarden:{vanguard:1.271,arcanist:1.217,shade:1.182,ranger:0.991,blightcaller:1.172,grovekeeper:1.255},
     ranger:{vanguard:0.889,arcanist:0.936,shade:0.824,lightwarden:1.009,blightcaller:0.983,grovekeeper:1.108},
     blightcaller:{vanguard:1.019,arcanist:1.059,shade:0.987,lightwarden:0.853,ranger:1.017,grovekeeper:1.073},
     grovekeeper:{vanguard:1.053,arcanist:1.052,shade:1.022,lightwarden:0.797,ranger:0.902,blightcaller:0.932}};

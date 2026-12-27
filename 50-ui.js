@@ -882,7 +882,7 @@
       ['Crowd control', 'Stuns, incapacitates, fears, roots and silences take a fighter out of the fight. <b>Diminishing returns:</b> each repeat of the same kind lasts half as long (100% \u2192 50% \u2192 25% \u2192 immune) and resets 16 seconds after the last one.'],
       ['Line of sight', '<b>Pillars and raised ground block</b> ranged attacks and heals. Step behind one to stop a big spell \u2014 or step out to land yours. A projectile already in the air still finds its target.'],
       ['Dampening', 'The longer a match runs, the weaker <b>healing and shields</b> become. No fight lasts forever: sooner or later somebody falls.'],
-      ['Out of combat', 'Take <b>no damage for 6 seconds</b> and you leave combat. A Vanguard then regenerates <b>2% health every second</b>; a Shade slips back into <b>stealth</b>.'],
+      ['Out of combat', 'Take <b>no damage for 6 seconds</b> and you leave combat. A Vanguard then regenerates <b>5% health every second</b>; a Shade slips back into <b>stealth</b>.'],
       ['Arenas', 'Every match is fought in an arena <b>picked at random</b>. Some are flat; others have stairs and raised terraces to fight over.']
     ]);
     var spl = spoilsHow();
